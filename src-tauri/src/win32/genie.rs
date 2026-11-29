@@ -5,6 +5,8 @@
 //! (`DWMWA_TRANSITIONS_FORCEDISABLED`, restored afterwards). Geometry is pure (`strips`, tested).
 
 use std::collections::HashSet;
+use std::f32::consts::{PI, TAU};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::{Duration, Instant};
 
 use once_cell::sync::Lazy;
@@ -24,11 +26,68 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{BOOL, w};
 
-const MINIMIZE_MS: u64 = 520;
-const RESTORE_MS: u64 = 460;
+const MINIMIZE_MS: u64 = 580;
+const RESTORE_MS: u64 = 520;
 /// Freeze frame after a restore: held while the app presents its first frames, then faded out.
 const HOLD: Duration = Duration::from_millis(100);
 const FADE: Duration = Duration::from_millis(120);
+/// Instant style: Windows' transition stays off this long after the state change, then comes back.
+const INSTANT_SETTLE: Duration = Duration::from_millis(250);
+
+/// Settings › « Window Animation Style » (`windowAnimationStyle`), mirrored here by `set_style`.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Style {
+    /// macOS genie: strips pinched into the icon.
+    Genie,
+    /// « Liquid Glass Warp »: one elastic box between window and icon, rippled by a damped wave.
+    Warp,
+    /// « Spatial Pop »: depth scale 1 <-> 0.92 about the window centre with a fade.
+    Pop,
+    /// « Crystal Glide »: vertical slide toward the dock with a fade.
+    Glide,
+    /// « None (Instant) »: no overlay and no Windows transition.
+    Instant,
+}
+
+static STYLE: AtomicU8 = AtomicU8::new(0);
+
+impl Style {
+    fn parse(s: &str) -> Style {
+        match s {
+            "warp" => Style::Warp,
+            "pop" => Style::Pop,
+            "glide" => Style::Glide,
+            "none" => Style::Instant,
+            _ => Style::Genie,
+        }
+    }
+    fn ms(self, restoring: bool) -> u64 {
+        match (self, restoring) {
+            (Style::Warp, false) => 640,
+            (Style::Warp, true) => 600,
+            (Style::Pop, false) => 300,
+            (Style::Pop, true) => 360,
+            (Style::Glide, false) => 320,
+            (Style::Glide, true) => 380,
+            (_, false) => MINIMIZE_MS,
+            (_, true) => RESTORE_MS,
+        }
+    }
+}
+
+pub fn set_style(s: &str) {
+    STYLE.store(Style::parse(s) as u8, Ordering::Relaxed);
+}
+
+fn style() -> Style {
+    match STYLE.load(Ordering::Relaxed) {
+        1 => Style::Warp,
+        2 => Style::Pop,
+        3 => Style::Glide,
+        4 => Style::Instant,
+        _ => Style::Genie,
+    }
+}
 
 /// Screen rectangle in physical pixels, as floats for the animation maths.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -59,9 +118,11 @@ pub struct Strip {
 fn clamp01(x: f32) -> f32 {
     x.clamp(0.0, 1.0)
 }
+/// Smootherstep: zero velocity *and* acceleration at both ends, so the phases of the genie blend
+/// without the small jolt smoothstep gives where one phase starts while another is still moving.
 fn smooth(x: f32) -> f32 {
     let x = clamp01(x);
-    x * x * (3.0 - 2.0 * x)
+    x * x * x * (x * (6.0 * x - 15.0) + 10.0)
 }
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
@@ -73,31 +134,139 @@ pub fn strips(win: Rf, icon: Rf, p: f32, n: usize) -> Vec<Strip> {
     // Solve with the icon below the window; a dock on top is the mirror image.
     let flipped = (icon.t + icon.b) < (win.t + win.b);
     let (w, i) = if flipped { (win.flip(), icon.flip()) } else { (win, icon) };
-    let bend = smooth(p / 0.55);
-    let near = lerp(w.b, i.b, smooth((p - 0.08) / 0.72));
-    let far = lerp(w.t, i.t, smooth((p - 0.25) / 0.75));
+    // Overlapping phases (funnel, near edge, far edge) read as one fluid pour rather than steps.
+    let bend = smooth(p / 0.6);
+    let near = lerp(w.b, i.b, smooth((p - 0.04) / 0.76));
+    let far = lerp(w.t, i.t, smooth((p - 0.18) / 0.82));
     let span = (i.t - w.t).max(1.0);
+    // Deeper S: the sides hold the window width a little longer, curve through a steeper waist,
+    // then run as a long narrow neck into the icon (the macOS pour). `a` = source fraction, top = 0.
+    let pinch_at = |a: f32| {
+        let u = smooth(((lerp(far, near, a) - w.t) / span - 0.08) / 0.76);
+        bend * u.max(smooth(p)) // at p = 1 every strip is icon-wide
+    };
+    let bounds = strip_bounds(n, pinch_at);
     (0..n)
         .map(|k| {
-            let (a, b) = (k as f32 / n as f32, (k + 1) as f32 / n as f32);
+            let (a, b) = (bounds[k], bounds[k + 1]);
             let (y0, y1) = (lerp(far, near, a), lerp(far, near, b));
-            let u = smooth((0.5 * (y0 + y1) - w.t) / span);
-            let pinch = bend * u.max(smooth(p)); // at p = 1 every strip is icon-wide
+            let pinch = pinch_at(0.5 * (a + b));
             let dst = Rf { l: lerp(w.l, i.l, pinch), t: y0, r: lerp(w.r, i.r, pinch), b: y1 };
             if flipped { Strip { v0: 1.0 - b, v1: 1.0 - a, dst: dst.flip() } } else { Strip { v0: a, v1: b, dst } }
         })
         .collect()
 }
 
+/// Strip boundaries in source fractions (0 = top, 1 = bottom, `n + 1` values, increasing). Each flat
+/// strip is a step in the curved side, so strips crowd where the width changes fastest (the waist)
+/// and spread out where the sides are straight: the same count draws a much smoother curve. With
+/// straight sides (p = 0) the split is even. The image is not distorted: every split maps the source
+/// linearly onto the same span.
+fn strip_bounds(n: usize, pinch_at: impl Fn(f32) -> f32) -> Vec<f32> {
+    const GRID: usize = 512;
+    // Weight per grid cell: an even share plus twice the change in width across it.
+    let mut cum = Vec::with_capacity(GRID + 1);
+    cum.push(0.0f32);
+    let mut prev = pinch_at(0.0);
+    for j in 1..=GRID {
+        let next = pinch_at(j as f32 / GRID as f32);
+        cum.push(cum[j - 1] + 1.0 / GRID as f32 + 2.0 * (next - prev).abs());
+        prev = next;
+    }
+    let total = cum[GRID];
+    let mut bounds = Vec::with_capacity(n + 1);
+    let mut j = 0;
+    for k in 0..=n {
+        let target = total * k as f32 / n as f32;
+        while j < GRID - 1 && cum[j + 1] < target {
+            j += 1;
+        }
+        let f = ((target - cum[j]) / (cum[j + 1] - cum[j]).max(1e-9)).clamp(0.0, 1.0);
+        bounds.push((j as f32 + f) / GRID as f32);
+    }
+    bounds[0] = 0.0;
+    bounds[n] = 1.0;
+    bounds
+}
+
 /// Fade into the icon over the last fifth so the hand-off to the dock icon is seamless.
 fn opacity(p: f32) -> u8 {
-    (255.0 * (1.0 - smooth((p - 0.8) / 0.2))).round() as u8
+    (255.0 * (1.0 - smooth((p - 0.76) / 0.24))).round() as u8
 }
+
+/// Frame of `style` at progress `p` (0 = the window as it is, 1 = gone): strips + their opacity.
+/// `restoring` only shapes the Warp spring (overshoot on the way out of the icon). Pop / Glide are
+/// eased on `p²`, which reads as an ease-in when minimizing and a soft deceleration when restoring.
+pub fn layout(style: Style, win: Rf, icon: Rf, p: f32, n: usize, restoring: bool) -> (Vec<Strip>, u8) {
+    let q = p * p;
+    let fade = (255.0 * (1.0 - q)).round() as u8;
+    let (cx, cy, w, h) = ((win.l + win.r) / 2.0, (win.t + win.b) / 2.0, win.r - win.l, win.b - win.t);
+    match style {
+        Style::Warp => (warp(win, icon, p, n, restoring), opacity(p)),
+        Style::Pop => {
+            let s = 1.0 - 0.08 * q;
+            let dst = Rf { l: cx - 0.5 * w * s, t: cy - 0.5 * h * s, r: cx + 0.5 * w * s, b: cy + 0.5 * h * s };
+            (vec![Strip { v0: 0.0, v1: 1.0, dst }], fade)
+        }
+        Style::Glide => {
+            let toward = if (icon.t + icon.b) / 2.0 >= cy { 1.0 } else { -1.0 };
+            let dy = toward * 0.18 * h * q;
+            (vec![Strip { v0: 0.0, v1: 1.0, dst: Rf { t: win.t + dy, b: win.b + dy, ..win } }], fade)
+        }
+        Style::Genie | Style::Instant => (strips(win, icon, p, n), opacity(p)),
+    }
+}
+
+/// « Liquid Glass Warp »: the window is one elastic box between itself and the icon. Its centre
+/// eases without overshoot; its size springs. Restoring, a damped spring overshoots the window size
+/// by ≈12 % and settles; minimizing, the box swells ≈5 % in place (ease-in-back) before it drops
+/// into the icon. A damped wave runs down the strips and the middle bellies out like a drop, both zero at
+/// either end so the first and last frames are exact.
+fn warp(win: Rf, icon: Rf, p: f32, n: usize, restoring: bool) -> Vec<Strip> {
+    let (size, pos) = if restoring {
+        let w = 1.0 - p;
+        (1.0 - (-6.0 * w).exp() * (2.5 * PI * w).cos(), 1.0 - (1.0 - (w / 0.4).min(1.0)).powi(3))
+    } else {
+        // Ease-in-back: negative (the swell) until p ≈ 0.55. The centre holds meanwhile, then box and
+        // centre travel together, so no edge ever passes the icon.
+        let e = p * p * (2.2 * p - 1.2);
+        (1.0 - e, 1.0 - e.max(0.0))
+    };
+    let cx = lerp((icon.l + icon.r) / 2.0, (win.l + win.r) / 2.0, pos);
+    let cy = lerp((icon.t + icon.b) / 2.0, (win.t + win.b) / 2.0, pos);
+    let hw = 0.5 * lerp(icon.r - icon.l, win.r - win.l, size);
+    let hh = 0.5 * lerp(icon.b - icon.t, win.b - win.t, size);
+    let bx = Rf { l: cx - hw, t: cy - hh, r: cx + hw, b: cy + hh };
+    let env = 4.0 * p * (1.0 - p);
+    let (bw, bh) = (bx.r - bx.l, bx.b - bx.t);
+    (0..n)
+        .map(|k| {
+            let (v0, v1) = (k as f32 / n as f32, (k + 1) as f32 / n as f32);
+            let v = 0.5 * (v0 + v1);
+            let shift = 0.03 * bw * (TAU * (1.4 * v - 1.8 * p)).sin() * env;
+            let belly = 0.025 * bw * (PI * v).sin() * env;
+            Strip { v0, v1, dst: Rf { l: bx.l - belly + shift, t: bx.t + v0 * bh, r: bx.r + belly + shift, b: bx.t + v1 * bh } }
+        })
+        .collect()
+}
+
+/// Extra room round the overlay for the Warp overshoot, belly and ripple (fraction of the window).
+const OVERSHOOT: f32 = 0.15;
 
 static BUSY: Lazy<Mutex<HashSet<isize>>> = Lazy::new(|| Mutex::new(HashSet::new()));
 
 /// Minimize `hwnd` into `icon` (screen px). Returns at once; the animation runs on its own thread.
 pub fn minimize(hwnd: HWND, icon: RECT) {
+    let style = style();
+    if style == Style::Instant {
+        return spawn(hwnd, |h| {
+            set_transitions(h, false);
+            minimize_window(h);
+            let _ = wait_iconic(h);
+            std::thread::sleep(INSTANT_SETTLE);
+            set_transitions(h, true);
+        });
+    }
     let Some(win) = visible_bounds(hwnd) else {
         return minimize_window(hwnd);
     };
@@ -105,17 +274,17 @@ pub fn minimize(hwnd: HWND, icon: RECT) {
         // Refused for an elevated window (Task Manager); Windows shows no animation of its own for
         // those here (it would aim at the hidden taskbar), so the genie plays either way.
         set_transitions(h, false);
-        let Some(overlay) = Overlay::new(h, win, Rf::from_rect(icon)) else {
+        let Some(overlay) = Overlay::new(h, win, Rf::from_rect(icon), style) else {
             minimize_window(h);
             set_transitions(h, true);
             return;
         };
-        overlay.frame(0.0);
+        overlay.frame(0.0, false);
         overlay.show();
         minimize_window(h);
         // An elevated window gets a posted command: it minimizes a few ms later.
         if wait_iconic(h) {
-            overlay.run(MINIMIZE_MS, false);
+            overlay.run(style.ms(false), false);
         }
         set_transitions(h, true);
     });
@@ -159,21 +328,31 @@ pub fn restore_window(hwnd: HWND) {
 
 /// Restore `hwnd` out of `icon`, then focus it with `focus`.
 pub fn restore(hwnd: HWND, icon: RECT, focus: fn(HWND)) {
+    let style = style();
+    if style == Style::Instant {
+        return spawn(hwnd, move |h| {
+            set_transitions(h, false);
+            restore_window(h);
+            focus(h);
+            std::thread::sleep(INSTANT_SETTLE);
+            set_transitions(h, true);
+        });
+    }
     let Some(win) = restored_bounds(hwnd) else {
         restore_window(hwnd);
         return focus(hwnd);
     };
     spawn(hwnd, move |h| {
         set_transitions(h, false); // refused for elevated windows, which Windows does not animate here
-        let Some(overlay) = Overlay::new(h, win, Rf::from_rect(icon)) else {
+        let Some(overlay) = Overlay::new(h, win, Rf::from_rect(icon), style) else {
             restore_window(h);
             focus(h);
             set_transitions(h, true);
             return;
         };
-        overlay.frame(1.0);
+        overlay.frame(1.0, true);
         overlay.show();
-        overlay.run(RESTORE_MS, true);
+        overlay.run(style.ms(true), true);
         // Hand-off. The strips are live: once restored, many apps (Chromium, UWP, flip-model) present
         // nothing for a few frames, and the strips would go empty with them (the "gap"). So the
         // landed frame is frozen into a still picture, the window is restored under it, and the
@@ -267,6 +446,7 @@ struct Overlay {
     origin: (f32, f32),
     win: Rf,
     icon: Rf,
+    style: Style,
     /// Source size in thumbnail coordinates (the source window's rect, borders included).
     src_frame: (f32, f32, f32, f32),
 }
@@ -287,7 +467,7 @@ fn source_frame(source: HWND) -> Option<(f32, f32, f32, f32)> {
 }
 
 impl Overlay {
-    fn new(source: HWND, win: Rf, icon: Rf) -> Option<Self> {
+    fn new(source: HWND, win: Rf, icon: Rf, style: Style) -> Option<Self> {
         static CLASS: Lazy<bool> = Lazy::new(|| unsafe {
             let instance = GetModuleHandleW(None).unwrap_or_default();
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(overlay_proc), hInstance: instance.into(), lpszClassName: w!("WinGlassGenie"), ..Default::default() }) != 0
@@ -295,8 +475,9 @@ impl Overlay {
         if !*CLASS {
             return None;
         }
-        let (l, t) = (win.l.min(icon.l).floor(), win.t.min(icon.t).floor());
-        let (r, b) = (win.r.max(icon.r).ceil(), win.b.max(icon.b).ceil());
+        let (mx, my) = (OVERSHOOT * (win.r - win.l), OVERSHOOT * (win.b - win.t));
+        let (l, t) = ((win.l - mx).min(icon.l).floor(), (win.t - my).min(icon.t).floor());
+        let (r, b) = ((win.r + mx).max(icon.r).ceil(), (win.b + my).max(icon.b).ceil());
         let frame = source_frame(source).unwrap_or((7.0, 0.0, win.r - win.l, win.b - win.t));
         unsafe {
             let instance = GetModuleHandleW(None).ok()?;
@@ -315,9 +496,11 @@ impl Overlay {
                 None,
             )
             .ok()?;
-            // Each strip costs one DWM call per frame (~42 µs measured): 40 strips stay under ~1.7 ms, so
-            // a 240 Hz screen gets a new frame every 1–2 refreshes (96 strips took 4 ms: every 3rd).
-            let n = (((win.b - win.t) / 20.0) as usize).clamp(24, 40);
+            // More strips = smoother curved sides (each strip is a flat band). Each costs one DWM call
+            // per frame (~42 µs measured), so the count follows the refresh rate: 96 at 60 Hz, 82 at
+            // 144 Hz, 49 at 240 Hz (≈ 50 % of a refresh), and strips stay ≥ 8 px of window each.
+            // Pop and Glide move the window as one piece: a single thumbnail.
+            let n = if matches!(style, Style::Pop | Style::Glide) { 1 } else { strip_budget().min(((win.b - win.t) / 8.0) as usize).clamp(24, 96) };
             let mut thumbs = Vec::with_capacity(n);
             for _ in 0..n {
                 match DwmRegisterThumbnail(hwnd, source) {
@@ -329,7 +512,7 @@ impl Overlay {
                     }
                 }
             }
-            Some(Overlay { hwnd, thumbs, origin: (l, t), win, icon, src_frame: frame })
+            Some(Overlay { hwnd, thumbs, origin: (l, t), win, icon, style, src_frame: frame })
         }
     }
 
@@ -340,24 +523,28 @@ impl Overlay {
         }
     }
 
-    fn frame(&self, p: f32) {
+    fn frame(&self, p: f32, restoring: bool) {
         let (fx, fy, fw, fh) = self.src_frame;
         let (ox, oy) = self.origin;
-        let alpha = opacity(p);
-        for (s, &id) in strips(self.win, self.icon, p, self.thumbs.len()).iter().zip(&self.thumbs) {
+        let (list, alpha) = layout(self.style, self.win, self.icon, p, self.thumbs.len(), restoring);
+        for (s, &id) in list.iter().zip(&self.thumbs) {
+            // DWM filters each scaled thumbnail with a soft, partly transparent edge, so touching strips
+            // left hairlines of desktop between them (most visible just before a restore lands). Every
+            // strip but the last runs 1 px into the next one, source and destination alike.
+            let seam = if s.v1 < 1.0 { 1 } else { 0 };
             let props = DWM_THUMBNAIL_PROPERTIES {
                 dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_OPACITY | DWM_TNP_VISIBLE | DWM_TNP_SOURCECLIENTAREAONLY,
                 rcDestination: RECT {
                     left: (s.dst.l - ox).round() as i32,
                     top: (s.dst.t - oy).round() as i32,
                     right: (s.dst.r - ox).round() as i32,
-                    bottom: (s.dst.b - oy).round() as i32,
+                    bottom: (s.dst.b - oy).round() as i32 + seam,
                 },
                 rcSource: RECT {
                     left: fx as i32,
                     top: (fy + s.v0 * fh).round() as i32,
                     right: (fx + fw) as i32,
-                    bottom: (fy + s.v1 * fh).round() as i32,
+                    bottom: ((fy + s.v1 * fh).round() as i32 + seam).min((fy + fh).round() as i32),
                 },
                 opacity: alpha,
                 fVisible: BOOL::from(s.dst.b - s.dst.t >= 0.5),
@@ -382,7 +569,7 @@ impl Overlay {
             let shown_at = next_vblank(lead).map_or_else(|| start.elapsed(), |at| at.saturating_duration_since(start));
             let k = (shown_at.as_secs_f32() / total.as_secs_f32()).min(1.0);
             let t = Instant::now();
-            self.frame(if reverse { 1.0 - k } else { k });
+            self.frame(if reverse { 1.0 - k } else { k }, reverse);
             last_cost = t.elapsed();
             unsafe {
                 let mut msg = MSG::default();
@@ -399,6 +586,22 @@ impl Overlay {
             }
         }
     }
+}
+
+/// Strips that fit in ~50 % of one refresh at ~42 µs per DWM call (40 when DWM timing is unavailable).
+/// Updates start right after a composition (`DwmFlush`), so half a refresh leaves a safe margin.
+fn strip_budget() -> usize {
+    use windows::Win32::System::Performance::QueryPerformanceFrequency;
+    let mut freq = 0i64;
+    let period_us = timing().and_then(|info| {
+        unsafe { QueryPerformanceFrequency(&mut freq).ok()? };
+        (freq > 0 && info.qpcRefreshPeriod > 0).then(|| info.qpcRefreshPeriod as f64 * 1e6 / freq as f64)
+    });
+    period_us.map_or(40, |us| strips_for_period(us))
+}
+
+fn strips_for_period(period_us: f64) -> usize {
+    ((period_us * 0.5 / 42.0) as usize).clamp(40, 96)
 }
 
 fn timing() -> Option<windows::Win32::Graphics::Dwm::DWM_TIMING_INFO> {
@@ -544,9 +747,17 @@ fn min_button_under(pt: windows::Win32::Foundation::POINT) -> Option<(HWND, RECT
 /// cancelled, or a `Slot` guess was wrong), the transition is turned back on and nothing else happens.
 fn on_minimize_click(hwnd: HWND, icon: RECT, kind: MinButton) {
     let Some(win) = visible_bounds(hwnd) else { return };
+    let style = style();
     set_transitions(hwnd, false); // refused for elevated windows, which Windows does not animate here
     spawn(hwnd, move |h| {
-        let Some(overlay) = Overlay::new(h, win, Rf::from_rect(icon)) else {
+        if style == Style::Instant {
+            if wait_iconic(h) {
+                std::thread::sleep(INSTANT_SETTLE);
+            }
+            set_transitions(h, true);
+            return;
+        }
+        let Some(overlay) = Overlay::new(h, win, Rf::from_rect(icon), style) else {
             set_transitions(h, true);
             return;
         };
@@ -554,7 +765,7 @@ fn on_minimize_click(hwnd: HWND, icon: RECT, kind: MinButton) {
         // leaves a gap. A slot guess: only once it is really minimized (the overlay is not
         // click-through for other apps, and a wrong guess must not eat the next clicks).
         if kind == MinButton::Reported {
-            overlay.frame(0.0);
+            overlay.frame(0.0, false);
             overlay.show();
         }
         if !wait_iconic(h) {
@@ -562,10 +773,10 @@ fn on_minimize_click(hwnd: HWND, icon: RECT, kind: MinButton) {
             return;
         }
         if kind == MinButton::Slot {
-            overlay.frame(0.0);
+            overlay.frame(0.0, false);
             overlay.show();
         }
-        overlay.run(MINIMIZE_MS, false);
+        overlay.run(style.ms(false), false);
         set_transitions(h, true);
     });
 }
@@ -707,6 +918,44 @@ mod tests {
         }
     }
 
+    fn union(s: &[Strip]) -> Rf {
+        s.iter().fold(Rf { l: f32::MAX, t: f32::MAX, r: f32::MIN, b: f32::MIN }, |u, s| Rf { l: u.l.min(s.dst.l), t: u.t.min(s.dst.t), r: u.r.max(s.dst.r), b: u.b.max(s.dst.b) })
+    }
+
+    #[test]
+    fn every_style_starts_as_the_window_opaque_and_ends_invisible() {
+        for style in [Style::Genie, Style::Warp, Style::Pop, Style::Glide] {
+            for restoring in [false, true] {
+                for icon in [ICON_BELOW, ICON_ABOVE] {
+                    let (s0, a0) = layout(style, WIN, icon, 0.0, 24, restoring);
+                    assert!(close(union(&s0), WIN), "{style:?} p=0 is not the window");
+                    assert_eq!(a0, 255);
+                    assert_eq!(layout(style, WIN, icon, 1.0, 24, restoring).1, 0, "{style:?} p=1 still visible");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn warp_stays_inside_the_overlay_and_lands_in_the_icon() {
+        let (mx, my) = (OVERSHOOT * (WIN.r - WIN.l), OVERSHOOT * (WIN.b - WIN.t));
+        for restoring in [false, true] {
+            for i in 0..=200 {
+                let u = union(&layout(Style::Warp, WIN, ICON_BELOW, i as f32 / 200.0, 32, restoring).0);
+                assert!(u.l >= WIN.l - mx && u.r <= WIN.r + mx && u.t >= WIN.t - my && u.b <= ICON_BELOW.b + 0.01, "out of the overlay at {i}");
+            }
+            assert!(close(union(&layout(Style::Warp, WIN, ICON_BELOW, 1.0, 32, restoring).0), ICON_BELOW));
+        }
+    }
+
+    #[test]
+    fn styles_parse_with_genie_as_the_fallback() {
+        assert_eq!(Style::parse("warp"), Style::Warp);
+        assert_eq!(Style::parse("none"), Style::Instant);
+        assert_eq!(Style::parse("glide"), Style::Glide);
+        assert_eq!(Style::parse("bogus"), Style::Genie);
+    }
+
     #[test]
     fn the_minimize_slot_is_the_third_caption_button() {
         let frame = RECT { left: 100, top: 50, right: 1100, bottom: 800 };
@@ -732,6 +981,47 @@ mod tests {
         assert!(width(top) < width(bottom));
         assert_eq!(opacity(0.0), 255);
         assert_eq!(opacity(1.0), 0);
+    }
+
+    #[test]
+    fn strip_count_follows_the_refresh_rate() {
+        assert_eq!(strips_for_period(1e6 / 60.0), 96);
+        assert_eq!(strips_for_period(1e6 / 144.0), 82);
+        assert_eq!(strips_for_period(1e6 / 240.0), 49);
+        assert_eq!(strips_for_period(1e6 / 500.0), 40);
+        // The densest count still tiles the window with no gaps at any progress.
+        for p in [0.0, 0.35, 0.7, 1.0] {
+            let s = strips(WIN, ICON_BELOW, p, 96);
+            assert!(s.windows(2).all(|w| (w[0].dst.b - w[1].dst.t).abs() < 0.01), "gap at p={p}");
+        }
+    }
+
+    #[test]
+    fn strips_crowd_into_the_waist() {
+        let height = |s: &Strip| s.v1 - s.v0;
+        // Straight sides: an even split.
+        let s = strips(WIN, ICON_BELOW, 0.0, 40);
+        assert!(s.iter().all(|x| (height(x) - 1.0 / 40.0).abs() < 1e-3));
+        // Mid-pour: the thinnest strips (the waist) are much thinner than the widest (straight sides),
+        // the steps in width between neighbours are smaller than with an even split, and the
+        // bands still tile the source in order.
+        let s = strips(WIN, ICON_BELOW, 0.4, 40);
+        let (lo, hi) = s.iter().fold((f32::MAX, 0.0f32), |(lo, hi), x| (lo.min(height(x)), hi.max(height(x))));
+        assert!(hi > 2.0 * lo, "{lo} .. {hi}");
+        assert!(s.windows(2).all(|w| w[0].v1 == w[1].v0 && w[0].v0 < w[0].v1));
+        let step = |s: &[Strip]| s.windows(2).map(|w| ((w[0].dst.r - w[0].dst.l) - (w[1].dst.r - w[1].dst.l)).abs()).fold(0.0f32, f32::max);
+        let even: Vec<Strip> = {
+            // Same shape, even split, for comparison.
+            let mut v = Vec::new();
+            for k in 0..40 {
+                let (a, b) = (k as f32 / 40.0, (k + 1) as f32 / 40.0);
+                let one = strips(WIN, ICON_BELOW, 0.4, 4000);
+                let pick = |x: f32| one.iter().find(|st| st.v0 <= x && x < st.v1).copied().unwrap_or(one[3999]);
+                v.push(Strip { v0: a, v1: b, dst: pick(0.5 * (a + b)).dst });
+            }
+            v
+        };
+        assert!(step(&s) < step(&even), "crowded {} vs even {}", step(&s), step(&even));
     }
 
     /// Slow (4 s each way) genie on a throw-away window of this process, into a fake icon at the
@@ -773,8 +1063,8 @@ mod tests {
             pump(800);
             let icon = RECT { left: sw / 2 - 24, top: sh - 60, right: sw / 2 + 24, bottom: sh - 12 };
             println!("GENIE minimize start");
-            let o = Overlay::new(hwnd, visible_bounds(hwnd).unwrap(), Rf::from_rect(icon)).unwrap();
-            o.frame(0.0);
+            let o = Overlay::new(hwnd, visible_bounds(hwnd).unwrap(), Rf::from_rect(icon), Style::Genie).unwrap();
+            o.frame(0.0, false);
             o.show();
             set_transitions(hwnd, false);
             let _ = ShowWindow(hwnd, SW_MINIMIZE);
@@ -784,8 +1074,8 @@ mod tests {
             assert!(IsIconic(hwnd).as_bool());
             pump(500);
             println!("GENIE restore start");
-            let o = Overlay::new(hwnd, restored_bounds(hwnd).unwrap(), Rf::from_rect(icon)).unwrap();
-            o.frame(1.0);
+            let o = Overlay::new(hwnd, restored_bounds(hwnd).unwrap(), Rf::from_rect(icon), Style::Genie).unwrap();
+            o.frame(1.0, true);
             o.show();
             o.run(4000, true);
             let freeze = Freeze::capture(&restored_bounds(hwnd).unwrap());

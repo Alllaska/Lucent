@@ -1,6 +1,6 @@
 // 5 surface themes + 3 size presets, applied as CSS custom properties on <html>.
 
-import type { SizePreset, SizeTokens, ThemeId, ThemeTokens } from "../types/winglass";
+import type { GlassTint, SizePreset, SizeTokens, ThemeId, ThemeTokens } from "../types/winglass";
 
 export const THEMES: Record<ThemeId, ThemeTokens> = {
   // iOS Liquid Glass (default): the shader refracts the live desktop through a curved, clear lens.
@@ -98,6 +98,17 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
   },
 };
 
+/** Glass tint swatches, fed to the shader as its ambient palette (dominant, mid, far end). Clear = none. */
+export const GLASS_TINTS: Record<GlassTint, string[]> = {
+  clear: [],
+  azure: ["oklch(62% 0.19 250)", "oklch(54% 0.21 262)", "oklch(70% 0.15 228)"],
+  violet: ["oklch(56% 0.25 295)", "oklch(48% 0.26 288)", "oklch(64% 0.22 315)"],
+  mint: ["oklch(70% 0.17 162)", "oklch(60% 0.16 168)", "oklch(76% 0.14 150)"],
+  smoke: ["oklch(40% 0.02 260)", "oklch(24% 0.015 260)", "oklch(32% 0.02 255)"],
+  rose: ["oklch(66% 0.17 2)", "oklch(58% 0.19 355)", "oklch(72% 0.13 15)"],
+};
+export const GLASS_TINT_ORDER: GlassTint[] = ["clear", "azure", "violet", "mint", "smoke", "rose"];
+
 export const THEME_ORDER: ThemeId[] = ["liquid-glass", "matte-glass", "midnight", "white", "black"];
 
 /** Concentric with the capsule: inner = outer − padding − the pill's 1px border, never under 8px. */
@@ -185,18 +196,18 @@ interface GlassOptics {
 }
 
 const OPTICS: Partial<Record<ThemeId, GlassOptics>> = {
-  "liquid-glass": { tintRgb: [16 / 255, 18 / 255, 24 / 255], frost: [0, 1], rim: 1, refraction: 1, vibrancy: 1.32 },
+  "liquid-glass": { tintRgb: [16 / 255, 18 / 255, 24 / 255], frost: [0, 1], rim: 1, refraction: 1, vibrancy: 1.38 },
   "matte-glass": { tintRgb: [14 / 255, 15 / 255, 20 / 255], frost: [0.45, 1], rim: 0.55, refraction: 0.6, vibrancy: 1.12 },
 };
 
 /** Mirrors `DEFAULT_FROST_LEVEL` in storage/settings.rs: clear enough for the desktop to read through. */
-export const DEFAULT_FROST_LEVEL = 0.32;
+export const DEFAULT_FROST_LEVEL = 0.2;
 
 /**
  * `level` 0 = ultra-clear optical glass (light blur, strong edge refraction, low tint, bright rim),
- * ~0.32 = the default clear liquid glass, 1 = deep matte frost (heavy creamy diffusion, rich tint).
+ * ~0.2 = the default crystal-clear liquid glass, 1 = deep matte frost (heavy creamy diffusion, rich tint).
  * Blur and tint stay near zero over the clear quarter (tint 0.02–0.06) and low at the midpoint
- * (tint ~0.13, ~17px blur) so windows read through crisply; the frost only builds up past it.
+ * (tint ~0.13, ~10px blur) so windows read through crisply; the frost only builds up past it.
  * Continuous: the blur radius grows exponentially and the pyramid depth is picked so the Kawase
  * offset stays in its artefact-free 1.5–3 half-texel band.
  */
@@ -204,17 +215,34 @@ export function frostPreset(themeId: ThemeId | undefined, level: number | undefi
   const o = OPTICS[themeId ?? "liquid-glass"] ?? (OPTICS["liquid-glass"] as GlassOptics);
   const l = Math.min(1, Math.max(0, typeof level === "number" && Number.isFinite(level) ? level : DEFAULT_FROST_LEVEL));
   const t = o.frost[0] + (o.frost[1] - o.frost[0]) * l;
-  const radius = 4 + 164 * t ** 3.6; // source px: 4 (clear) .. ~17 (midpoint) .. 168 (deep)
+  // ~45 % less diffusion over the clear half so desktop detail stays sharp, back to full at deep frost.
+  const crisp = 0.55 + 0.45 * t ** 4;
+  const radius = (4 + 164 * t ** 3.6) * crisp; // source px: 2.2 (clear) .. ~3.7 (default) .. ~10 (midpoint) .. 168 (deep)
   const levels = Math.min(6, Math.max(2, Math.ceil(Math.log2(radius / 3))));
   return {
     levels,
     offset: radius / 2 ** levels,
-    gauss: 1 + 5.5 * t ** 2.5,
-    tint: 0.02 + 0.13 * t + 0.36 * t ** 3,
+    gauss: (1 + 5.5 * t ** 2.5) * crisp,
+    tint: 0.015 + 0.1 * t + 0.4 * t ** 3, // thinner veil over the clear half, same deep-frost ceiling
     tintRgb: o.tintRgb,
     refraction: (26 - 13 * t) * o.refraction,
     clarity: 0.9 * (1 - t) ** 1.5,
     rim: (1.15 - 0.5 * t) * o.rim,
     vibrancy: o.vibrancy,
   };
+}
+
+/**
+ * Adaptive diffusion over bright backdrops. `bright` 0..1 (from the eased luminance behind the pill):
+ * clear glass over a white document or web page let the text behind it read through and compete with
+ * the dock's own type, so the blur grows by up to ~14 source px there (a deeply frosted preset barely
+ * changes). Dark and colourful wallpapers (bright = 0) keep the preset untouched. Same Kawase band rule
+ * as `frostPreset`.
+ */
+export function brightDiffusion(f: FrostPreset, bright: number): FrostPreset {
+  const b = Math.min(1, Math.max(0, bright));
+  if (b === 0) return f;
+  const radius = f.offset * 2 ** f.levels + 14 * b;
+  const levels = Math.min(6, Math.max(2, Math.ceil(Math.log2(radius / 3))));
+  return { ...f, levels, offset: radius / 2 ** levels, gauss: f.gauss + 1.5 * b };
 }

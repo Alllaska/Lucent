@@ -194,6 +194,8 @@ pub fn modal_spec(label: &str, lang: Lang) -> Option<(f64, f64, &'static str)> {
     match label {
         "picker" => Some((920.0, 640.0, tr(lang, Text::PickerTitle))),
         "settings" => Some((1000.0, 680.0, tr(lang, Text::SettingsTitle))),
+        // The Setup Wizard's copy is English by design (it previews the language picked on slide 1).
+        "setup" => Some((760.0, 640.0, "WinGlass Setup")),
         _ => None,
     }
 }
@@ -260,6 +262,9 @@ pub fn open_modal(app: &AppHandle, label: &str, tab: Option<&str>) -> Result<(),
         builder = builder.additional_browser_args(&args);
     }
     let window = builder.build().map_err(|e| format!("could not create the {label} window: {e}"))?;
+    if label == "settings" {
+        track_panel(&window.as_ref().window());
+    }
     center_and_show(app, &window);
     Ok(())
 }
@@ -275,8 +280,19 @@ pub fn close_modal(app: &AppHandle, label: &str) -> Result<(), String> {
     }
 }
 
+/// Settings is clear glass over the live desktop: it is excluded from capture and the region behind it
+/// (screen-space physical px) is captured for its page (`glass://capture?panel=1`).
+pub fn track_panel(window: &tauri::Window) {
+    let (Ok(pos), Ok(size), Ok(raw)) = (window.inner_position(), window.inner_size(), window.hwnd()) else { return };
+    let rect = RECT { left: pos.x, top: pos.y, right: pos.x + size.width as i32, bottom: pos.y + size.height as i32 };
+    graphics::set_panel(raw.0 as isize, Some(rect));
+}
+
 /// Bookkeeping once a modal window is gone: forget its hit regions and return its memory.
 pub fn on_modal_destroyed(label: &str) {
+    if label == "settings" {
+        graphics::set_panel(0, None);
+    }
     HIT_REGIONS.lock().remove(label);
     memory::request_trim(memory::WINDOW_CLOSE_TRIM_DELAY);
 }
@@ -780,7 +796,7 @@ fn sample_auto_hide(app: &AppHandle, dock_hwnd: HWND, edge: DockEdge) -> Option<
     let (rects, held) = dock_hit_state();
     let scale = unsafe { GetDpiForWindow(dock_hwnd) }.max(96) as f64 / 96.0;
     let margin = (AUTO_HIDE_MARGIN * scale).round() as i32;
-    let modal_open = app.get_webview_window("settings").is_some() || app.get_webview_window("picker").is_some();
+    let modal_open = ["settings", "picker", "setup"].iter().any(|l| app.get_webview_window(l).is_some());
     let mut at_edge = at_reveal_edge(cursor, monitor, (window.left, window.right), edge);
     let mut move_to = None;
     if !at_edge {

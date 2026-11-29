@@ -15,7 +15,7 @@ import { WindowPreviewCard } from "../components/WindowPreviewCard";
 import { getHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
 import { errorMessage, ipc, subscribe } from "../lib/ipc";
-import { usePreview } from "../lib/hooks";
+import { usePreview, useSettings } from "../lib/hooks";
 import type { AppEntry, WidgetProps } from "../types/winglass";
 
 /** Successful icons only; misses are retried (the backend may be busy or the file still loading). */
@@ -147,7 +147,7 @@ function AppButton(props: {
   };
   const activate = (hwnd: number) =>
     void iconRect()
-      .then((rect) => ipc.activateWindow(hwnd, rect))
+      .then((rect) => ipc.activateWindow(hwnd, getHub().settings?.macosWindowAnimation === false ? undefined : rect))
       .catch((e) => onError(errorMessage(e)));
 
   const click = () => {
@@ -302,6 +302,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   // genie without a round trip (backend `set_dock_icon_rects`). Sent only when it changed; empty
   // while the dock is hidden behind a fullscreen app.
   const sentIcons = useRef("");
+  const genie = useSettings()?.macosWindowAnimation !== false;
   useEffect(() => {
     if (preview) return;
     let alive = true;
@@ -309,7 +310,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
       .innerPosition()
       .then((origin) => {
         if (!alive) return;
-        const icons = getHub().fullscreen
+        const icons = getHub().fullscreen || !genie
           ? []
           : apps.flatMap((a) => {
               const el = document.querySelector(`[data-app-id="${CSS.escape(a.id)}"] [data-mag-icon]`);
@@ -326,7 +327,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
     return () => {
       alive = false;
     };
-  }, [apps, preview]);
+  }, [apps, preview, genie]);
 
   // Files dragged from Explorer: Tauri's native drop handler gives real paths (HTML5 drop does not).
   const [dropId, setDropId] = useState<string | null>(null);

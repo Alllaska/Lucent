@@ -82,6 +82,11 @@ export function formatTime(date: Date, timeZone?: string): string {
     : date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
 }
 
+/** "16:04:09": 24 h with seconds in every locale (clock flyout). */
+export function formatTimeSeconds(date: Date): string {
+  return date.toLocaleTimeString(getLocale(), { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+
 /** Hour tick for the weather strip: "16h" (fr) / "4pm" (en) */
 export function formatHour(date: Date): string {
   return getLang() === "fr"

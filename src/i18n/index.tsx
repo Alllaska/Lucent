@@ -15,7 +15,9 @@ export type Translate = (key: TranslationKey, params?: Params) => string;
 let activeLang: Lang = DEFAULT_LANG;
 
 export function normalizeLang(value: unknown): Lang {
-  return value === "en" ? "en" : DEFAULT_LANG;
+  // Case-insensitive like the backend's `Lang::parse` (src-tauri/src/i18n.rs), so tray and UI agree.
+  const code = typeof value === "string" ? value.toLowerCase() : "";
+  return LANGUAGES.find((l) => l.id === code)?.id ?? DEFAULT_LANG;
 }
 
 export function setActiveLang(lang: Lang): void {
@@ -28,7 +30,7 @@ export function getLang(): Lang {
 }
 
 export function localeOf(lang: Lang): string {
-  return lang === "en" ? "en-US" : "fr-FR";
+  return LANGUAGES.find((l) => l.id === lang)?.locale ?? "fr-FR";
 }
 
 /** BCP 47 locale of the active language, for `Intl` and `toLocale*String`. */

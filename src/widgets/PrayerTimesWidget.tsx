@@ -209,7 +209,7 @@ function PrayerRow({ slot, next, prefs, now }: { slot: PrayerSlot; next: boolean
         {name}
       </span>
       {slot.iqama && <span className="shrink-0 text-[11px] tabular-nums lb-muted">{t("prayer.iqama", { time: formatTime(slot.iqama) })}</span>}
-      <span className="w-[46px] shrink-0 text-right text-[13px] font-semibold tabular-nums">{formatTime(slot.at)}</span>
+      <span className="min-w-[46px] shrink-0 whitespace-nowrap text-right text-[13px] font-semibold tabular-nums">{formatTime(slot.at)}</span>
       <button
         className="lb-icon-btn h-7 w-7 shrink-0"
         aria-pressed={on}

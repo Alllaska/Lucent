@@ -166,10 +166,10 @@ impl Default for PrayerConfig {
 }
 
 /// Default « Clair ↔ Givré » level: clear enough for the desktop to read through the glass.
-pub const DEFAULT_FROST_LEVEL: f64 = 0.32;
+pub const DEFAULT_FROST_LEVEL: f64 = 0.2;
 
 /// Current settings document revision.
-pub const SCHEMA: u32 = 5;
+pub const SCHEMA: u32 = 7;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -182,13 +182,21 @@ pub struct Settings {
     pub hide_on_fullscreen: bool,
     /// « Masquer automatiquement le dock »: slide away when the cursor leaves, reveal at the screen edge.
     pub auto_hide_dock: bool,
+    /// macOS genie on dock minimize / restore; off = Windows' own window animation.
+    pub macos_window_animation: bool,
+    /// Motion used while `macos_window_animation` is on: "genie" | "warp" | "pop" | "glide" | "none".
+    pub window_animation_style: String,
+    /// Dock glass tint swatch: "clear" | "azure" | "violet" | "mint" | "smoke" | "rose".
+    pub glass_tint: String,
+    /// The first-launch Setup Wizard was finished (false only for a fresh install).
+    pub has_completed_setup: bool,
     pub simulation: bool,
     pub do_not_disturb: bool,
     pub launch_at_login: bool,
     pub accent: String,
     /// UI language: "fr" (default) | "en".
     pub language: String,
-    /// « Clair ↔ Givré »: 0.0 ultra-clear optical glass .. 1.0 deep matte frost (0.32 default).
+    /// « Clair ↔ Givré »: 0.0 ultra-clear optical glass .. 1.0 deep matte frost (0.2 default).
     pub glass_frost_level: f64,
     /// « Mode Clear »: no bar background, every widget floats in its own capsule.
     pub clear_mode: bool,
@@ -224,6 +232,10 @@ impl Default for Settings {
             taskbar_mode: "completely_hidden".into(),
             hide_on_fullscreen: true,
             auto_hide_dock: false,
+            macos_window_animation: true,
+            window_animation_style: "genie".into(),
+            glass_tint: "clear".into(),
+            has_completed_setup: false,
             simulation: false,
             do_not_disturb: false,
             // « Lancer au démarrage de Windows » is on for a fresh install.
@@ -293,7 +305,15 @@ impl Settings {
         }
         if stored < 5 && settings.glass_frost_level == 0.5 {
             // Revision 5: the default glass got clearer (0.5 -> 0.32). A level the user picked is kept.
+            settings.glass_frost_level = 0.32;
+        }
+        if stored < 6 && settings.glass_frost_level == 0.32 {
+            // Revision 6: crystal-clear default (0.32 -> 0.2). A level the user picked is kept.
             settings.glass_frost_level = DEFAULT_FROST_LEVEL;
+        }
+        if stored < 7 {
+            // Revision 7: the first-launch Setup Wizard. An existing install has been set up already.
+            settings.has_completed_setup = true;
         }
         settings.glass_frost_level = if settings.glass_frost_level.is_finite() { settings.glass_frost_level.clamp(0.0, 1.0) } else { DEFAULT_FROST_LEVEL };
         settings.dock_radius = if settings.dock_radius.is_finite() { settings.dock_radius.clamp(8.0, 34.0) } else { 22.0 };
@@ -324,14 +344,14 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::Settings;
+    use super::{DEFAULT_FROST_LEVEL, Settings};
 
     #[test]
     fn first_launch_is_french_matte_live_glass_with_hidden_taskbar() {
         let s = Settings::default();
         assert_eq!(s.language, "fr");
         assert_eq!(s.theme, "liquid-glass");
-        assert_eq!(s.glass_frost_level, 0.32);
+        assert_eq!(s.glass_frost_level, DEFAULT_FROST_LEVEL);
         assert!(s.launch_at_login);
         assert_eq!(s.taskbar_mode, "completely_hidden");
         assert_eq!(s.position, "bottom");
@@ -344,7 +364,7 @@ mod tests {
         assert_eq!(s.theme, "midnight");
         assert_eq!(s.dock_height(), 70.0);
         assert_eq!(s.language, "fr");
-        assert_eq!(s.glass_frost_level, 0.32);
+        assert_eq!(s.glass_frost_level, DEFAULT_FROST_LEVEL);
     }
 
     #[test]
@@ -397,23 +417,39 @@ mod tests {
 
     #[test]
     fn frost_presets_become_slider_levels_and_ios_glass_becomes_matte() {
-        for (frost, level) in [("subtle", 0.25), ("balanced", 0.32), ("deep", 0.9)] {
+        for (frost, level) in [("subtle", 0.25), ("balanced", DEFAULT_FROST_LEVEL), ("deep", 0.9)] {
             let (s, changed) = Settings::parse(&format!(r#"{{"schema":3,"theme":"ios-glass","glassFrost":"{frost}"}}"#));
             assert!(changed);
             assert_eq!((s.theme.as_str(), s.glass_frost_level), ("matte-glass", level));
             assert!(s.uses_glass_capture());
         }
-        // v0.4.0's untouched 0.5 default becomes the clearer 0.32; a picked level stays.
+        // v0.4.0's untouched 0.5 default becomes the current clear default; a picked level stays.
         let (s, changed) = Settings::parse(r#"{"schema":4,"glassFrostLevel":0.5,"launchAtLogin":false}"#);
         assert!(changed);
-        assert_eq!(s.glass_frost_level, 0.32);
+        assert_eq!(s.glass_frost_level, DEFAULT_FROST_LEVEL);
         assert!(!s.launch_at_login, "an existing install keeps its autostart choice");
         let (s, _) = Settings::parse(r#"{"schema":4,"glassFrostLevel":0.7}"#);
         assert_eq!(s.glass_frost_level, 0.7);
+        // Schema 5's untouched 0.32 default becomes 0.2; a picked level stays.
+        let (s, changed) = Settings::parse(r#"{"schema":5,"glassFrostLevel":0.32}"#);
+        assert!(changed);
+        assert_eq!(s.glass_frost_level, DEFAULT_FROST_LEVEL);
+        let (s, _) = Settings::parse(r#"{"schema":5,"glassFrostLevel":0.45}"#);
+        assert_eq!(s.glass_frost_level, 0.45);
         // A current document keeps its level (clamped) and theme.
-        let (s, changed) = Settings::parse(r#"{"schema":5,"theme":"midnight","glassFrostLevel":3.0}"#);
+        let (s, changed) = Settings::parse(r#"{"schema":7,"theme":"midnight","glassFrostLevel":3.0}"#);
         assert!(!changed);
         assert_eq!((s.theme.as_str(), s.glass_frost_level), ("midnight", 1.0));
         assert!(!s.uses_glass_capture());
+    }
+
+    #[test]
+    fn only_a_fresh_install_runs_the_setup_wizard() {
+        assert!(!Settings::default().has_completed_setup);
+        let (s, changed) = Settings::parse(r#"{"schema":6,"theme":"midnight"}"#);
+        assert!(changed && s.has_completed_setup, "an existing install skips the wizard");
+        assert_eq!((s.window_animation_style.as_str(), s.glass_tint.as_str()), ("genie", "clear"));
+        let (s, _) = Settings::parse(r#"{"schema":7,"hasCompletedSetup":false}"#);
+        assert!(!s.has_completed_setup, "a wizard left unfinished comes back");
     }
 }

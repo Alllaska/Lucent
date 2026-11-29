@@ -57,6 +57,7 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
     if previous.language != settings.language {
         crate::refresh_tray_language(&app, &settings.language);
     }
+    crate::win32::genie::set_style(&settings.window_animation_style);
     if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode {
         graphics::configure(&app, settings.uses_glass_capture());
     }

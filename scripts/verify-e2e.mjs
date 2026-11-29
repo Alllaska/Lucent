@@ -16,6 +16,7 @@ import { existsSync, mkdtempSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { styleText } from "node:util"; // drops colour when piped or under NO_COLOR
 
 const here = dirname(fileURLToPath(import.meta.url));
 const exe = resolve(process.argv[2] ?? join(here, "..", "src-tauri", "target", "release", "winglass.exe"));
@@ -32,11 +33,12 @@ const results = [];
 const notes = [];
 function check(name, ok, detail = "") {
   results.push({ name, ok: Boolean(ok), detail });
-  console.log(`${ok ? "PASS" : "FAIL"}  ${name}${detail ? `  — ${detail}` : ""}`);
+  const tag = ok ? styleText(["bold", "green"], "PASS") : styleText(["bold", "red"], "FAIL");
+  console.log(`${tag}  ${name}${detail ? styleText("dim", `  — ${detail}`) : ""}`);
 }
 const note = (line) => {
   notes.push(line);
-  console.log(`      ${line}`);
+  console.log(styleText("yellow", `      ${line}`));
 };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -256,7 +258,7 @@ try {
 
   const first = await dock.invoke("get_settings");
   check("first launch: French", first.language === "fr" && (await dock.eval("document.documentElement.lang")) === "fr", `language=${first.language}`);
-  check("first launch: iOS liquid glass, balanced frost", first.theme === "liquid-glass" && first.glassFrostLevel === 0.32, `${first.theme}/${first.glassFrostLevel}`);
+  check("first launch: iOS liquid glass, balanced frost", first.theme === "liquid-glass" && first.glassFrostLevel === 0.2, `${first.theme}/${first.glassFrostLevel}`);
   check("first launch: taskbar completely hidden", first.taskbarMode === "completely_hidden" && taskbar().visible === false, JSON.stringify(taskbar()));
   check("taskbar state persisted while modified", existsSync(stateFile));
   check("only dock + toast webviews exist at idle", (await targets()).length === 2, (await targets()).map((t) => t.url.split("?")[1]).join(", "));
@@ -562,14 +564,15 @@ try {
     const img = cells[0]?.querySelector('img, svg')?.getBoundingClientRect();
     return { radius: cs.borderTopLeftRadius, bg: cs.backgroundColor, border: cs.borderTopColor, padding: cs.paddingTop, columns: gs.gridTemplateColumns.split(' ').length, gap: gs.columnGap, cells: cells.length, self: grid.querySelectorAll('[data-self]').length, gapAbove: Math.round(ch.top - cr.bottom), icon: img ? Math.round(img.width) : 0, labelsUnderIcons: grid.innerText.trim().length };
   })()`), 3000);
-  check("tray card: 22px radius, rgba(24,24,26,0.92), 1px rgba(255,255,255,0.08) border, 22px padding, ~10px above the chevron", card && card.radius === "22px" && card.bg === "rgba(24, 24, 26, 0.92)" && card.border === "rgba(255, 255, 255, 0.08)" && card.padding === "22px" && Math.abs(card.gapAbove - 10) <= 1, JSON.stringify(card));
+  // Colours follow the active theme (`--lb-menu` / `--lb-border`), so only require a visible surface and border.
+  check("tray card: 22px radius, themed surface + border, 22px padding, ~10px above the chevron", card && card.radius === "22px" && card.bg !== "rgba(0, 0, 0, 0)" && card.border !== "rgba(0, 0, 0, 0)" && card.padding === "22px" && Math.abs(card.gapAbove - 10) <= 1, JSON.stringify(card));
   check("tray card: 5-column grid, 22px gaps, 28–30px icons, every tray app incl. winglass, no text labels", card && card.columns === 5 && card.gap === "22px" && card.icon >= 26 && card.icon <= 30 && card.cells === tray.length && card.self === 1 && card.labelsUnderIcons === 0, JSON.stringify(card));
   const tip = await dock.eval(`(() => { const b = document.querySelector('[data-testid="tray-grid"] [data-testid="tray-icon"]'); b.dispatchEvent(new PointerEvent('pointerover', { bubbles: true })); return new Promise((r) => setTimeout(() => r({ want: b.getAttribute('aria-label'), got: document.querySelector('[data-testid="tray-tooltip"]')?.textContent ?? null }), 120)); })()`);
   check("hovering a tray icon shows a floating app-name tooltip", tip.got === tip.want, JSON.stringify(tip));
   // Right click on winglass's own icon: winglass's glass menu, never the Windows tray.
   await dock.eval(`document.querySelector('[data-testid="tray-grid"] [data-self]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 10, clientY: 10 }))`);
   const trayMenu = await waitFor(() => dock.eval(`(() => { const m = document.querySelector('[data-testid="tray-menu"]'); return m ? { header: m.querySelector('[data-testid="tray-menu-header"]').innerText.trim(), items: [...m.querySelectorAll('[role="menuitem"]')].map((i) => i.innerText.trim()), cardClosed: !document.querySelector('[data-testid="tray-card"]') } : null; })()`), 3000);
-  check("right click: winglass menu with the app's name + Ouvrir / Paramètres / Quitter", trayMenu && trayMenu.header === "winglass" && JSON.stringify(trayMenu.items) === JSON.stringify(["Ouvrir", "Paramètres", "Quitter"]), JSON.stringify(trayMenu));
+  check("right click: winglass menu with the app's name + Ouvrir / Paramètres / Quitter", trayMenu && trayMenu.header === "WinGlass" && JSON.stringify(trayMenu.items) === JSON.stringify(["Ouvrir", "Paramètres", "Quitter"]), JSON.stringify(trayMenu));
   const shellAfterMenu = taskbar();
   check("right click never shows Shell_TrayWnd or an overflow window", shellAfterMenu.visible === shellBefore.visible && shellAfterMenu.overflow === false, JSON.stringify({ before: shellBefore, after: shellAfterMenu }));
   await dock.eval(`document.querySelector('[data-testid="tray-menu-settings"]').click()`);
@@ -677,14 +680,14 @@ try {
   await dock.invoke("open_window", { label: "picker" });
   let picker = await Page.open("picker");
   await sleep(1500);
-  const fullCatalog = await waitFor(() => picker.eval("document.querySelectorAll('[data-widget-tile]').length >= 41"), 10000);
+  const fullCatalog = await waitFor(() => picker.eval("document.querySelectorAll('[data-widget-tile]').length >= 42"), 10000);
   if (!fullCatalog) note(`picker state: ${JSON.stringify(await picker.eval("({ tiles: document.querySelectorAll('[data-widget-tile]').length, inputs: [...document.querySelectorAll('input')].map((i) => i.value), focus: document.hasFocus(), hidden: document.hidden })"))}`);
   for (const lang of ["fr", "en"]) {
     for (const size of ["compact", "medium", "large"]) {
       await patchSettings(dock, { language: lang, size });
       await sleep(500);
       const audit = await picker.eval(AUDIT);
-      check(`layout ${lang}/${size}: ${audit.tiles} widgets, ${audit.cards} variants, no clipping / wrapping / overflow`, audit.tiles === 41 && audit.problems.length === 0, audit.problems.slice(0, 12).join("\n        "));
+      check(`layout ${lang}/${size}: ${audit.tiles} widgets, ${audit.cards} variants, no clipping / wrapping / overflow`, audit.tiles >= 42 && audit.problems.length === 0, audit.problems.slice(0, 12).join("\n        "));
       if (audit.ellipsis.length) note(`${lang}/${size} ellipsis-truncated (by design): ${audit.ellipsis.join("; ")}`);
     }
   }
@@ -696,10 +699,14 @@ try {
   const heading = await settingsPage.eval("document.querySelector('h2')?.innerText");
   check("settings opens lazily on the requested tab, in French", heading === "Automatisations", String(heading));
   const frost = await settingsPage.eval(`(async () => {
-    [...document.querySelectorAll('nav button')][0].click();
-    await new Promise((r) => setTimeout(r, 250));
-    const text = document.body.innerText;
-    return { labels: ['Clair', 'Équilibré', 'Givré / teinté', 'Langue / Language', 'Français', 'English'].filter((s) => !text.includes(s)), range: document.querySelectorAll('input[type=range]').length };
+    // Language lives on the General tab (1st), the frost slider on Appearance (2nd).
+    const tab = async (i) => { [...document.querySelectorAll('nav button')][i].click(); await new Promise((r) => setTimeout(r, 250)); return document.body.innerText; };
+    const general = await tab(0);
+    const missing = ['Langue / Language', 'Français', 'English'].filter((s) => !general.includes(s));
+    const appearance = await tab(1);
+    // Only the two end labels are always shown; « Équilibré » appears as the live value at mid levels.
+    missing.push(...['Clair', 'Givré / teinté'].filter((s) => !appearance.includes(s)));
+    return { labels: missing, range: document.querySelectorAll('[data-testid="frost-slider"]').length };
   })()`);
   check("settings: frost slider + language selector present", frost.labels.length === 0 && frost.range >= 1, JSON.stringify(frost));
   await patchSettings(dock, { glassFrostLevel: 0.85 });
@@ -789,6 +796,6 @@ try {
 }
 
 const failed = results.filter((r) => !r.ok);
-console.log(`\n${results.length - failed.length}/${results.length} checks passed`);
+console.log(styleText(["bold", failed.length ? "red" : "green"], `\n${results.length - failed.length}/${results.length} checks passed`));
 if (notes.length) console.log(notes.map((n) => `  ${n}`).join("\n"));
 process.exit(failed.length ? 1 : 0);

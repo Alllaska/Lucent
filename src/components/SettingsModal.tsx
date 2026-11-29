@@ -31,9 +31,12 @@ import {
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { BrandGlyph } from "./ui";
+import { LiquidGlassToggle } from "./LiquidGlassToggle";
+import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
+import { MotionPresets, TintDrop } from "./SetupWizard";
 import { LANGUAGES, useI18n, type TranslationKey } from "../i18n";
 import { AI_PROVIDERS, useHub } from "../engine/DataHub";
-import { DEFAULT_FROST_LEVEL, SIZE_ORDER, SIZES, THEMES, THEME_ORDER } from "../engine/ThemeEngine";
+import { DEFAULT_FROST_LEVEL, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER } from "../engine/ThemeEngine";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { clamp, formatPercent } from "../lib/format";
 import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
@@ -72,39 +75,26 @@ const NAV: Array<{ group: TranslationKey; items: Array<{ id: Tab; label: Transla
 const TABS = NAV.flatMap((g) => g.items);
 
 /** Dark obsidian tokens: the canvas stays dark whatever the dock theme is. */
-const CANVAS_TOKENS = {
-  "--lb-text": "#F3F4F6",
-  "--lb-muted": "rgb(235 235 245 / 0.62)",
-  "--lb-faint": "rgb(235 235 245 / 0.38)",
-  "--lb-card": "rgb(255 255 255 / 0.05)",
-  "--lb-card-hover": "rgb(255 255 255 / 0.10)",
-  "--lb-track": "rgb(255 255 255 / 0.08)",
-  "--lb-menu": "rgb(24 26 32 / 0.97)",
-  "--lb-border": "1px solid rgb(255 255 255 / 0.10)",
-} as Record<string, string>;
-
-const TOGGLE_ON = "#34C759";
+/** Settings switches: the gel variant of the Liquid Glass toggle. */
+function Toggle(props: Omit<Parameters<typeof LiquidGlassToggle>[0], "variant">) {
+  return <LiquidGlassToggle {...props} variant="gel" />;
+}
 
 // ---------------------------------------------------------------- form primitives
 
-/** Bento card: 20 px radius, hairline border, soft top highlight. Rows inside sit on hairlines. */
+/** Bento card: molded glass (24 px radius, thick specular rim, `.lgs-glass`), a glass orb top-right. Rows sit on hairlines. */
 function Section(props: { title: string; description?: string; children: ReactNode; span?: 1 | 2; aside?: ReactNode }) {
   return (
     <section
-      className="flex min-w-0 flex-col rounded-[20px] p-4"
-      style={{
-        gridColumn: props.span === 1 ? "span 1" : "1 / -1",
-        background: "linear-gradient(180deg, rgb(255 255 255 / 0.055), rgb(255 255 255 / 0.03))",
-        border: "1px solid rgb(255 255 255 / 0.08)",
-        boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.06)",
-      }}
+      className="lgs-glass flex min-w-0 flex-col rounded-[24px] p-5"
+      style={{ gridColumn: props.span === 1 ? "span 1" : "1 / -1" }}
     >
       <div className="mb-1 flex items-start gap-2">
         <div className="min-w-0 flex-1">
           <h3 className="m-0 text-[13px] font-semibold">{props.title}</h3>
           {props.description && <p className="m-0 mt-0.5 text-[11.5px] lb-muted">{props.description}</p>}
         </div>
-        {props.aside}
+        {props.aside ?? <span className="lgs-orb" aria-hidden="true" />}
       </div>
       <div className="flex flex-col gap-1.5">{props.children}</div>
     </section>
@@ -119,7 +109,7 @@ const SUPPORT_URL = "https://ko-fi.com/ayoubyone";
 
 function Row(props: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-4 border-0 border-t border-solid py-2.5 first:border-t-0" style={{ borderColor: "rgb(255 255 255 / 0.06)" }}>
+    <div className="flex items-center gap-4 border-0 border-t border-solid py-2.5 first:border-t-0" style={{ borderColor: "var(--g-hair)" }}>
       <div className="min-w-0 flex-1">
         <div className="text-[12.5px]" style={{ overflowWrap: "anywhere" }}>{props.label}</div>
         {props.hint && <div className="text-[11px] lb-muted">{props.hint}</div>}
@@ -129,27 +119,9 @@ function Row(props: { label: string; hint?: string; children: ReactNode }) {
   );
 }
 
-function Toggle(props: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
-  return (
-    <button
-      role="switch"
-      aria-checked={props.checked}
-      aria-label={props.label}
-      className="lb-focus relative h-[26px] w-[44px] shrink-0 rounded-full border-none p-0"
-      style={{ background: props.checked ? TOGGLE_ON : "rgb(255 255 255 / 0.14)", transition: "background 180ms" }}
-      onClick={() => props.onChange(!props.checked)}
-    >
-      <span
-        className="absolute top-[3px] h-[20px] w-[20px] rounded-full bg-white"
-        style={{ left: props.checked ? 21 : 3, boxShadow: "0 2px 6px rgb(0 0 0 / 0.3)", transition: "left 200ms cubic-bezier(0.3, 0.9, 0.3, 1.2)" }}
-      />
-    </button>
-  );
-}
-
 function Segmented<T extends string>(props: { value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void }) {
   return (
-    <div className="flex rounded-full p-[3px]" role="radiogroup" style={{ background: "rgb(255 255 255 / 0.07)" }}>
+    <div className="lgs-seg flex rounded-full p-[3px]" role="radiogroup">
       {props.options.map((o) => {
         const active = props.value === o.value;
         return (
@@ -158,12 +130,7 @@ function Segmented<T extends string>(props: { value: T; options: Array<{ value: 
             role="radio"
             aria-checked={active}
             className="lb-focus whitespace-nowrap rounded-full border-none px-3 py-1 text-[12px]"
-            style={{
-              background: active ? "rgb(255 255 255 / 0.16)" : "transparent",
-              fontWeight: active ? 600 : 450,
-              color: active ? "var(--lb-text)" : "var(--lb-muted)",
-              boxShadow: active ? "inset 0 1px 0 rgb(255 255 255 / 0.12)" : undefined,
-            }}
+            style={{ fontWeight: active ? 600 : 450, color: active ? "var(--lb-text)" : "var(--lb-muted)" }}
             onClick={() => props.onChange(o.value)}
           >
             {o.label}
@@ -261,7 +228,7 @@ function RadialDial(props: { label: string; value: number; min: number; max: num
         }}
         onPointerMove={(e) => !disabled && e.currentTarget.hasPointerCapture(e.pointerId) && fromPointer(e)}
       >
-        <path d={arc(START, START + SWEEP)} fill="none" stroke="rgb(255 255 255 / 0.08)" strokeWidth={10} strokeLinecap="round" />
+        <path d={arc(START, START + SWEEP)} fill="none" stroke="var(--g-hair)" strokeWidth={10} strokeLinecap="round" />
         {frac > 0.001 && (
           <path d={arc(START, end)} fill="none" stroke="var(--set-accent)" strokeWidth={10} strokeLinecap="round" style={{ filter: "drop-shadow(0 0 6px color-mix(in oklch, var(--set-accent) 70%, transparent))", transition: "stroke 600ms ease" }} />
         )}
@@ -280,8 +247,7 @@ function RadialDial(props: { label: string; value: number; min: number; max: num
         ].map(({ icon: Icon, delta, aria }) => (
           <button
             key={aria}
-            className="lb-focus flex h-8 w-8 items-center justify-center rounded-full border-none"
-            style={{ background: "rgb(255 255 255 / 0.08)", color: "var(--lb-text)" }}
+            className="lgs-btn lb-focus flex h-8 w-8 items-center justify-center rounded-full border-none"
             aria-label={aria}
             disabled={disabled}
             onClick={() => set(value + delta)}
@@ -329,6 +295,12 @@ function GeneralTab({ s }: { s: Settings }) {
         <Row label={t("settings.hideFullscreen")} hint={t("settings.hideFullscreenHint")}>
           <Toggle label={t("settings.hideFullscreen")} checked={s.hideOnFullscreen} onChange={(v) => update((x) => ({ ...x, hideOnFullscreen: v }))} />
         </Row>
+        <Row label={t("settings.macosWindowAnimation")} hint={t("settings.macosWindowAnimationHint")}>
+          <Toggle label={t("settings.macosWindowAnimation")} checked={s.macosWindowAnimation} onChange={(v) => update((x) => ({ ...x, macosWindowAnimation: v }))} />
+        </Row>
+        <div className="pb-2.5">
+          <MotionPresets s={s} withNone />
+        </div>
         <Row label={t("settings.launchAtLogin")}>
           <Toggle label={t("settings.launchAtLogin")} checked={s.launchAtLogin} onChange={(v) => update((x) => ({ ...x, launchAtLogin: v }))} />
         </Row>
@@ -343,12 +315,23 @@ function GeneralTab({ s }: { s: Settings }) {
       </Section>
       <Section span={1} title={t("settings.language")} description={t("settings.languageHint")}>
         <div className="pt-1">
-          <Segmented<Language> value={lang} options={LANGUAGES.map((l) => ({ value: l.id, label: l.label }))} onChange={(language) => update((x) => ({ ...x, language }))} />
+          {/* ponytail: native select (7 languages no longer fit a segmented pill); swap for a glass listbox if the OS dropdown clashes. */}
+          <select
+            className="lb-focus w-full rounded-full border-none px-3 py-1.5 text-[12px]"
+            style={{ colorScheme: "light" }}
+            aria-label={t("settings.language")}
+            value={lang}
+            onChange={(e) => update((x) => ({ ...x, language: e.target.value as Language }))}
+          >
+            {LANGUAGES.map((l) => (
+              <option key={l.id} value={l.id} lang={l.id}>{l.label}</option>
+            ))}
+          </select>
         </div>
       </Section>
       <Section title={t("settings.support")}>
         <Row label={t("settings.supportLabel")} hint={t("settings.supportHint")}>
-          <button className="lb-focus flex items-center gap-1 rounded-full border-none px-3 py-1 text-[12px]" style={{ background: "var(--lb-track)", color: "var(--lb-text)" }} onClick={() => void ipc.openTarget(SUPPORT_URL)}>
+          <button className="lgs-violet lb-focus flex items-center gap-1 rounded-full border-none px-3 py-1 text-[12px] font-semibold" onClick={() => void ipc.openTarget(SUPPORT_URL)}>
             <Coffee size={12} /> Ko-fi
           </button>
         </Row>
@@ -391,7 +374,7 @@ function AppearanceTab({ s }: { s: Settings }) {
             );
           })}
         </div>
-        <div className="flex flex-col gap-1 border-0 border-t border-solid pt-3" style={{ borderColor: "rgb(255 255 255 / 0.06)", opacity: glassTheme ? 1 : 0.5 }}>
+        <div className="flex flex-col gap-1 border-0 border-t border-solid pt-3" style={{ borderColor: "var(--g-hair)", opacity: glassTheme ? 1 : 0.5 }}>
           <div className="flex items-baseline gap-2 text-[12.5px]">
             <span className="flex-1">{t("settings.frost")}</span>
             <span className="text-[12px] font-semibold tabular-nums">{glassTheme ? `${frostName} · ${formatPercent(frostLevel)}` : t("settings.frostHint")}</span>
@@ -447,6 +430,24 @@ function AppearanceTab({ s }: { s: Settings }) {
         <Row label={t("settings.dockHeight")} hint={`${SIZES[s.size].height}px`}>
           <Segmented value={s.size} options={SIZE_ORDER.map((id) => ({ value: id, label: t(`size.${id}`) }))} onChange={(size) => update((x) => ({ ...x, size }))} />
         </Row>
+        <Row label={t("settings.glassTint")} hint={t("settings.glassTintHint")}>
+          <div className="flex gap-1.5" role="radiogroup" aria-label={t("settings.glassTint")}>
+            {GLASS_TINT_ORDER.map((id) => (
+              <button
+                key={id}
+                role="radio"
+                aria-checked={(s.glassTint ?? "clear") === id}
+                aria-label={t(`tint.${id}`)}
+                title={t(`tint.${id}`)}
+                className="lb-focus grid place-items-center rounded-full border-none p-[2px]"
+                style={{ background: "transparent", boxShadow: (s.glassTint ?? "clear") === id ? "0 0 0 2px var(--lb-accent)" : undefined }}
+                onClick={() => update((x) => ({ ...x, glassTint: id }))}
+              >
+                <TintDrop colors={GLASS_TINTS[id]} size={22} />
+              </button>
+            ))}
+          </div>
+        </Row>
         <Row label={t("settings.accent")}>
           <input type="color" aria-label={t("settings.accent")} value={s.accent} onChange={(e) => update((x) => ({ ...x, accent: e.target.value }))} className="h-7 w-10 cursor-pointer rounded border-none bg-transparent" />
         </Row>
@@ -470,7 +471,7 @@ function WidgetsTab({ s }: { s: Settings }) {
         title={t("settings.weather")}
         description={t("settings.weatherDesc")}
         aside={
-          <button className="lb-focus shrink-0 rounded-full border-none px-2.5 py-1 text-[11.5px] font-semibold" style={{ background: "var(--lb-track)", color: "var(--set-accent)" }} onClick={() => setWeatherSearch((v) => !v)}>
+          <button className="lgs-btn lb-focus shrink-0 rounded-full border-none px-2.5 py-1 text-[11.5px] font-semibold" style={{ color: "var(--set-accent)" }} onClick={() => setWeatherSearch((v) => !v)}>
             {weatherSearch ? t("common.done") : t("weather.change")}
           </button>
         }
@@ -493,7 +494,7 @@ function WidgetsTab({ s }: { s: Settings }) {
         title={t("prayer.name")}
         description={prayerPlace ? `${prayerPlace}${s.prayer.source === "city" ? ` · ${methodLabel}` : " · Mawaqit"}` : t("prayer.setup")}
         aside={
-          <button className="lb-focus shrink-0 rounded-full border-none px-2.5 py-1 text-[11.5px] font-semibold" style={{ background: "var(--lb-track)", color: "var(--set-accent)" }} onClick={() => setPrayerSearch((v) => !v)}>
+          <button className="lgs-btn lb-focus shrink-0 rounded-full border-none px-2.5 py-1 text-[11.5px] font-semibold" style={{ color: "var(--set-accent)" }} onClick={() => setPrayerSearch((v) => !v)}>
             {prayerSearch ? t("common.done") : t("weather.change")}
           </button>
         }
@@ -611,8 +612,8 @@ function SecretInput({ field, isSet, onSaved }: { field: SecretField; isSet: boo
           style={{ background: "var(--lb-track)" }}
         />
         <button
-          className="lb-focus rounded-lg border-none px-2.5 py-1.5 text-[12px] font-semibold"
-          style={{ background: "var(--lb-accent)", color: "#fff", opacity: value ? 1 : 0.5 }}
+          className="lgs-primary lb-focus rounded-lg border-none px-2.5 py-1.5 text-[12px] font-semibold"
+          style={{ opacity: value ? 1 : 0.5 }}
           disabled={!value || status === "saving"}
           onClick={() => void save(value)}
         >
@@ -706,8 +707,7 @@ function SignIn({ provider, names }: { provider: AccountStatus["provider"]; name
       <div className="flex flex-wrap items-center gap-2">
         <button
           data-testid={`sign-in-${provider}`}
-          className="lb-focus flex items-center gap-1.5 rounded-lg border-none px-3 py-1.5 text-[12px] font-semibold"
-          style={connected ? { background: "var(--lb-track)", color: "var(--lb-text)" } : { background: "var(--lb-accent)", color: "#fff" }}
+          className={`${connected ? "lgs-btn" : "lgs-primary"} lb-focus flex items-center gap-1.5 rounded-lg border-none px-3 py-1.5 text-[12px] font-semibold`}
           disabled={waiting}
           onClick={signIn}
         >
@@ -771,7 +771,7 @@ function AccountsTab({ s }: { s: Settings }) {
       </div>
       <Section title={t("settings.aiLimits")}>
         <Row label={t("settings.localCli")} hint={t("settings.localCliHint")}>
-          <Toggle checked={s.providers.useLocalCliCredentials} onChange={(v) => update((x) => ({ ...x, providers: { ...x.providers, useLocalCliCredentials: v } }))} />
+          <Toggle label={t("settings.localCli")} checked={s.providers.useLocalCliCredentials} onChange={(v) => update((x) => ({ ...x, providers: { ...x.providers, useLocalCliCredentials: v } }))} />
         </Row>
         {AI_ACCOUNTS.map((a) => (
           <AccountCard key={a.id} spec={a} names={names} setNames={setNames} />
@@ -821,11 +821,11 @@ function CalendarTab() {
         style={{ background: "var(--lb-card)" }}
       />
       <div className="flex items-center gap-2">
-        <button className="lb-focus rounded-lg border-none px-3 py-1.5 text-[12px] font-semibold" style={{ background: "var(--lb-accent)", color: "#fff" }} disabled={!value.trim()} onClick={() => void save(value)}>
+        <button className="lgs-primary lb-focus rounded-lg border-none px-3 py-1.5 text-[12px] font-semibold" disabled={!value.trim()} onClick={() => void save(value)}>
           {saved ? t("common.saved") : t("settings.saveFeeds")}
         </button>
         {configured && (
-          <button className="lb-focus rounded-lg border-none px-3 py-1.5 text-[12px]" style={{ background: "var(--lb-card)" }} onClick={() => void save("")}>
+          <button className="lgs-btn lb-focus rounded-lg border-none px-3 py-1.5 text-[12px]" onClick={() => void save("")}>
             {t("settings.removeFeeds")}
           </button>
         )}
@@ -893,7 +893,7 @@ function TestButton({ rule }: { rule: keyof AutomationSettings }) {
   return (
     <div className="flex items-center gap-2">
       {result && <span className="text-[11px] lb-muted">{result}</span>}
-      <button className="lb-focus rounded-lg border-none px-2.5 py-1 text-[12px]" style={{ background: "var(--lb-track)" }} onClick={() => void broadcast("automation:test", { rule })}>
+      <button className="lgs-btn lb-focus rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void broadcast("automation:test", { rule })}>
         {t("common.test")}
       </button>
     </div>
@@ -909,7 +909,7 @@ function AutomationsTab({ s }: { s: Settings }) {
       <Section title={t("settings.rule1")} description={t("settings.rule1Desc")}>
         <Row label={t("common.enabled")}>
           <TestButton rule="preMeetingPause" />
-          <Toggle checked={a.preMeetingPause.enabled} onChange={(v) => setA({ preMeetingPause: { ...a.preMeetingPause, enabled: v } })} />
+          <Toggle label={t("common.enabled")} checked={a.preMeetingPause.enabled} onChange={(v) => setA({ preMeetingPause: { ...a.preMeetingPause, enabled: v } })} />
         </Row>
         <Row label={t("settings.minutesBefore")}>
           <CommitInput type="number" width={70} value={a.preMeetingPause.minutes} onCommit={(v) => setA({ preMeetingPause: { ...a.preMeetingPause, minutes: Math.max(1, Math.min(60, Math.round(Number(v) || 2))) } })} />
@@ -918,7 +918,7 @@ function AutomationsTab({ s }: { s: Settings }) {
       <Section title={t("settings.rule2")} description={t("settings.rule2Desc")}>
         <Row label={t("common.enabled")}>
           <TestButton rule="aiLimitWarning" />
-          <Toggle checked={a.aiLimitWarning.enabled} onChange={(v) => setA({ aiLimitWarning: { ...a.aiLimitWarning, enabled: v } })} />
+          <Toggle label={t("common.enabled")} checked={a.aiLimitWarning.enabled} onChange={(v) => setA({ aiLimitWarning: { ...a.aiLimitWarning, enabled: v } })} />
         </Row>
         <Row label={t("settings.threshold")} hint={formatPercent(a.aiLimitWarning.thresholdPercent)}>
           <input
@@ -947,7 +947,7 @@ function AutomationsTab({ s }: { s: Settings }) {
       <Section title={t("settings.rule3")} description={t("settings.rule3Desc")}>
         <Row label={t("common.enabled")}>
           <TestButton rule="revenueMilestone" />
-          <Toggle checked={a.revenueMilestone.enabled} onChange={(v) => setA({ revenueMilestone: { ...a.revenueMilestone, enabled: v } })} />
+          <Toggle label={t("common.enabled")} checked={a.revenueMilestone.enabled} onChange={(v) => setA({ revenueMilestone: { ...a.revenueMilestone, enabled: v } })} />
         </Row>
         <Row label={t("settings.milestones")} hint={t("settings.milestonesHint")}>
           <CommitInput
@@ -971,7 +971,7 @@ function AutomationsTab({ s }: { s: Settings }) {
       <Section title={t("settings.rule4")} description={t("settings.rule4Desc")}>
         <Row label={t("common.enabled")}>
           <TestButton rule="renewalReminder" />
-          <Toggle checked={a.renewalReminder.enabled} onChange={(v) => setA({ renewalReminder: { ...a.renewalReminder, enabled: v } })} />
+          <Toggle label={t("common.enabled")} checked={a.renewalReminder.enabled} onChange={(v) => setA({ renewalReminder: { ...a.renewalReminder, enabled: v } })} />
         </Row>
         <Row label={t("settings.lookAhead")}>
           <CommitInput type="number" width={70} value={a.renewalReminder.hours} onCommit={(v) => setA({ renewalReminder: { ...a.renewalReminder, hours: Math.max(1, Number(v) || 24) } })} />
@@ -986,7 +986,7 @@ function AutomationsTab({ s }: { s: Settings }) {
       </Section>
       <Section title={t("settings.resetHistory")}>
       <Row label={t("settings.resetHistory")} hint={t("settings.resetHistoryHint")}>
-        <button className="lb-focus rounded-lg border-none px-2.5 py-1 text-[12px]" style={{ background: "var(--lb-track)" }} onClick={() => void broadcast("automation:reset", null)}>
+        <button className="lgs-btn lb-focus rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void broadcast("automation:reset", null)}>
           {t("common.reset")}
         </button>
       </Row>
@@ -1007,11 +1007,19 @@ function AdvancedTab({ s }: { s: Settings }) {
   return (
     <Bento>
       <Section title={t("settings.testing")}>
+        <Row label={t("settings.setupGuide")} hint={t("settings.setupGuideHint")}>
+          <button
+            className="lgs-btn lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px]"
+            onClick={() => void ipc.openWindow("setup").then(() => ipc.closeWindow("settings")).catch(() => undefined)}
+          >
+            <RefreshCw size={12} /> {t("settings.replaySetup")}
+          </button>
+        </Row>
         <Row label={t("settings.simulation")} hint={t("settings.simulationHint")}>
-          <Toggle checked={s.simulation} onChange={(v) => update((x) => ({ ...x, simulation: v }))} />
+          <Toggle label={t("settings.simulation")} checked={s.simulation} onChange={(v) => update((x) => ({ ...x, simulation: v }))} />
         </Row>
         <Row label={t("settings.dnd")} hint={t("settings.dndHint")}>
-          <Toggle checked={s.doNotDisturb} onChange={(v) => update((x) => ({ ...x, doNotDisturb: v }))} />
+          <Toggle label={t("settings.dnd")} checked={s.doNotDisturb} onChange={(v) => update((x) => ({ ...x, doNotDisturb: v }))} />
         </Row>
       </Section>
       <Section title={t("settings.data")}>
@@ -1027,12 +1035,12 @@ function AdvancedTab({ s }: { s: Settings }) {
       </Section>
       <Section title={t("settings.safety")}>
         <Row label={t("settings.restoreNow")} hint={t("settings.restoreNowHint")}>
-          <button className="lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px]" style={{ background: "var(--lb-track)" }} onClick={() => void ipc.setTaskbarMode("native")}>
+          <button className="lgs-btn lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void ipc.setTaskbarMode("native")}>
             <Monitor size={12} /> {t("common.restore")}
           </button>
         </Row>
         <Row label={t("settings.restoreQuit")}>
-          <button className="lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px] font-semibold" style={{ background: "var(--lb-red)", color: "#fff" }} onClick={() => void ipc.restoreTaskbarAndQuit()}>
+          <button className="lgs-danger lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px] font-semibold" onClick={() => void ipc.restoreTaskbarAndQuit()}>
             <Power size={12} /> {t("common.quit")}
           </button>
         </Row>
@@ -1086,6 +1094,9 @@ export function SettingsModal() {
   const [confirmReset, setConfirmReset] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const ambient = useAmbientColors(settings?.musicAmbiance ?? false);
+  // Dark clear glass over the live desktop behind the window (tokens: `.lgs` in index.css). White text
+  // everywhere: PanelBackdrop smokes the glass more over bright desktops (`--g-dim` / `--g-veil`).
+  const [backdrop, setBackdrop] = useState<BackdropState>("pending");
   const badges = useNavBadges(settings);
 
   useEffect(() => {
@@ -1127,47 +1138,52 @@ export function SettingsModal() {
   const current = TABS.find((x) => x.id === tab);
 
   const rootStyle = {
-    ...CANVAS_TOKENS,
     "--lb-amb-1": ambient[0] ?? "transparent",
     "--lb-amb-2": ambient[1] ?? ambient[0] ?? "transparent",
     "--lb-amb-3": ambient[2] ?? ambient[0] ?? "transparent",
-    "--set-accent": ambient[0] ?? "#2563EB",
+    "--set-accent": ambient[0] ?? "#60A5FA",
     color: "var(--lb-text)",
-    // Obsidian canvas; the music colours wash in from the top edge only (no floating blobs).
-    background:
-      "linear-gradient(180deg in oklch, color-mix(in oklch, var(--lb-amb-1) 26%, transparent) 0%, color-mix(in oklch, var(--lb-amb-2) 10%, transparent) 38%, transparent 62%), #0E1015",
-    border: "1px solid rgb(255 255 255 / 0.08)",
     transition: "--lb-amb-1 900ms ease, --lb-amb-2 900ms ease, --lb-amb-3 900ms ease",
   } as CSSProperties;
 
   return (
-    <div className="flex h-full w-full p-3">
-      <div className="relative flex h-full w-full overflow-hidden rounded-[32px]" style={rootStyle} data-ambient={ambient.length > 0 ? "on" : "off"}>
+    <div className="flex h-full w-full">
+      <div className="lgs relative flex h-full w-full overflow-hidden rounded-[20px]" style={rootStyle} data-ambient={ambient.length > 0 ? "on" : "off"} data-backdrop={backdrop}>
+        <PanelBackdrop onState={setBackdrop} />
+        {/* Smoke over the whole window (stronger over bright desktops), music colours from the top edge. */}
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(180deg in oklch, color-mix(in oklch, var(--lb-amb-1) 18%, transparent) 0%, color-mix(in oklch, var(--lb-amb-2) 8%, transparent) 38%, transparent 62%), rgb(6 8 12 / var(--g-veil))",
+          }}
+        />
+        {/* Glass distortion used by `.lgs-glass` (backdrop-filter: url(#lgs-distort)): a soft fractal noise
+            displaces the desktop seen through the panels, like molded glass. */}
+        <svg width="0" height="0" className="absolute" aria-hidden focusable="false">
+          <filter id="lgs-distort" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+            <feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves={2} seed={7} result="noise" />
+            <feDisplacementMap in="SourceGraphic" in2="noise" scale={26} xChannelSelector="R" yChannelSelector="G" />
+          </filter>
+        </svg>
         {/* ------------------------------------------------ floating glass sidebar */}
         <nav
           data-tauri-drag-region
           aria-label={t("settings.title")}
-          className="relative m-3 flex w-[228px] shrink-0 flex-col gap-3 rounded-[20px] p-3"
-          style={{
-            background:
-              "linear-gradient(160deg in oklch, color-mix(in oklch, var(--lb-amb-1) 20%, rgb(255 255 255 / 0.07)), color-mix(in oklch, var(--lb-amb-3) 12%, rgb(255 255 255 / 0.03)))",
-            border: "1px solid rgb(255 255 255 / 0.12)",
-            boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.10), 0 12px 32px rgb(0 0 0 / 0.35)",
-            backdropFilter: "blur(28px) saturate(160%)",
-            WebkitBackdropFilter: "blur(28px) saturate(160%)",
-          }}
+          className="lgs-glass relative m-3 flex w-[228px] shrink-0 flex-col gap-3 rounded-[20px] p-3"
         >
           <div data-tauri-drag-region className="flex items-center gap-2 px-1 pt-0.5">
             <img src="/favicon.svg" alt="" width={26} height={26} className="rounded-[7px]" draggable={false} />
             <span data-tauri-drag-region className="text-[15px] font-bold tracking-tight">WinGlass</span>
             {version && (
-              <span className="rounded-full px-1.5 py-[1px] text-[10px] font-semibold tabular-nums lb-muted" style={{ background: "rgb(255 255 255 / 0.08)" }}>
+              <span className="rounded-full px-1.5 py-[1px] text-[10px] font-semibold tabular-nums lb-muted" style={{ background: "var(--g-hair)" }}>
                 v{version}
               </span>
             )}
           </div>
 
-          <label className="flex items-center gap-2 rounded-[10px] px-2.5 py-1.5" style={{ background: "rgb(0 0 0 / 0.22)", border: "1px solid rgb(255 255 255 / 0.06)" }}>
+          <label className="flex items-center gap-2 rounded-full px-3 py-1.5">
             <Search size={13} strokeWidth={2.4} className="shrink-0 lb-muted" />
             <input
               ref={searchRef}
@@ -1181,7 +1197,7 @@ export function SettingsModal() {
               className="min-w-0 flex-1 border-none bg-transparent text-[12px] outline-none"
               style={{ color: "var(--lb-text)" }}
             />
-            <kbd className="shrink-0 rounded-md px-1.5 text-[10px] font-semibold lb-muted" style={{ background: "rgb(255 255 255 / 0.08)", fontFamily: "inherit" }}>
+            <kbd className="shrink-0 rounded-md px-1.5 text-[10px] font-semibold lb-muted" style={{ background: "var(--g-hair)", fontFamily: "inherit" }}>
               Ctrl K
             </kbd>
           </label>
@@ -1196,20 +1212,16 @@ export function SettingsModal() {
                     <button
                       key={id}
                       aria-current={active ? "page" : undefined}
-                      className="lb-focus flex items-center gap-2.5 rounded-[10px] border-none px-2.5 py-[7px] text-left text-[12.5px]"
-                      style={
-                        active
-                          ? { background: "#FFFFFF", color: "#111827", fontWeight: 650, boxShadow: "0 4px 16px rgb(0 0 0 / 0.25)" }
-                          : { background: "transparent", color: "var(--lb-text)", fontWeight: 450 }
-                      }
+                      className={`lb-focus flex items-center gap-2.5 rounded-full border-none px-3 py-[7px] text-left text-[12.5px]${active ? " lb-glass-capsule" : ""}`}
+                      style={active ? { color: "var(--lb-text)", fontWeight: 650 } : { background: "transparent", color: "var(--lb-text)", fontWeight: 450 }}
                       onClick={() => setTab(id)}
                     >
-                      <Icon size={15} strokeWidth={active ? 2.5 : 2.1} style={{ color: active ? "#111827" : "var(--lb-muted)" }} />
+                      <Icon size={15} strokeWidth={active ? 2.5 : 2.1} style={{ color: active ? "var(--set-accent)" : "var(--lb-muted)" }} />
                       <span className="min-w-0 flex-1 truncate">{t(label)}</span>
                       {badges[id] && (
                         <span
                           className="shrink-0 rounded-full px-1.5 text-[10px] font-semibold tabular-nums"
-                          style={{ background: active ? "rgb(17 24 39 / 0.08)" : "rgb(255 255 255 / 0.08)", color: active ? "#374151" : "var(--lb-muted)" }}
+                          style={{ background: active ? "color-mix(in oklch, var(--set-accent) 16%, transparent)" : "var(--g-hair)", color: active ? "var(--set-accent)" : "var(--lb-muted)" }}
                         >
                           {badges[id]}
                         </span>
@@ -1226,7 +1238,7 @@ export function SettingsModal() {
         {/* ------------------------------------------------ bento canvas */}
         <div className="relative flex min-w-0 flex-1 flex-col">
           <div data-tauri-drag-region className="flex items-center gap-3 pb-3 pl-2 pr-4 pt-5">
-            <h2 data-tauri-drag-region className="m-0 min-w-0 flex-1 truncate text-[20px] font-bold tracking-tight">
+            <h2 data-tauri-drag-region className="m-0 min-w-0 flex-1 truncate text-[20px] font-bold tracking-tight" style={{ textShadow: "var(--g-title-shadow)" }}>
               {t(current?.label ?? "settings.title")}
             </h2>
             <button className="lb-icon-btn h-8 w-8" onClick={() => void ipc.closeWindow("settings")} aria-label={t("common.close")}>
@@ -1257,12 +1269,10 @@ export function SettingsModal() {
 
           {/* floating action / status bar */}
           <div
-            className="absolute bottom-3 left-2 right-4 flex items-center gap-3 rounded-full py-1.5 pl-1.5 pr-4"
-            style={{ background: "rgb(22 24 30 / 0.86)", border: "1px solid rgb(255 255 255 / 0.08)", backdropFilter: "blur(20px)", WebkitBackdropFilter: "blur(20px)", boxShadow: "0 10px 30px rgb(0 0 0 / 0.35)" }}
+            className="lgs-glass absolute bottom-3 left-2 right-4 flex items-center gap-3 rounded-full py-1.5 pl-1.5 pr-4"
           >
             <button
-              className="lb-focus rounded-full border-none px-3 py-1.5 text-[12px] font-semibold"
-              style={{ background: confirmReset ? "var(--lb-red)" : "rgb(255 255 255 / 0.08)", color: confirmReset ? "#fff" : "var(--lb-text)" }}
+              className={`${confirmReset ? "lgs-danger" : "lgs-btn"} lb-focus rounded-full border-none px-3 py-1.5 text-[12px] font-semibold`}
               disabled={!settings}
               onClick={() => {
                 if (!confirmReset) return setConfirmReset(true);
@@ -1273,7 +1283,7 @@ export function SettingsModal() {
               {confirmReset ? t("settings.resetConfirm") : t("settings.resetDefaults")}
             </button>
             <span className="min-w-0 flex-1 truncate text-[11.5px] lb-faint">{confirmReset ? t("settings.resetScope") : ""}</span>
-            <span className="flex shrink-0 items-center gap-1.5 text-[11.5px]" role="status" style={{ color: saving ? "var(--lb-muted)" : TOGGLE_ON }}>
+            <span className="flex shrink-0 items-center gap-1.5 text-[11.5px]" role="status" style={{ color: saving ? "var(--lb-muted)" : "var(--lb-green)" }}>
               {saving ? <RefreshCw size={12} className="animate-spin" /> : <Check size={12} strokeWidth={2.8} />}
               {saving ? t("common.saving") : t("settings.allSaved")}
             </span>

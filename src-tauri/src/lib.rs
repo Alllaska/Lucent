@@ -157,8 +157,9 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState { db, settings: RwLock::new(settings) })
-        .register_asynchronous_uri_scheme_protocol("glass", |_ctx, _request, responder| {
-            responder.respond(graphics::capture_response());
+        .register_asynchronous_uri_scheme_protocol("glass", |_ctx, request, responder| {
+            let panel = request.uri().query().is_some_and(|q| q.split('&').any(|p| p == "panel=1"));
+            responder.respond(graphics::capture_response(panel));
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
@@ -243,6 +244,8 @@ pub fn run() {
                     restore_and_quit(window.app_handle(), &format!("close requested on the {} window (Alt+F4 / WM_CLOSE / taskkill)", window.label()));
                 }
             }
+            // Settings refracts the desktop behind it: the capture follows the window.
+            WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == "settings" => window_manager::track_panel(window),
             WindowEvent::Destroyed => {
                 if window_manager::modal_spec(window.label(), Lang::Fr).is_some() {
                     window_manager::on_modal_destroyed(window.label());
@@ -291,6 +294,7 @@ pub fn run() {
                 }
             }));
 
+            win32::genie::set_style(&settings.window_animation_style);
             win32::genie::start_title_bar_hook();
             window_manager::start_hit_testing();
             window_manager::start_fullscreen_watch(handle.clone());

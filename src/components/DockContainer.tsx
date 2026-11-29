@@ -22,7 +22,7 @@ import { LiquidGlassCanvas } from "./LiquidGlassCanvas";
 import { WindowsButton } from "./SystemMenu";
 import { openSettings } from "./ui";
 import { getHub, useHub } from "../engine/DataHub";
-import { SIZE_ORDER, SIZES, THEMES, THEME_ORDER, concentric, frostPreset } from "../engine/ThemeEngine";
+import { GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, concentric, frostPreset } from "../engine/ThemeEngine";
 import { LANGUAGES, useI18n } from "../i18n";
 import { pushCapture, useHitRegion } from "../lib/hitRegions";
 import { GLASS_BULGE, MAG_HEADROOM, attachMagnifier } from "../lib/magnify";
@@ -103,7 +103,9 @@ export function DockContainer() {
   // Mode Clear: no bar surface (and no glass capture), every widget floats in its own capsule.
   const clear = settings?.clearMode ?? false;
   const glass = theme.usesGlassShader && !clear;
-  const ambient = useAmbientColors(settings?.musicAmbiance ?? false);
+  const music = useAmbientColors(settings?.musicAmbiance ?? false);
+  // Cover-art colours while music plays (Ambiance Musique), the chosen glass tint otherwise.
+  const ambient = music.length > 0 ? music : (GLASS_TINTS[settings?.glassTint ?? "clear"] ?? GLASS_TINTS.clear);
   const refraction = settings?.glassRefraction ?? 1;
   const frost = useMemo(() => {
     const preset = frostPreset(settings?.theme, settings?.glassFrostLevel);
@@ -453,7 +455,7 @@ export function DockContainer() {
         onPointerCancel={finishPointer}
         onContextMenu={onContextMenu}
       >
-        {glass && <LiquidGlassCanvas radius={dockRadius} frost={frost} ambient={ambient} onActiveChange={setGlassActive} />}
+        {glass && <LiquidGlassCanvas radius={dockRadius} frost={frost} ambient={ambient} tintFill={music.length > 0 ? 0 : 1} onActiveChange={setGlassActive} />}
         {/* Ambiance Musique: diffuse cover-tinted light inside the bar (fades out with no music). */}
         <div aria-hidden className="lb-ambient" />
         <div

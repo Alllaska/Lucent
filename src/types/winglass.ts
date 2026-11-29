@@ -9,7 +9,10 @@ export type ThemeId = "liquid-glass" | "matte-glass" | "midnight" | "white" | "b
 export type SizePreset = "compact" | "medium" | "large";
 export type DockPosition = "bottom" | "top";
 export type TaskbarMode = "native" | "auto_hide" | "completely_hidden";
-export type Language = "fr" | "en";
+export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja";
+/** « Window Animation Style » (genie.rs `Style`): "none" = instant, no transition at all. */
+export type WindowAnimationStyle = "genie" | "warp" | "pop" | "glide" | "none";
+export type GlassTint = "clear" | "azure" | "violet" | "mint" | "smoke" | "rose";
 
 export interface ThemeTokens {
   id: ThemeId;
@@ -89,6 +92,13 @@ export interface Settings {
   hideOnFullscreen: boolean;
   /** « Masquer automatiquement le dock »: slides away when the cursor leaves, back at the screen edge. */
   autoHideDock: boolean;
+  /** macOS genie when a dock window minimizes / restores; off = Windows' own animation. */
+  macosWindowAnimation: boolean;
+  windowAnimationStyle: WindowAnimationStyle;
+  /** Dock glass tint (shader ambient palette); cover-art colours take over while Ambiance Musique plays. */
+  glassTint: GlassTint;
+  /** First-launch Setup Wizard finished (false only on a fresh install). */
+  hasCompletedSetup: boolean;
   simulation: boolean;
   doNotDisturb: boolean;
   launchAtLogin: boolean;

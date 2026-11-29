@@ -47,8 +47,17 @@ export const ipc = {
   setDockPosition: (position: DockPosition) => invoke<void>("set_dock_position", { position }),
   setTaskbarMode: (mode: TaskbarMode) => invoke<void>("set_taskbar_mode", { mode }),
   restoreTaskbarAndQuit: () => invoke<void>("restore_taskbar_and_quit"),
-  openWindow: (label: "picker" | "settings", tab?: string) => invoke<void>("open_window", { label, tab: tab ?? null }),
-  closeWindow: (label: "picker" | "settings") => invoke<void>("close_window", { label }),
+  openWindow: (label: "picker" | "settings" | "setup", tab?: string) => invoke<void>("open_window", { label, tab: tab ?? null }),
+  closeWindow: async (label: "picker" | "settings" | "setup") => {
+    // Closing our own window: play the CSS exit (index.css, data-closing) before it is destroyed.
+    const root = document.documentElement;
+    if (root.dataset.window === label && root.dataset.closing !== "true") {
+      root.dataset.closing = "true";
+      const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      await new Promise((r) => window.setTimeout(r, reduce ? 90 : 170));
+    }
+    return invoke<void>("close_window", { label });
+  },
 
   setGlassRect: (rect: HitRect) => invoke<void>("set_glass_rect", { rect }),
   overlayReady: () => invoke<void>("overlay_ready"),
@@ -134,6 +143,7 @@ export interface AppEvents {
   "audio:state": AudioState;
   "account:connected": AccountStatus;
   "glass:frame": number;
+  "glass:panel": number;
   "apps:foreground": number;
   /** The launcher index changed (app installed / removed); payload = app count. */
   "apps-index-updated": number;

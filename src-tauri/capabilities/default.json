@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "Capability for all winglass windows",
-  "windows": ["dock", "toast", "picker", "settings"],
+  "windows": ["dock", "toast", "picker", "settings", "setup"],
   "permissions": [
     "core:default",
     "core:window:allow-hide",

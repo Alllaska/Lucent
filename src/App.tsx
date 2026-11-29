@@ -1,10 +1,12 @@
-// Window router: ?window=dock | toast | picker | settings
-// `dock` and `toast` live for the whole session; `picker` and `settings` are created on demand
+// Window router: ?window=dock | toast | picker | settings | setup
+// `dock` and `toast` live for the whole session; `picker`, `settings` and `setup` are created on demand
 // by the backend and destroyed when closed (see window_manager::open_modal).
 
 import { useEffect } from "react";
 import { DockContainer } from "./components/DockContainer";
+import { MotionVideoStudio } from "./components/MotionVideoStudio";
 import { SettingsModal } from "./components/SettingsModal";
+import { SetupWizard } from "./components/SetupWizard";
 import { ToastOverlay } from "./components/ToastOverlay";
 import { WidgetPickerModal } from "./components/WidgetPickerModal";
 import { AutomationEngine } from "./engine/AutomationEngine";
@@ -14,11 +16,15 @@ import { I18nProvider, normalizeLang } from "./i18n";
 import { useSettings } from "./lib/hooks";
 import { broadcast, ipc, subscribe } from "./lib/ipc";
 
-export type WindowKind = "dock" | "toast" | "picker" | "settings";
+export type WindowKind = "dock" | "toast" | "picker" | "settings" | "setup" | "motion";
 
 export function currentWindow(): WindowKind {
   const w = new URLSearchParams(window.location.search).get("window");
-  return w === "toast" || w === "picker" || w === "settings" ? w : "dock";
+  if (w?.startsWith("motio")) return "motion";
+  if (w === "toast" || w === "picker" || w === "settings" || w === "setup" || w === "motion") return w;
+  const isTauri = typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
+  if (!isTauri && w !== "dock") return "motion";
+  return "dock";
 }
 
 function useThemeSync(): void {
@@ -29,6 +35,11 @@ function useThemeSync(): void {
 }
 
 function DockWindow() {
+  // First launch: the Setup Wizard opens once settings say it was never finished.
+  const needsSetup = useSettings()?.hasCompletedSetup === false;
+  useEffect(() => {
+    if (needsSetup) void ipc.openWindow("setup").catch(() => undefined);
+  }, [needsSetup]);
   useEffect(() => {
     const stopHub = startHub({ calendarTicks: true });
     const stopEngine = AutomationEngine.start();
@@ -72,6 +83,14 @@ function WindowContent({ kind }: { kind: WindowKind }) {
           <SettingsModal />
         </PlainWindow>
       );
+    case "setup":
+      return (
+        <PlainWindow>
+          <SetupWizard />
+        </PlainWindow>
+      );
+    case "motion":
+      return <MotionVideoStudio />;
     default:
       return <DockWindow />;
   }

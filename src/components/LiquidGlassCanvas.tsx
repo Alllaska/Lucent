@@ -31,7 +31,7 @@
 
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
-import type { FrostPreset } from "../engine/ThemeEngine";
+import { brightDiffusion, type FrostPreset } from "../engine/ThemeEngine";
 import { subscribe } from "../lib/ipc";
 import { MAG_HEADROOM, getGlassHover, onGlassHover } from "../lib/magnify";
 
@@ -132,6 +132,7 @@ uniform float u_edgeDir;      // +1 docked at the bottom (centre side = up), −
 uniform vec3 u_amb[3];        // the dock's live ambient palette (cover art), eased; [0] tints highlights
 #define u_ambient u_amb[0]
 uniform float u_ambientMix;   // 0 neutral white highlights .. 1 tinted by u_ambient
+uniform float u_tintFill;     // 0 .. 1 coloured-glass body from u_amb (chosen glass tint; 0 for the music glow)
 
 // One layer of the music tint: same ellipse (42% × 150% of the resting pill) and fade (opaque
 // centre -> clear at 72%) as the old CSS .lb-ambient overlay, but drawn inside the deformed capsule.
@@ -217,7 +218,12 @@ void main() {
   // bright pixels into an RGB halo around the pointer.
   float bevel2 = smoothstep(-2.0 * u_dpr, 0.0, d);
   vec2 disp = n * 0.0012 * bevel2 * (1.0 - prox) * vec2(1.0, pill_size.x / pill_size.y);
-  float sharpMix = u_clarity * pow(rimF, 0.8);
+  // The flat centre also reads part of the barely blurred level (clear glass stays crisp, not just
+  // its rim); clarity falls to 0 with frost, so the deep matte end is unchanged. Over bright
+  // backdrops (documents, web pages) the centre goes back to the blurred level: text behind the
+  // glass must not compete with the dock's own type. The rim keeps its crisp refraction.
+  float centreSharp = 0.55 * (1.0 - smoothstep(0.4, 0.8, u_lum));
+  float sharpMix = u_clarity * mix(centreSharp, 1.0, pow(rimF, 0.8));
   vec3 col;
   col.r = mix(frost(uv + disp).r, clear(uv + disp).r, sharpMix);
   col.g = mix(frost(uv).g, clear(uv).g, sharpMix);
@@ -230,10 +236,16 @@ void main() {
   // Adaptive veil: thicker over bright desktops (eased scene luminance + a local term) so white
   // text stays legible over a white window; a faint lift keeps the pane visible on pitch black.
   // (Halved for clarity: a white window greys the glass a little, never into opaque plastic.)
-  // Apple-style light glass: a thin dark veil only where legibility needs it, then a white lift.
-  float veil = clamp(0.5 * u_tint.a + 0.10 * smoothstep(0.35, 0.95, u_lum) + 0.05 * smoothstep(0.55, 0.98, luma), 0.0, 0.9);
+  // Clear Apple-style glass: a thin dark veil only where legibility needs it, then a faint white lift.
+  float veil = clamp(0.26 * u_tint.a + 0.07 * smoothstep(0.35, 0.95, u_lum) + 0.04 * smoothstep(0.55, 0.98, luma), 0.0, 0.9);
   col = mix(col, u_tint.rgb, veil);
-  col = mix(col, vec3(1.0), 0.07 + 0.3 * u_tint.a);
+  col = mix(col, vec3(1.0), 0.02 + 0.2 * u_tint.a);
+
+  // Chosen glass tint (Settings / Setup Wizard swatches): coloured glass over the whole body, under
+  // the highlights so the rim stays crisp. The backdrop shows through as a colour filter (multiply
+  // keeps its detail), blended with the tint itself, sweeping left -> right across the palette.
+  vec3 sweep = mix(mix(u_amb[0], u_amb[1], clamp(puv.x * 2.0, 0.0, 1.0)), u_amb[2], clamp(puv.x * 2.0 - 1.0, 0.0, 1.0));
+  col = mix(col, mix(col * sweep * 1.7, sweep, 0.5), 0.6 * u_tintFill);
 
   // Soft inner ambient shadow, heavier along the bottom, for depth.
   float inner = smoothstep(-16.0 * u_dpr, 0.0, d);
@@ -247,13 +259,26 @@ void main() {
   float top = smoothstep(0.0, 0.95, n.y);
   float bottom = smoothstep(0.25, 0.9, -n.y);
   // Layer 1: crisp 1px Fresnel reflection on the outer edge, all the way round, brightest on top.
-  float fresnel = smoothstep(-1.5 * u_dpr, 0.0, d) * (1.0 - smoothstep(0.0, 0.75 * u_dpr, d));
-  col = mix(col, hl, fresnel * u_rim * (0.16 + 0.34 * top + 0.10 * bottom));
+  // Tighter band than before; the top edge peaks near 0.55 white at the default level (rim ≈ 1.05).
+  float fresnel = smoothstep(-1.0 * u_dpr, 0.0, d) * (1.0 - smoothstep(0.0, 0.6 * u_dpr, d));
+  col = mix(col, hl, fresnel * u_rim * (0.18 + 0.34 * top + 0.12 * bottom));
+  // Definition line just inside the white rim, only over bright desktops: a white window would
+  // otherwise swallow the bright edge and the pill would lose its outline.
+  float defLine = smoothstep(-2.4 * u_dpr, -1.6 * u_dpr, d) * (1.0 - smoothstep(-1.2 * u_dpr, -0.8 * u_dpr, d));
+  col *= 1.0 - defLine * 0.2 * smoothstep(0.45, 0.95, u_lum);
   // Layer 2: thick-glass top lip lit from above, fading smoothly down the sides.
-  col = mix(col, hl, pow(rimF, 1.4) * top * (1.0 - fresnel) * 0.24 * u_rim);
+  col = mix(col, hl, pow(rimF, 1.3) * top * (1.0 - fresnel) * 0.34 * u_rim);
   // Polished-crystal sheen over the upper glass, and light bouncing back up the bottom lip.
-  col = mix(col, hl, smoothstep(0.15, 1.0, p.y / hp.y) * (1.0 - fresnel) * 0.06 * u_rim);
-  col = mix(col, hl, pow(rimF, 2.0) * bottom * (1.0 - fresnel) * 0.08 * u_rim);
+  col = mix(col, hl, smoothstep(0.05, 1.0, p.y / hp.y) * (1.0 - fresnel) * 0.11 * u_rim);
+  // Wet-crystal reflection: a soft slanted band plus a thin companion across the left third.
+  float slant = p.x + 0.9 * hp.x - 1.3 * p.y;
+  float wide = 14.0 * u_dpr;
+  float thin = 4.0 * u_dpr;
+  float gap = slant - 26.0 * u_dpr;
+  float diag = 0.07 * exp(-0.5 * slant * slant / (wide * wide)) + 0.05 * exp(-0.5 * gap * gap / (thin * thin));
+  col = mix(col, hl, diag * step(d, 0.0) * (1.0 - fresnel) * u_rim);
+  // Caustic: light focused through the glass gathers along the bottom inside edge, opposite the lip.
+  col = mix(col, hl, pow(rimF, 1.6) * bottom * (1.0 - fresnel) * 0.14 * u_rim);
   // Specular glint gliding along the warped rim with the cursor (strongest on the swelling side).
   float centreSide = u_edgeDir > 0.0 ? top : smoothstep(0.0, 0.95, -n.y);
   float band = smoothstep(-5.0 * u_dpr, -0.5 * u_dpr, d) * (1.0 - smoothstep(-0.5 * u_dpr, 0.6 * u_dpr, d));
@@ -269,8 +294,14 @@ void main() {
 
   float alpha = 1.0 - smoothstep(-0.75 * u_dpr, 0.75 * u_dpr, d);
   // Drop shadow cast by the same deformed capsule (light from above), premultiplied black.
-  float ds = sdPill(p + vec2(0.0, 3.0 * u_dpr), hp, r);
-  float shadow = 0.26 * (1.0 - smoothstep(-2.0 * u_dpr, 16.0 * u_dpr, ds));
+  // Two layers like a real object on a surface: a tight contact shadow for separation and a wide,
+  // faint, eased penumbra. The single 0.26 slab read as a grey smudge over white windows.
+  // Offset + falloff stay inside the 22 px canvas pad (no clipped edge).
+  float ds = sdPill(p + vec2(0.0, 2.0 * u_dpr), hp, r);
+  float dsw = sdPill(p + vec2(0.0, 5.0 * u_dpr), hp, r);
+  float contact = 0.13 * (1.0 - smoothstep(-1.0 * u_dpr, 5.0 * u_dpr, ds));
+  float penumbra = 1.0 - smoothstep(-4.0 * u_dpr, 16.0 * u_dpr, dsw);
+  float shadow = contact + 0.1 * penumbra * penumbra - contact * 0.1 * penumbra * penumbra;
   // Music glow around the deformed capsule (replaces the rectangular CSS box-shadow).
   float glow = 0.55 * u_ambientMix * (1.0 - smoothstep(-6.0 * u_dpr, 20.0 * u_dpr, d));
   float outA = shadow + glow - shadow * glow;
@@ -482,7 +513,7 @@ class GlassRenderer {
       gl.bindTexture(gl.TEXTURE_2D, input);
       gl.uniform1i(this.loc(this.gauss, "u_tex"), 0);
       gl.uniform2f(this.loc(this.gauss, "u_dir"), horizontal ? stride / inW : 0, horizontal ? 0 : stride / inH);
-      gl.uniform1f(this.loc(this.gauss, "u_sigma"), Math.max(1, frost.gauss));
+      gl.uniform1f(this.loc(this.gauss, "u_sigma"), Math.max(0.5, frost.gauss));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       input = target.tex;
       inW = target.w;
@@ -522,7 +553,7 @@ class GlassRenderer {
   }
 
   /** Composite pass only (hover animation, optics, radius, luminance / ambient easing). */
-  composite(radiusCss: number, frost: FrostPreset, lum: number, ambient: number[], ambientMix: number): boolean {
+  composite(radiusCss: number, frost: FrostPreset, lum: number, ambient: number[], ambientMix: number, tintFill: number): boolean {
     const gl = this.gl;
     const input = this.blurred;
     const w = this.canvas.width;
@@ -562,6 +593,7 @@ class GlassRenderer {
     gl.uniform1f(u("u_edgeDir"), hover.edge === "top" ? -1 : 1);
     gl.uniform3fv(u("u_amb[0]"), ambient);
     gl.uniform1f(u("u_ambientMix"), ambientMix);
+    gl.uniform1f(u("u_tintFill"), tintFill);
     // The texture is uploaded flipped (v = 0 is the bottom row), so the pill's bottom edge maps to
     // `srcH - (y + h)`.
     const [ix, iy, iw, ih] = this.inner;
@@ -632,6 +664,11 @@ console.assert(
   "inkTarget",
 );
 
+function smoothstep(a: number, b: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+}
+
 let probe: CanvasRenderingContext2D | null = null;
 /** Any CSS colour (the ambient palette is oklch) -> sRGB 0..1, rasterised by a 1×1 canvas. */
 function cssRgb(css: string): [number, number, number] {
@@ -650,11 +687,15 @@ function cssRgb(css: string): [number, number, number] {
  * drawn; until then (or if capture is unavailable) the dock shows its CSS fallback surface.
  * The eased luminance is mirrored on the pill as `--lb-glass-lum` / `data-glass-bright` so the
  * foreground can add contrast shadows over bright desktops. `ambient` is the dock's live palette
- * (Ambiance Musique, up to 3 colours), or empty for neutral white highlights.
+ * (Ambiance Musique, up to 3 colours), or empty for neutral white highlights. `tintFill` (0..1) also
+ * fills the whole body with that palette: 1 for a chosen glass tint, 0 for the softer music glow.
  */
-export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; ambient: string[]; onActiveChange: (active: boolean) => void }) {
+export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; ambient: string[]; tintFill?: number; onActiveChange: (active: boolean) => void }) {
   const { radius, frost, ambient, onActiveChange } = props;
+  const tintFill = props.tintFill ?? 0;
   const ambientRef = useRef<number[] | null>(null);
+  const tintRef = useRef(tintFill);
+  tintRef.current = tintFill;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const radiusRef = useRef(radius);
   radiusRef.current = radius;
@@ -689,6 +730,7 @@ export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; a
     let boostCss = "";
     const amb = [1, 1, 1, 1, 1, 1, 1, 1, 1];
     let ambMix = 0;
+    let tintMix = 0;
 
     const host = canvas.parentElement;
     const mirrorLuminance = () => {
@@ -708,7 +750,10 @@ export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; a
     const draw = (now: number) => {
       raf = 0;
       if (disposed) return;
-      let ok = renderer.prepare(frostRef.current);
+      // More diffusion over bright backdrops (from the eased luminance), in 0.1 steps so the cached
+      // blur pyramid is rebuilt at most ~10 times while the luminance eases.
+      const frost = brightDiffusion(frostRef.current, lum < 0 ? 0 : Math.round(10 * smoothstep(0.4, 0.8, lum)) / 10);
+      let ok = renderer.prepare(frost);
       if (ok) {
         const dt = easedAt ? Math.min(0.1, (now - easedAt) / 1000) : 0;
         easedAt = now;
@@ -722,12 +767,14 @@ export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; a
         const a = 1 - Math.exp(-dt / AMBIENT_TAU);
         if (goal) for (let i = 0; i < 9; i++) amb[i] += (goal[i] - amb[i]) * (ambMix < 0.01 ? 1 : a);
         ambMix += ((goal ? 1 : 0) - ambMix) * a;
-        ok = renderer.composite(radiusRef.current, frostRef.current, lum, amb, ambMix);
+        const tintGoal = goal ? tintRef.current : 0;
+        tintMix += (tintGoal - tintMix) * a;
+        ok = renderer.composite(radiusRef.current, frost, lum, amb, ambMix, tintMix);
         mirrorLuminance();
         // Keep easing (composite-only frames, ~1 s at most).
         const easing =
           Math.abs(target - lum) > 0.004 ||
-          Math.abs(inkGoal - ink) > 0.002 || Math.abs((goal ? 1 : 0) - ambMix) > 0.004 || (goal !== null && goal.some((v, i) => Math.abs(v - amb[i]) > 0.004));
+          Math.abs(inkGoal - ink) > 0.002 || Math.abs((goal ? 1 : 0) - ambMix) > 0.004 || Math.abs(tintGoal - tintMix) > 0.004 || (goal !== null && goal.some((v, i) => Math.abs(v - amb[i]) > 0.004));
         if (easing) scheduleDraw();
         else easedAt = 0;
       }
@@ -812,7 +859,7 @@ export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; a
   useEffect(() => {
     ambientRef.current = ambient.length ? [0, 1, 2].flatMap((i) => cssRgb(ambient[i] ?? ambient[0])) : null;
     redraw.current?.();
-  }, [frost, radius, ambient.join("|")]);
+  }, [frost, radius, ambient.join("|"), tintFill]);
 
   // The canvas covers the pill's border box (the pill border is transparent while glass is live)
   // plus PAD on every side, where the droplet, the stretched ends and the drop shadow are drawn.

@@ -1,8 +1,8 @@
 //! Liquid-glass backdrop source and the `glass://capture` response.
 //!
-//! * `dxgi_capture`: desktop duplication of whatever is behind the dock.
+//! * `dxgi_capture`: desktop duplication of whatever is behind the dock (and the Settings window).
 //!
-//! The source only runs while the theme is liquid glass.
+//! The dock source only runs while the theme is liquid glass; the Settings one while it is open.
 
 pub mod dxgi_capture;
 
@@ -19,13 +19,15 @@ pub struct FrameBuffer {
     /// Where the dock pill sits inside the frame, `[x, y, w, h]` in pixels. The capture
     /// includes a margin around the pill so the blur has real colour to pull in.
     pub inner: [u32; 4],
-    /// Tightly packed BGRA rows, `width * height * 4` bytes.
+    /// Tightly packed BGRA rows, `width * height * 4` bytes (RGBA for the Settings-window frame).
     pub bgra: Vec<u8>,
+    /// Mean relative luminance, 0..1 (Settings-window frame only; 0 for the dock's).
+    pub lum: f32,
 }
 
 impl FrameBuffer {
     pub const fn empty() -> FrameBuffer {
-        FrameBuffer { seq: 0, width: 0, height: 0, inner: [0; 4], bgra: Vec::new() }
+        FrameBuffer { seq: 0, width: 0, height: 0, inner: [0; 4], bgra: Vec::new(), lum: 0.0 }
     }
 }
 
@@ -43,6 +45,11 @@ pub fn set_rect(rect: RECT) {
     dxgi_capture::set_rect(rect);
 }
 
+/// Track the Settings window (excluded from capture, captured behind); `None` once it is destroyed.
+pub fn set_panel(hwnd: isize, rect: Option<RECT>) {
+    dxgi_capture::set_panel(hwnd, rect);
+}
+
 /// Pause while the dock is hidden behind a fullscreen app.
 pub fn set_paused(paused: bool) {
     dxgi_capture::set_paused(paused);
@@ -54,11 +61,13 @@ pub fn status() -> String {
 
 /// Build the `glass://capture` response: raw BGRA bytes + X-Width / X-Height / X-Inner headers.
 /// The body is the only per-response allocation (the scheme handler must own what it returns).
-pub fn capture_response() -> Response<Vec<u8>> {
+/// `panel`: the Settings window's frame: half resolution, RGBA, `X-Inner` = the captured area inside
+/// the window (half-resolution px), `X-Lum` = its mean relative luminance.
+pub fn capture_response(panel: bool) -> Response<Vec<u8>> {
     let builder = || {
         Response::builder()
             .header("Access-Control-Allow-Origin", "*")
-            .header("Access-Control-Expose-Headers", "X-Width, X-Height, X-Inner, X-Seq")
+            .header("Access-Control-Expose-Headers", "X-Width, X-Height, X-Inner, X-Seq, X-Lum")
             .header("Cache-Control", "no-store")
     };
     let respond = |frame: &FrameBuffer| {
@@ -70,9 +79,11 @@ pub fn capture_response() -> Response<Vec<u8>> {
             .header("X-Height", frame.height.to_string())
             .header("X-Inner", format!("{x},{y},{w},{h}"))
             .header("X-Seq", frame.seq.to_string())
+            .header("X-Lum", format!("{:.4}", frame.lum))
             .body(frame.bgra.clone())
     };
-    let response = dxgi_capture::with_latest(respond)
+    let frame = if panel { dxgi_capture::with_panel(respond) } else { dxgi_capture::with_latest(respond) };
+    let response = frame
         .unwrap_or_else(|| builder().status(StatusCode::NO_CONTENT).body(Vec::new()));
     response.unwrap_or_else(|_| Response::new(Vec::new()))
 }

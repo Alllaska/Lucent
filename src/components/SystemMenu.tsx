@@ -290,7 +290,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
 
   if (view === "winx") {
     return (
-      <div role="dialog" aria-label="Options Windows natives" data-testid="winx-menu" ref={firstRef}>
+      <div role="dialog" aria-label={t("sysmenu.winx")} data-testid="winx-menu" ref={firstRef}>
         <button
           data-testid="winx-back"
           className="lb-row lb-focus flex w-full items-center gap-2 border-none bg-transparent px-2 py-1.5 text-left"
@@ -298,7 +298,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
           onClick={() => setView("main")}
         >
           <ArrowLeft size={15} strokeWidth={STROKE} className="shrink-0 lb-muted" />
-          <span className="text-[12px] font-semibold">Options Windows natives</span>
+          <span className="text-[12px] font-semibold">{t("sysmenu.winx")}</span>
         </button>
         <Separator />
         {WINX.map((item, i) => (item ? <WinxRow key={item[0]} testId={`winx-${item[0]}`} label={item[1]} onClick={() => winx(item[0], item[1])} /> : <Separator key={`sep-${i}`} />))}
@@ -414,7 +414,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
         }}
       />
       <LinkRow testId="sysmenu-windows-settings" icon={Settings} label={t("sysmenu.windowsSettings")} onClick={() => settingsPage("ms-settings:")} />
-      <LinkRow testId="sysmenu-winx" icon={LayoutGrid} label="Options Windows natives" onClick={() => setView("winx")} />
+      <LinkRow testId="sysmenu-winx" icon={LayoutGrid} label={t("sysmenu.winx")} onClick={() => setView("winx")} />
 
       <div className="mx-1.5 mb-1 mt-2 h-px" style={{ background: "var(--lb-track)" }} />
       {confirm ? (
