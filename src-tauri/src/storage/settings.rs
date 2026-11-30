@@ -186,7 +186,7 @@ pub struct Settings {
     pub macos_window_animation: bool,
     /// Motion used while `macos_window_animation` is on: "genie" | "warp" | "pop" | "glide" | "none".
     pub window_animation_style: String,
-    /// Dock glass tint swatch: "clear" | "azure" | "violet" | "mint" | "smoke" | "rose".
+    /// Dock glass tint swatch: "clear" | "azure" | "violet" | "mint" | "smoke" | "rose" | "amber" | "ocean".
     pub glass_tint: String,
     /// The first-launch Setup Wizard was finished (false only for a fresh install).
     pub has_completed_setup: bool,
@@ -194,7 +194,7 @@ pub struct Settings {
     pub do_not_disturb: bool,
     pub launch_at_login: bool,
     pub accent: String,
-    /// UI language: "fr" (default) | "en".
+    /// UI language: "fr" (default) | "en" | "es" | "de" | "pt" | "it" | "ru" | "tr" | "ar" | "ja" | "ko" | "zh".
     pub language: String,
     /// « Clair ↔ Givré »: 0.0 ultra-clear optical glass .. 1.0 deep matte frost (0.2 default).
     pub glass_frost_level: f64,

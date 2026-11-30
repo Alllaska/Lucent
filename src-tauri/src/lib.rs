@@ -233,6 +233,19 @@ pub fn run() {
             commands::set_todo_done,
             commands::delete_todo,
             commands::clear_done_todos,
+            commands::clipboard_list,
+            commands::clipboard_paste,
+            commands::clipboard_pin,
+            commands::clipboard_delete,
+            commands::clipboard_clear,
+            commands::media_seek,
+            commands::system_details,
+            commands::mic_state,
+            commands::mic_set_mute,
+            commands::top_processes,
+            commands::recent_files,
+            commands::open_recent,
+            commands::sun_times,
         ])
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {

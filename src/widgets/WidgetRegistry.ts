@@ -6,9 +6,16 @@ import {
   BatteryFull,
   Bot,
   CalendarDays,
+  ClipboardList,
+  FileClock,
+  GanttChart,
+  Mic,
+  Sunrise,
+  ListOrdered,
   Clock,
   Code,
   Cpu,
+  Gpu,
   DollarSign,
   FolderOpen,
   Globe,
@@ -47,6 +54,9 @@ import { GmailWidget, InstagramWidget, TikTokWidget, XWidget, YouTubeWidget } fr
 import {
   BatteryWidget,
   CpuWidget,
+  GpuWidget,
+  TopCpuWidget,
+  TopRamWidget,
   KeyboardLayoutWidget,
   NetworkWidget,
   QuickTogglesWidget,
@@ -69,6 +79,9 @@ import { SearchWidget } from "./SearchWidget";
 import { VolumeWidget } from "./VolumeWidget";
 import { HiddenTrayButton } from "./HiddenTrayButton";
 import { BrightnessWidget } from "./BrightnessWidget";
+import { ClipboardWidget } from "./ClipboardWidget";
+import { MicrophoneWidget, RecentFilesWidget } from "./ActivityWidgets";
+import { DayTimelineWidget, SunWidget } from "./DayWidgets";
 
 const S1: Span[] = ["1x1"];
 const S12: Span[] = ["1x1", "2x1"];
@@ -91,6 +104,8 @@ export const WIDGETS: WidgetDefinition[] = [
   { id: "calendar", name: "Calendar", description: "Next event and live countdown from ICS feeds", category: "Productivity", sizes: S123, defaultSize: "2x1", icon: CalendarDays, keywords: ["agenda", "ics", "meetings", "google", "outlook"], providerId: "calendar", component: CalendarWidget },
   { id: "pomodoro", name: "Pomodoro", description: "25-minute focus rounds with breaks", category: "Productivity", sizes: S12, defaultSize: "2x1", icon: Timer, keywords: ["focus", "timer"], component: PomodoroWidget },
   { id: "todos", name: "Todos", description: "Checkable tasks saved locally", category: "Productivity", sizes: S123, defaultSize: "2x1", icon: ListTodo, keywords: ["tasks", "checklist"], component: TodosWidget },
+  { id: "day-timeline", name: "Day Timeline", description: "Today's events on a line, with a marker for now", category: "Productivity", sizes: S23, defaultSize: "3x1", icon: GanttChart, keywords: ["agenda", "schedule", "today", "journée", "fil", "planning"], providerId: "calendar", component: DayTimelineWidget },
+  { id: "clipboard", name: "Clipboard", description: "Recent texts and images; click one to paste it again", category: "Productivity", sizes: S12, defaultSize: "2x1", icon: ClipboardList, keywords: ["copy", "paste", "history", "presse-papiers", "copier", "coller", "historique"], component: ClipboardWidget },
   { id: "notes", name: "Quick Notes", description: "Popover scratchpad saved as you type", category: "Productivity", sizes: S12, defaultSize: "1x1", icon: StickyNote, keywords: ["scratchpad", "memo"], component: QuickNotesWidget },
 
   { id: "stripe", name: "Stripe", description: "30-day revenue, goal ring and sparkline", category: "Revenue", sizes: S123, defaultSize: "3x1", icon: DollarSign, keywords: ["payments", "mrr", "sales"], providerId: "stripe", component: StripeWidget },
@@ -111,6 +126,10 @@ export const WIDGETS: WidgetDefinition[] = [
   { id: "quick-toggles", name: "Quick Toggles", description: "Wi-Fi, Bluetooth, Hotspot and Focus", category: "System", sizes: S23, defaultSize: "2x1", icon: ToggleRight, keywords: ["wifi", "bluetooth", "hotspot", "dnd", "radio"], component: QuickTogglesWidget },
   { id: "cpu", name: "CPU", description: "Processor load sparkline", category: "System", sizes: S123, defaultSize: "1x1", icon: Cpu, keywords: ["processor", "load"], component: CpuWidget },
   { id: "ram", name: "Memory", description: "RAM in use", category: "System", sizes: S123, defaultSize: "1x1", icon: MemoryStick, keywords: ["ram", "memory"], component: RamWidget },
+  { id: "mic", name: "Microphone", description: "Mute switch, live level and which app is listening", category: "System", sizes: S12, defaultSize: "2x1", icon: Mic, keywords: ["microphone", "micro", "mute", "sourdine", "couper", "call", "appel"], component: MicrophoneWidget },
+  { id: "top-cpu", name: "Top CPU", description: "The apps using the most processor right now", category: "System", sizes: S23, defaultSize: "2x1", icon: ListOrdered, keywords: ["processes", "processus", "task manager", "gestionnaire"], component: TopCpuWidget },
+  { id: "top-ram", name: "Top RAM", description: "The apps using the most memory right now", category: "System", sizes: S23, defaultSize: "2x1", icon: ListOrdered, keywords: ["processes", "processus", "memory", "mémoire"], component: TopRamWidget },
+  { id: "gpu", name: "GPU", description: "Graphics load and video memory", category: "System", sizes: S123, defaultSize: "1x1", icon: Gpu, keywords: ["graphics", "vram", "video", "carte graphique"], component: GpuWidget },
   { id: "cpu-temp", name: "CPU Temp", description: "Thermal zone temperature", category: "System", sizes: S123, defaultSize: "1x1", icon: Thermometer, keywords: ["temperature", "thermal"], component: TempWidget },
   { id: "network", name: "Network", description: "Upload and download throughput", category: "System", sizes: S123, defaultSize: "2x1", icon: Network, keywords: ["bandwidth", "speed", "internet"], component: NetworkWidget },
   { id: "battery", name: "Battery", description: "Charge level and charging state", category: "System", sizes: S12, defaultSize: "1x1", icon: BatteryFull, keywords: ["power", "charge"], component: BatteryWidget },
@@ -125,6 +144,8 @@ export const WIDGETS: WidgetDefinition[] = [
   { id: "world-clocks", name: "World Clocks", description: "NYC, LDN, TYO analog + digital", category: "Utilities", sizes: S123, defaultSize: "3x1", icon: Globe, keywords: ["time zones", "clocks"], component: WorldClocksWidget },
   { id: "weather", name: "Weather", description: "Conditions, hourly and 7-day forecast (Open-Meteo)", category: "Utilities", sizes: S123, defaultSize: "2x1", icon: CloudSun, keywords: ["forecast", "temperature", "météo", "prévisions"], providerId: "weather", component: WeatherWidget },
   { id: "prayer", name: "Prayer Times", description: "Next prayer, countdown and adhan alerts (Mawaqit or city)", category: "Utilities", sizes: S123, defaultSize: "2x1", icon: MoonStar, keywords: ["prière", "salat", "adhan", "mawaqit", "mosquée", "mosque", "islam", "aladhan"], providerId: "prayer", component: PrayerTimesWidget },
+  { id: "recent", name: "Recently Opened", description: "Your latest files and folders, one click to reopen", category: "Utilities", sizes: S12, defaultSize: "2x1", icon: FileClock, keywords: ["recent", "files", "fichiers", "récents", "documents"], component: RecentFilesWidget },
+  { id: "sun", name: "Sunrise & Sunset", description: "From your weather location, computed on this PC", category: "Utilities", sizes: S123, defaultSize: "2x1", icon: Sunrise, keywords: ["sun", "soleil", "lever", "coucher", "daylight", "jour"], component: SunWidget },
   { id: "folders", name: "Quick Folders", description: "Downloads, Screenshots, Recent, Recycle Bin", category: "Utilities", sizes: S123, defaultSize: "2x1", icon: FolderOpen, keywords: ["explorer", "files", "downloads"], component: QuickFoldersWidget },
   { id: "stopwatch", name: "Stopwatch", description: "Start, pause and reset", category: "Utilities", sizes: S12, defaultSize: "1x1", icon: Watch, keywords: ["timer", "lap"], component: StopwatchWidget },
 ];

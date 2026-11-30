@@ -141,6 +141,10 @@ export const SAMPLE_MEDIA: MediaState = {
   thumbnail: null,
   canNext: true,
   canPrevious: true,
+  durationMs: 244_000,
+  positionMs: 97_000,
+  positionAt: Date.now(),
+  canSeek: true,
 };
 
 export function sampleTelemetry(): TelemetrySample[] {
@@ -163,5 +167,8 @@ export function sampleTelemetry(): TelemetrySample[] {
     radios: { wifi: true, bluetooth: true, hotspot: false },
     networkType: "wifi" as const,
     networkAdapter: "Wi-Fi",
+    gpuPercent: 18 + 12 * Math.abs(Math.sin(i / 5)),
+    vramUsedGb: 3.1 + Math.sin(i / 8) * 0.3,
+    vramTotalGb: 8,
   }));
 }

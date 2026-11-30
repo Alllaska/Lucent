@@ -9,10 +9,10 @@ export type ThemeId = "liquid-glass" | "matte-glass" | "midnight" | "white" | "b
 export type SizePreset = "compact" | "medium" | "large";
 export type DockPosition = "bottom" | "top";
 export type TaskbarMode = "native" | "auto_hide" | "completely_hidden";
-export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja";
+export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh";
 /** « Window Animation Style » (genie.rs `Style`): "none" = instant, no transition at all. */
 export type WindowAnimationStyle = "genie" | "warp" | "pop" | "glide" | "none";
-export type GlassTint = "clear" | "azure" | "violet" | "mint" | "smoke" | "rose";
+export type GlassTint = "clear" | "azure" | "violet" | "mint" | "smoke" | "rose" | "amber" | "ocean";
 
 export interface ThemeTokens {
   id: ThemeId;
@@ -485,6 +485,72 @@ export interface MediaState {
   thumbnail: string | null;
   canNext: boolean;
   canPrevious: boolean;
+  /** Seek bar: 0 when the player reports no timeline. `positionMs` was true at `positionAt` (Unix ms). */
+  durationMs: number;
+  positionMs: number;
+  positionAt: number;
+  canSeek: boolean;
+}
+
+/** Clipboard history item (`clipboard:changed`). */
+export interface ClipItem {
+  id: number;
+  kind: "text" | "image";
+  /** First 400 characters (text items). */
+  text: string;
+  chars: number;
+  /** PNG data URL, at most 240 px (image items). */
+  thumb: string | null;
+  width: number;
+  height: number;
+  pinned: boolean;
+  at: number;
+}
+
+/** « Micro » widget (`mic_state`). */
+export interface MicState {
+  available: boolean;
+  name: string;
+  muted: boolean;
+  volume: number;
+  /** Peak 0..1, non-zero only while some app is capturing. */
+  level: number;
+  /** Apps capturing right now. */
+  inUse: string[];
+}
+
+/** Top CPU / Top RAM tiles (`top_processes`). */
+export interface TopProcesses {
+  cpu: { name: string; percent: number; processes: number }[];
+  memory: { name: string; bytes: number; processes: number }[];
+}
+
+/** « Récemment ouverts » (`recent_files`). */
+export interface RecentItem {
+  path: string;
+  name: string;
+  isDir: boolean;
+  openedAt: number;
+}
+
+/** Sunrise / sunset (`sun_times`), Unix ms; null in polar night / midnight sun. */
+export interface SunDay {
+  sunrise: number | null;
+  sunset: number | null;
+  solarNoon: number;
+  polar: "day" | "night" | "";
+}
+export interface SunTimes {
+  today: SunDay;
+  tomorrow: SunDay;
+}
+
+/** System monitor flyout snapshot (`system_details`). */
+export interface SystemDetails {
+  cores: number[];
+  topMemory: { name: string; bytes: number; processes: number }[];
+  drives: { root: string; freeGb: number; totalGb: number }[];
+  gpuName: string | null;
 }
 
 export interface RadioStatus {
@@ -513,6 +579,10 @@ export interface TelemetrySample {
   networkType: "ethernet" | "wifi" | "disconnected";
   /** Friendly adapter name ("Ethernet", "Wi-Fi 2"…) when connected. */
   networkAdapter: string | null;
+  /** Busiest GPU engine (Task Manager's GPU figure); null without GPU counters. */
+  gpuPercent: number | null;
+  vramUsedGb: number | null;
+  vramTotalGb: number | null;
 }
 
 export interface ScreenTimeApp {

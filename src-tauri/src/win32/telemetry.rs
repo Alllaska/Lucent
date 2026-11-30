@@ -36,6 +36,16 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, PostMessageW, WM_INPUTLANGCHANGEREQUEST};
 use windows::core::{BSTR, w};
 
+use once_cell::sync::Lazy;
+use parking_lot::Mutex;
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
+use windows::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};
+use windows::Win32::System::Performance::{
+    PDH_FMT, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhAddEnglishCounterW,
+    PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PdhOpenQueryW,
+};
+use windows::core::PCWSTR;
+
 use super::{from_wide, sentinel};
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -68,6 +78,10 @@ pub struct TelemetrySample {
     pub network_type: &'static str,
     /// Friendly adapter name ("Ethernet", "Wi-Fi 2"…) when connected.
     pub network_adapter: Option<String>,
+    /// Busiest GPU engine, like Task Manager's GPU column (None without GPU counters).
+    pub gpu_percent: Option<f64>,
+    pub vram_used_gb: Option<f64>,
+    pub vram_total_gb: Option<f64>,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -450,8 +464,17 @@ pub fn start(app: AppHandle) {
             let mut connection: (&'static str, Option<String>) = ("disconnected", None);
             let mut temp: Option<f64> = None;
             let mut disk_cache = (0.0, 0.0);
+            let mut pdh: Option<Pdh> = None;
+            let gpu = gpu_adapter();
             let mut tick: u64 = 0;
             loop {
+                // Wildcard counters list the instances alive when added: rebuild now and then so
+                // GPU engines of apps started later are counted.
+                if tick % 60 == 0 {
+                    pdh = Pdh::open();
+                }
+                let (gpu_percent, vram_used, cores) = pdh.as_ref().map(Pdh::sample).unwrap_or_default();
+                *CORES.lock() = cores;
                 if tick % 5 == 0 {
                     let (wifi, bluetooth) = radio_states();
                     radios = RadioStatus { wifi, bluetooth, hotspot: hotspot_state() };
@@ -484,6 +507,9 @@ pub fn start(app: AppHandle) {
                     radios: radios.clone(),
                     network_type: connection.0,
                     network_adapter: connection.1.clone(),
+                    gpu_percent,
+                    vram_used_gb: vram_used.map(|b| b / GIB),
+                    vram_total_gb: gpu.as_ref().map(|g| g.1 / GIB),
                 };
                 let _ = app.emit("telemetry:sample", &sample);
                 tick += 1;
@@ -491,6 +517,303 @@ pub fn start(app: AppHandle) {
             }
         })
         .expect("spawn telemetry thread");
+}
+
+// ---------------------------------------------------------------------------------------------
+// GPU, per-core CPU, top memory apps, drives (system monitor flyout)
+// ---------------------------------------------------------------------------------------------
+
+const GIB: f64 = 1024.0 * 1024.0 * 1024.0;
+/// PDH_FMT_NOCAP100: byte counters must not be clamped to 100.
+const FMT_DOUBLE_NOCAP: PDH_FMT = PDH_FMT(PDH_FMT_DOUBLE.0 | 0x8000);
+/// GetDriveTypeW: fixed disk.
+const DRIVE_FIXED: u32 = 3;
+
+static CORES: Lazy<Mutex<Vec<f64>>> = Lazy::new(|| Mutex::new(Vec::new()));
+
+/// One PDH query owned by the telemetry thread (rate counters need the previous sample).
+struct Pdh {
+    query: PDH_HQUERY,
+    gpu: Option<PDH_HCOUNTER>,
+    vram: Option<PDH_HCOUNTER>,
+    cores: Option<PDH_HCOUNTER>,
+}
+
+impl Pdh {
+    fn open() -> Option<Pdh> {
+        unsafe {
+            let mut query = PDH_HQUERY(std::ptr::null_mut());
+            if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
+                return None;
+            }
+            let add = |path: PCWSTR| {
+                let mut counter = PDH_HCOUNTER(std::ptr::null_mut());
+                (PdhAddEnglishCounterW(query, path, 0, &mut counter) == 0).then_some(counter)
+            };
+            let pdh = Pdh {
+                gpu: add(w!("\\GPU Engine(*)\\Utilization Percentage")),
+                vram: add(w!("\\GPU Adapter Memory(*)\\Dedicated Usage")),
+                cores: add(w!("\\Processor(*)\\% Processor Time")),
+                query,
+            };
+            let _ = PdhCollectQueryData(query);
+            Some(pdh)
+        }
+    }
+
+    /// (GPU %, dedicated VRAM bytes in use, per-core %).
+    fn sample(&self) -> (Option<f64>, Option<f64>, Vec<f64>) {
+        if unsafe { PdhCollectQueryData(self.query) } != 0 {
+            return (None, None, Vec::new());
+        }
+        let gpu = self.gpu.map(|c| pdh_array(c, PDH_FMT_DOUBLE)).filter(|v| !v.is_empty()).map(|v| gpu_busy(&v));
+        let vram = self.vram.map(|c| pdh_array(c, FMT_DOUBLE_NOCAP)).and_then(|v| v.into_iter().map(|(_, b)| b).reduce(f64::max));
+        let cores = self.cores.map(|c| per_core(pdh_array(c, PDH_FMT_DOUBLE))).unwrap_or_default();
+        (gpu, vram, cores)
+    }
+}
+
+impl Drop for Pdh {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = PdhCloseQuery(self.query);
+        }
+    }
+}
+
+/// Every instance of a (wildcard) counter as (instance name, value).
+fn pdh_array(counter: PDH_HCOUNTER, format: PDH_FMT) -> Vec<(String, f64)> {
+    unsafe {
+        let (mut size, mut count) = (0u32, 0u32);
+        if PdhGetFormattedCounterArrayW(counter, format, &mut size, &mut count, None) != PDH_MORE_DATA || size == 0 {
+            return Vec::new();
+        }
+        // u64 storage keeps the item array aligned.
+        let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+        let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
+        if PdhGetFormattedCounterArrayW(counter, format, &mut size, &mut count, Some(items)) != 0 {
+            return Vec::new();
+        }
+        std::slice::from_raw_parts(items, count as usize)
+            .iter()
+            // PDH_CSTATUS_VALID_DATA (0) or PDH_CSTATUS_NEW_DATA (1)
+            .filter(|i| i.FmtValue.CStatus <= 1)
+            .map(|i| (i.szName.to_string().unwrap_or_default(), i.FmtValue.Anonymous.doubleValue))
+            .collect()
+    }
+}
+
+/// Task Manager's GPU figure: per engine, the sum over processes; then the busiest engine.
+/// Instances look like `pid_1234_luid_0x0_0xD1C3_phys_0_eng_0_engtype_3D`.
+fn gpu_busy(instances: &[(String, f64)]) -> f64 {
+    let mut engines: std::collections::HashMap<&str, f64> = std::collections::HashMap::new();
+    for (name, value) in instances {
+        let engine = name.find("luid_").map_or(name.as_str(), |i| &name[i..]);
+        *engines.entry(engine).or_default() += value;
+    }
+    engines.into_values().fold(0.0, f64::max).clamp(0.0, 100.0)
+}
+
+/// `\Processor(*)` instances "0", "1", … in core order; "_Total" dropped.
+fn per_core(instances: Vec<(String, f64)>) -> Vec<f64> {
+    let mut cores: Vec<(u32, f64)> = instances.into_iter().filter_map(|(n, v)| n.parse().ok().map(|i| (i, v.clamp(0.0, 100.0)))).collect();
+    cores.sort_by_key(|c| c.0);
+    cores.into_iter().map(|c| c.1).collect()
+}
+
+/// Adapter with the most dedicated memory: (name, bytes). Software adapters skipped.
+fn gpu_adapter() -> Option<(String, f64)> {
+    unsafe {
+        let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+        let mut best: Option<(String, f64)> = None;
+        let mut i = 0;
+        while let Ok(adapter) = factory.EnumAdapters1(i) {
+            i += 1;
+            let Ok(desc) = adapter.GetDesc1() else { continue };
+            if desc.Flags & (DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32) != 0 {
+                continue;
+            }
+            let bytes = desc.DedicatedVideoMemory as f64;
+            if best.as_ref().is_none_or(|b| bytes > b.1) {
+                best = Some((from_wide(&desc.Description), bytes));
+            }
+        }
+        best.filter(|b| b.1 > 0.0)
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessMemory {
+    /// Executable name without ".exe".
+    pub name: String,
+    /// Private working set, summed over every process of that name (Task Manager's "Memory").
+    pub bytes: f64,
+    pub processes: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DriveSpace {
+    pub root: String,
+    pub free_gb: f64,
+    pub total_gb: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemDetails {
+    pub cores: Vec<f64>,
+    pub top_memory: Vec<ProcessMemory>,
+    pub drives: Vec<DriveSpace>,
+    pub gpu_name: Option<String>,
+}
+
+/// `chrome`, `chrome#1`, … grouped; `_Total` and `Idle` dropped; biggest first.
+fn group_processes(instances: Vec<(String, f64)>, top: usize) -> Vec<ProcessMemory> {
+    let mut groups: Vec<ProcessMemory> = Vec::new();
+    for (name, bytes) in instances {
+        let base = name.split('#').next().unwrap_or_default();
+        if base.is_empty() || base == "_Total" || base == "Idle" {
+            continue;
+        }
+        match groups.iter_mut().find(|g| g.name.eq_ignore_ascii_case(base)) {
+            Some(g) => {
+                g.bytes += bytes;
+                g.processes += 1;
+            }
+            None => groups.push(ProcessMemory { name: base.to_string(), bytes, processes: 1 }),
+        }
+    }
+    groups.sort_by(|a, b| b.bytes.total_cmp(&a.bytes));
+    groups.truncate(top);
+    groups
+}
+
+fn top_memory() -> Vec<ProcessMemory> {
+    unsafe {
+        let mut query = PDH_HQUERY(std::ptr::null_mut());
+        if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) != 0 {
+            return Vec::new();
+        }
+        let mut counter = PDH_HCOUNTER(std::ptr::null_mut());
+        let mut out = Vec::new();
+        if PdhAddEnglishCounterW(query, w!("\\Process(*)\\Working Set - Private"), 0, &mut counter) == 0 && PdhCollectQueryData(query) == 0 {
+            out = group_processes(pdh_array(counter, FMT_DOUBLE_NOCAP), 6);
+        }
+        let _ = PdhCloseQuery(query);
+        out
+    }
+}
+
+fn drives() -> Vec<DriveSpace> {
+    let mask = unsafe { GetLogicalDrives() };
+    (0..26u8)
+        .filter(|i| mask & (1 << i) != 0)
+        .filter_map(|i| {
+            let letter = (b'A' + i) as char;
+            let wide = super::wide(&format!("{letter}:\\"));
+            if unsafe { GetDriveTypeW(PCWSTR(wide.as_ptr())) } != DRIVE_FIXED {
+                return None;
+            }
+            let (mut free, mut total) = (0u64, 0u64);
+            unsafe { GetDiskFreeSpaceExW(PCWSTR(wide.as_ptr()), Some(&mut free), Some(&mut total), None) }.ok()?;
+            (total > 0).then(|| DriveSpace { root: format!("{letter}:"), free_gb: free as f64 / GIB, total_gb: total as f64 / GIB })
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProcessCpu {
+    pub name: String,
+    /// Share of the whole CPU (all cores), 0..100.
+    pub percent: f64,
+    pub processes: u32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TopProcesses {
+    pub cpu: Vec<ProcessCpu>,
+    pub memory: Vec<ProcessMemory>,
+}
+
+/// `\Process(*)\% Processor Time` is per core (8 cores at full load = 800): back to 0..100.
+fn whole_cpu(per_core_sum: f64, cores: usize) -> f64 {
+    (per_core_sum / cores.max(1) as f64).clamp(0.0, 100.0)
+}
+
+/// Top CPU / Top RAM tiles: busiest apps over a 0.5 s window, and the biggest by memory.
+pub fn top_processes(top: usize) -> TopProcesses {
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    let cpu = unsafe {
+        let mut query = PDH_HQUERY(std::ptr::null_mut());
+        let mut out = Vec::new();
+        if PdhOpenQueryW(PCWSTR::null(), 0, &mut query) == 0 {
+            let mut counter = PDH_HCOUNTER(std::ptr::null_mut());
+            // A rate counter: two samples half a second apart.
+            if PdhAddEnglishCounterW(query, w!("\\Process(*)\\% Processor Time"), 0, &mut counter) == 0 && PdhCollectQueryData(query) == 0 {
+                std::thread::sleep(Duration::from_millis(500));
+                if PdhCollectQueryData(query) == 0 {
+                    out = group_processes(pdh_array(counter, FMT_DOUBLE_NOCAP), top)
+                        .into_iter()
+                        .map(|p| ProcessCpu { name: p.name, percent: whole_cpu(p.bytes, cores), processes: p.processes })
+                        .collect();
+                }
+            }
+            let _ = PdhCloseQuery(query);
+        }
+        out
+    };
+    let mut memory = top_memory();
+    memory.truncate(top);
+    TopProcesses { cpu, memory }
+}
+
+/// Flyout snapshot: polled every 2 s while the system monitor flyout is open.
+pub fn details() -> SystemDetails {
+    static GPU_NAME: Lazy<Option<String>> = Lazy::new(|| gpu_adapter().map(|g| g.0));
+    SystemDetails { cores: CORES.lock().clone(), top_memory: top_memory(), drives: drives(), gpu_name: GPU_NAME.clone() }
+}
+
+#[cfg(test)]
+mod monitor_tests {
+    use super::*;
+
+    fn inst(name: &str, v: f64) -> (String, f64) {
+        (name.to_string(), v)
+    }
+
+    #[test]
+    fn gpu_is_the_busiest_engine_summed_over_processes() {
+        let samples = [
+            inst("pid_10_luid_0x0_0xA_phys_0_eng_0_engtype_3D", 30.0),
+            inst("pid_22_luid_0x0_0xA_phys_0_eng_0_engtype_3D", 25.0),
+            inst("pid_10_luid_0x0_0xA_phys_0_eng_3_engtype_VideoDecode", 40.0),
+        ];
+        assert_eq!(gpu_busy(&samples), 55.0);
+        assert_eq!(gpu_busy(&[inst("pid_1_luid_x_eng_0", 80.0), inst("pid_2_luid_x_eng_0", 70.0)]), 100.0);
+    }
+
+    #[test]
+    fn cores_are_ordered_numerically_without_total() {
+        let cores = per_core(vec![inst("10", 5.0), inst("_Total", 50.0), inst("2", 20.0), inst("0", 1.0)]);
+        assert_eq!(cores, vec![1.0, 20.0, 5.0]);
+    }
+
+    #[test]
+    fn per_core_cpu_is_scaled_to_the_whole_machine() {
+        assert_eq!(whole_cpu(400.0, 8), 50.0);
+        assert_eq!(whole_cpu(900.0, 8), 100.0);
+        assert_eq!(whole_cpu(12.0, 0), 12.0);
+    }
+
+    #[test]
+    fn processes_group_by_name_biggest_first() {
+        let top = group_processes(vec![inst("chrome", 100.0), inst("code", 300.0), inst("chrome#1", 250.0), inst("_Total", 9e9), inst("Idle", 1.0)], 5);
+        assert_eq!(top.iter().map(|p| (p.name.as_str(), p.bytes, p.processes)).collect::<Vec<_>>(), vec![("chrome", 350.0, 2), ("code", 300.0, 1)]);
+    }
 }
 
 #[cfg(test)]

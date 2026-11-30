@@ -14,7 +14,7 @@ import { ipc } from "../lib/ipc";
 import type { Language, Settings, WindowAnimationStyle } from "../types/winglass";
 
 const STEPS = 3;
-const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "ar", "de", "tr", "ja"];
+const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "pt", "de", "it", "ru", "tr", "ar", "ja", "ko", "zh"];
 const MOTIONS: Exclude<WindowAnimationStyle, "none">[] = ["genie", "warp", "pop", "glide"];
 const HEADS: Array<[TranslationKey, TranslationKey]> = [
   ["setup.lang.title", "setup.lang.subtitle"],
@@ -164,7 +164,7 @@ function StyleSlide({ s }: { s: Settings }) {
   const { t } = useI18n();
   return (
     <>
-      <div role="radiogroup" aria-label={t("settings.glassTint")} className="grid grid-cols-3 gap-2.5">
+      <div role="radiogroup" aria-label={t("settings.glassTint")} className="grid grid-cols-4 gap-2.5">
         {GLASS_TINT_ORDER.map((id) => (
           <button
             key={id}

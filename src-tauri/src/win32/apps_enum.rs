@@ -275,7 +275,7 @@ fn pinned_dir() -> Option<PathBuf> {
     })
 }
 
-fn resolve_shortcut(path: &Path) -> Option<String> {
+pub(crate) fn resolve_shortcut(path: &Path) -> Option<String> {
     unsafe {
         let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER).ok()?;
         let persist: IPersistFile = windows::core::Interface::cast(&link).ok()?;

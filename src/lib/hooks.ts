@@ -29,6 +29,27 @@ export function useNow(intervalMs = 1000, essential = false): number {
   return now;
 }
 
+/**
+ * Value of `load()` refreshed every `everyMs` while `enabled`; paused while the dock is hidden behind
+ * a fullscreen app. `load` must be a stable function (an `ipc.*` method).
+ */
+export function usePolled<T>(load: () => Promise<T>, everyMs: number, enabled: boolean): [T | null, (v: T) => void] {
+  const [value, setValue] = useState<T | null>(null);
+  const hidden = useHub((s) => s.fullscreen);
+  useEffect(() => {
+    if (!enabled || hidden) return;
+    let alive = true;
+    const run = () => void load().then((v) => alive && setValue(v)).catch(() => undefined);
+    run();
+    const timer = window.setInterval(run, everyMs);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, [load, everyMs, enabled, hidden]);
+  return [value, setValue];
+}
+
 export function useSettings(): Settings | null {
   return useHub((s) => s.settings);
 }

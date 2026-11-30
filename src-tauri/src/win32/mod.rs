@@ -1,5 +1,6 @@
 pub mod app_search;
 pub mod brightness;
+pub mod clipboard;
 pub mod apps_enum;
 pub mod audio;
 pub mod dpapi;
@@ -8,7 +9,9 @@ pub mod guardian;
 pub mod liner;
 pub mod media_smtc;
 pub mod memory;
+pub mod microphone;
 pub mod power;
+pub mod recent;
 pub mod screen_time;
 pub mod sentinel;
 pub mod taskbar;

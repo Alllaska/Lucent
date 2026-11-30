@@ -36,7 +36,7 @@ import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { MotionPresets, TintDrop } from "./SetupWizard";
 import { LANGUAGES, useI18n, type TranslationKey } from "../i18n";
 import { AI_PROVIDERS, useHub } from "../engine/DataHub";
-import { DEFAULT_FROST_LEVEL, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER } from "../engine/ThemeEngine";
+import { DEFAULT_FROST_LEVEL, GLASS_STYLE_ORDER, GLASS_STYLES, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, activeGlassStyle } from "../engine/ThemeEngine";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { clamp, formatPercent } from "../lib/format";
 import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
@@ -346,8 +346,36 @@ function AppearanceTab({ s }: { s: Settings }) {
   const frostLevel = Math.round((s.glassFrostLevel ?? DEFAULT_FROST_LEVEL) * 100);
   const frostKey = frostLevel < 34 ? "frost.clear" : frostLevel < 67 ? "frost.balanced" : "frost.frosted";
   const frostName = t(frostKey);
+  const activeStyle = activeGlassStyle(s);
   return (
     <Bento>
+      <Section title={t("settings.glassStyle")} description={t("settings.glassStyleHint")}>
+        <div className="flex flex-wrap gap-2 py-1" role="radiogroup" aria-label={t("settings.glassStyle")}>
+          {GLASS_STYLE_ORDER.map((id) => {
+            const style = GLASS_STYLES[id];
+            const active = activeStyle === id;
+            return (
+              <button
+                key={id}
+                role="radio"
+                aria-checked={active}
+                data-testid={`glass-style-${id}`}
+                className="lb-focus flex items-center gap-2 rounded-full border-none py-1 pl-1 pr-3 text-[12px]"
+                style={{
+                  background: active ? "color-mix(in srgb, var(--set-accent) 26%, transparent)" : "rgb(255 255 255 / 0.06)",
+                  boxShadow: active ? "inset 0 0 0 1px var(--set-accent)" : "inset 0 0 0 1px rgb(255 255 255 / 0.1)",
+                  color: "var(--lb-text)",
+                  fontWeight: active ? 650 : 500,
+                }}
+                onClick={() => update((x) => ({ ...x, ...style }))}
+              >
+                <TintDrop colors={GLASS_TINTS[style.glassTint]} size={22} />
+                {t(`style.${id}`)}
+              </button>
+            );
+          })}
+        </div>
+      </Section>
       <Section title={t("settings.glassCard")} description={t(`theme.${s.theme}.desc`)}>
         <div className="flex flex-wrap items-start gap-2 py-2" role="radiogroup" aria-label={t("settings.surface")}>
           {THEME_ORDER.map((id) => {

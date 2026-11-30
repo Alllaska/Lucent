@@ -8,6 +8,12 @@ import type {
   AppAudio,
   AppHit,
   BrightnessDisplay,
+  ClipItem,
+  MicState,
+  RecentItem,
+  SunTimes,
+  SystemDetails,
+  TopProcesses,
   PathHit,
   TrayAction,
   TrayIcon,
@@ -101,6 +107,23 @@ export const ipc = {
   mediaCommand: (action: "toggle" | "pause" | "play" | "next" | "previous") => invoke<void>("media_command", { action }),
   mediaPause: () => invoke<void>("media_pause"),
   mediaOpenSource: () => invoke<string>("media_open_source"),
+  mediaSeek: (positionMs: number) => invoke<void>("media_seek", { positionMs: Math.max(0, Math.round(positionMs)) }),
+
+  /** Starts the clipboard listener on first call. */
+  clipboardList: () => invoke<ClipItem[]>("clipboard_list"),
+  /** "pasted" into the last focused app, or "copied" when there was none. */
+  clipboardPaste: (id: number) => invoke<"pasted" | "copied">("clipboard_paste", { id }),
+  clipboardPin: (id: number, pinned: boolean) => invoke<ClipItem[]>("clipboard_pin", { id, pinned }),
+  clipboardDelete: (id: number) => invoke<ClipItem[]>("clipboard_delete", { id }),
+  clipboardClear: () => invoke<ClipItem[]>("clipboard_clear"),
+  systemDetails: () => invoke<SystemDetails>("system_details"),
+  micState: () => invoke<MicState>("mic_state"),
+  micSetMute: (muted: boolean) => invoke<MicState>("mic_set_mute", { muted }),
+  topProcesses: () => invoke<TopProcesses>("top_processes"),
+  recentFiles: () => invoke<RecentItem[]>("recent_files"),
+  /** Only paths from `recentFiles`; programs and scripts are revealed, never run. */
+  openRecent: (path: string) => invoke<void>("open_recent", { path }),
+  sunTimes: () => invoke<SunTimes>("sun_times"),
 
   getScreenTime: (day?: string) => invoke<ScreenTimeDay>("get_screen_time", { day: day ?? null }),
   setRadio: (kind: "wifi" | "bluetooth", on: boolean) => invoke<void>("set_radio", { kind, on }),
@@ -140,6 +163,7 @@ export interface AppEvents {
   "provider:update": ProviderResult;
   "telemetry:sample": TelemetrySample;
   "media:state": MediaState;
+  "clipboard:changed": ClipItem[];
   "audio:state": AudioState;
   "account:connected": AccountStatus;
   "glass:frame": number;
