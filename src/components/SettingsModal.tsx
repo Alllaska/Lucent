@@ -278,6 +278,8 @@ function GeneralTab({ s }: { s: Settings }) {
             options={[
               { value: "bottom", label: t("menu.bottom") },
               { value: "top", label: t("menu.top") },
+              { value: "left", label: t("menu.left") },
+              { value: "right", label: t("menu.right") },
             ]}
             onChange={(position) => void ipc.setDockPosition(position)}
           />

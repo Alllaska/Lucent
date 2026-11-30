@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 
 export type ThemeId = "liquid-glass" | "matte-glass" | "midnight" | "white" | "black";
 export type SizePreset = "compact" | "medium" | "large";
-export type DockPosition = "bottom" | "top";
+export type DockPosition = "bottom" | "top" | "left" | "right";
 export type TaskbarMode = "native" | "auto_hide" | "completely_hidden";
 export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh";
 /** « Window Animation Style » (genie.rs `Style`): "none" = instant, no transition at all. */
@@ -543,6 +543,15 @@ export interface SunDay {
 export interface SunTimes {
   today: SunDay;
   tomorrow: SunDay;
+}
+
+/** A removable or external USB drive (`usb_drives`); `id` is the device to eject. */
+export interface UsbDrive {
+  id: string;
+  letter: string;
+  label: string;
+  freeBytes: number;
+  totalBytes: number;
 }
 
 /** System monitor flyout snapshot (`system_details`). */

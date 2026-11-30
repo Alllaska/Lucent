@@ -384,15 +384,15 @@ html[data-window="settings"][data-closing="true"] #root > * {
 
 /* Dock magnification (src/lib/magnify.ts drives the variables; nothing changes at rest). */
 .lb-icon-btn[data-mag] {
-  transform: translate3d(var(--mag-shift-x, 0px), 0, 0);
+  transform: translate3d(var(--mag-shift-x, 0px), var(--mag-shift-y, 0px), 0);
   /* Driven per frame by the spring: a CSS transition on top would lag behind the cursor. */
   transition: background-color 140ms ease;
 }
 .lb-icon-btn[data-mag]:active {
-  transform: translate3d(var(--mag-shift-x, 0px), 0, 0) scale(0.92);
+  transform: translate3d(var(--mag-shift-x, 0px), var(--mag-shift-y, 0px), 0) scale(0.92);
 }
 [data-mag-icon] {
-  transform: translate3d(0, var(--mag-lift-y, 0px), 0) scale(var(--mag-scale, 1));
+  transform: translate3d(var(--mag-lift-x, 0px), var(--mag-lift-y, 0px), 0) scale(var(--mag-scale, 1));
   transform-origin: 50% 50%;
 }
 .lb-mag-label {
@@ -1297,4 +1297,30 @@ html[data-preview="on"] .lb-mag-label {
 .lgs .lgw-dock {
   background: rgb(255 255 255 / 0.18);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.2);
+}
+
+/* « Cadre image »: concentric glass frame with a soft specular rim over the picture. */
+.lb-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  background: linear-gradient(180deg in oklch, rgb(255 255 255 / 0.14), transparent 42%);
+}
+/* Looping presets: slow gradient drift, compositor-only, paused with every animation when the dock hides. */
+.lb-frame-preset {
+  background-size: 300% 300%;
+  animation: lb-frame-drift 14s ease-in-out infinite alternate;
+}
+.lb-frame-aurora { background-image: linear-gradient(120deg in oklch, oklch(62% 0.17 160), oklch(48% 0.2 265), oklch(70% 0.15 200)); }
+.lb-frame-dusk { background-image: linear-gradient(120deg in oklch, oklch(58% 0.19 25), oklch(42% 0.17 320), oklch(74% 0.13 70)); }
+.lb-frame-mono { background-image: linear-gradient(120deg in oklch, oklch(22% 0.01 270), oklch(48% 0.01 270), oklch(30% 0.01 270)); }
+@keyframes lb-frame-drift {
+  from { background-position: 0% 40%; }
+  to { background-position: 100% 60%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-frame-preset { animation: none; }
 }

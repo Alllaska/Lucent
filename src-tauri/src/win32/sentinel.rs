@@ -21,8 +21,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     MSG, RegisterClassW, RegisterWindowMessageW, TranslateMessage, WINEVENT_OUTOFCONTEXT,
     WINEVENT_SKIPOWNPROCESS, WM_ENDSESSION, WM_HOTKEY, WM_QUERYENDSESSION, WNDCLASSW,
     WM_CLOSE, WS_EX_TOOLWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP, LWA_ALPHA,
-    SetLayeredWindowAttributes, ShowWindow, SW_SHOWNOACTIVATE, DestroyWindow, PostThreadMessageW, WM_QUIT,
+    SetLayeredWindowAttributes, ShowWindow, SW_SHOWNOACTIVATE, DestroyWindow, PostThreadMessageW, WM_QUIT, WM_DEVICECHANGE,
 };
+
+/// `dbt.h`: a device (here a volume, broadcast to every top-level window) arrived / was removed.
+const DBT_DEVICEARRIVAL: u32 = 0x8000;
+const DBT_DEVICEREMOVECOMPLETE: u32 = 0x8004;
 use windows::core::w;
 
 use super::taskbar;
@@ -36,6 +40,8 @@ pub enum SentinelEvent {
     /// WM_CLOSE (e.g. a graceful `taskkill`): restore and quit the whole app.
     CloseRequested,
     TaskbarRecreated,
+    /// A volume arrived or left (WM_DEVICECHANGE): the USB widget re-lists its drives.
+    DevicesChanged,
     ForegroundChanged(isize),
 }
 
@@ -73,6 +79,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_ENDSESSION => {
             taskbar::restore();
             LRESULT(0)
+        }
+        WM_DEVICECHANGE if matches!(wparam.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) => {
+            dispatch(SentinelEvent::DevicesChanged);
+            LRESULT(1)
         }
         WM_CLOSE => {
             taskbar::restore();

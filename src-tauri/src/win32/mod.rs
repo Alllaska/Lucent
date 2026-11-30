@@ -17,6 +17,7 @@ pub mod screen_time;
 pub mod sentinel;
 pub mod taskbar;
 pub mod tray_icons;
+pub mod usb;
 pub mod window_previews;
 pub mod telemetry;
 pub mod window_manager;

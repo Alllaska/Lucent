@@ -18,6 +18,18 @@ export function spanCss(span: Span): CSSProperties {
   return { width: `calc(var(--lb-unit) * ${units} + var(--lb-gap) * ${units - 1})`, height };
 }
 
+/**
+ * Top-left of a `w`×`h` card opening beside `r` on the screen-centre side of a left / right dock,
+ * vertically centred on it and clamped to the window (nothing clips off-screen).
+ */
+export function placeBeside(r: DOMRect, w: number, h: number, position: "left" | "right", gap = 10): { left: number; top: number } {
+  const left = position === "left" ? r.right + gap : r.left - gap - w;
+  return {
+    left: clamp(left, 8, window.innerWidth - w - 8),
+    top: clamp(r.top + r.height / 2 - h / 2, 8, window.innerHeight - h - 8),
+  };
+}
+
 export function WidgetCard(props: {
   span: Span;
   children: ReactNode;
@@ -391,7 +403,8 @@ export function Popover(props: {
   useLayoutEffect(() => {
     if (open === wasOpen.current) return;
     wasOpen.current = open;
-    const motion = !prefersReducedMotion();
+    // The liquid glob travels between a tile and a card above / below it: side docks only pop.
+    const motion = !prefersReducedMotion() && (position === "bottom" || position === "top");
     if (open) {
       setMounted(true);
       setFlow(motion ? "in" : null);
@@ -409,7 +422,12 @@ export function Popover(props: {
     const place = () => {
       const r = el.getBoundingClientRect();
       const left = clamp(r.left + r.width / 2 - width / 2, 8, window.innerWidth - width - 8);
-      const next: CSSProperties = position === "bottom" ? { left, bottom: window.innerHeight - r.top + 10, width } : { left, top: r.bottom + 10, width };
+      const side = position === "left" || position === "right" ? position : null;
+      const next: CSSProperties = side
+        ? { ...placeBeside(r, width, ref.current?.offsetHeight ?? 0, side), width }
+        : position === "bottom"
+          ? { left, bottom: window.innerHeight - r.top + 10, width }
+          : { left, top: r.bottom + 10, width };
       // Scrolling inside the card lands here too: re-render only when the card really has to move.
       const key = JSON.stringify(next);
       if (key === placed) return;
@@ -421,6 +439,8 @@ export function Popover(props: {
     // screen / DPI relayout): follow it. Event-driven, no per-frame measuring.
     const resized = new ResizeObserver(place);
     resized.observe(el.closest(".lb-pill") ?? document.documentElement, { box: "border-box" });
+    // Beside a side dock the card is centred on its tile: re-centre when its content grows.
+    if (ref.current) resized.observe(ref.current, { box: "border-box" });
     window.addEventListener("resize", place);
     // A full dock scrolls its strip under the wheel: scroll events do not bubble, so capture them.
     window.addEventListener("scroll", place, true);
@@ -429,7 +449,7 @@ export function Popover(props: {
       window.removeEventListener("resize", place);
       window.removeEventListener("scroll", place, true);
     };
-  }, [open, anchor, width, position]);
+  }, [open, anchor, width, position, mounted]);
 
   useEffect(() => {
     if (!open) return;
@@ -466,7 +486,7 @@ export function Popover(props: {
         style={{
           ...surface,
           ...style,
-          transformOrigin: position === "bottom" ? "bottom center" : "top center",
+          transformOrigin: { bottom: "bottom center", top: "top center", left: "center left", right: "center right" }[position],
           color: "var(--lb-text)",
           pointerEvents: closing ? "none" : undefined,
         }}
