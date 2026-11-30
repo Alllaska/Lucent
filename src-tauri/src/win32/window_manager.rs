@@ -41,8 +41,8 @@ pub const TOAST_GAP: f64 = 12.0;
 pub const TOAST_WIDTH: f64 = 440.0;
 pub const TOAST_HEIGHT: f64 = 380.0;
 pub const MAX_WIDTH_RATIO: f64 = 0.96;
-/// Widest vertical dock column (large size: 1x1 tile 126 + 2 x 7 padding), logical px.
-pub const VERTICAL_THICKNESS: f64 = 150.0;
+/// Widest vertical dock column (large size: as thick as the 70 px bar) plus room for the hover lift, logical px.
+pub const VERTICAL_THICKNESS: f64 = 80.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -1324,3 +1324,48 @@ html[data-preview="on"] .lb-mag-label {
 @media (prefers-reduced-motion: reduce) {
   .lb-frame-preset { animation: none; }
 }
+
+/* Side dock: square tiles as wide as the bar is thick (a 1x1 unit = the tile height). */
+.lb-pill[data-orient="vertical"] {
+  --lb-unit: calc(var(--lb-height) - 2 * var(--lb-padding));
+}
+/* Square side-dock tiles: icon over a short value, centred; secondary lines live in the tooltip / flyout. */
+.lb-pill[data-orient="vertical"] .lb-card {
+  justify-content: center;
+  padding-inline: 2px;
+  font-size: calc(var(--lb-small) - 0.5px);
+  text-align: center;
+}
+.lb-pill[data-orient="vertical"] .lb-card > div,
+.lb-pill[data-orient="vertical"] .lb-card > button {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding-inline: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.lb-pill[data-orient="vertical"] .lb-card :is(.lb-muted, .lb-faint) {
+  display: none;
+}
+.lb-pill[data-orient="vertical"] .lb-card :is(span, div) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-pill[data-orient="vertical"] .lb-card :is(span, div) {
+  font-size: calc(var(--lb-small) - 0.5px) !important;
+  line-height: 1.15;
+}
+.lb-pill[data-orient="vertical"] .lb-card > :is(div, button) > :nth-child(n + 3) {
+  display: none;
+}
+/* Now Playing in a square: just the play / pause button (full-bleed cover art stays behind it). */
+.lb-pill[data-orient="vertical"] [data-widget="media"] .lb-card > div > :not(button) {
+  display: none;
+}
+.lb-pill[data-orient="vertical"] [data-widget="media"] .lb-card > div > button {
+  display: flex;
+}

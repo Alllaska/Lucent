@@ -79,7 +79,7 @@ export function DockContainer() {
   const i18n = useI18n();
   const { t } = i18n;
   const position = useHub((s) => s.position);
-  // Left / right: a column one 1x1 tile wide, like a taskbar docked to a side.
+  // Left / right: a column as thin as the bar is tall, square tiles, like a taskbar docked to a side.
   const vertical = position === "left" || position === "right";
   const fullscreen = useHub((s) => s.fullscreen);
   const [layout, setLayout] = useState<LayoutItem[] | null>(null);
@@ -418,7 +418,7 @@ export function DockContainer() {
     ["--lb-radius" as string]: `${dockRadius}px`,
     ["--lb-card-radius" as string]: `${concentric(dockRadius, size.padding)}px`,
     height: vertical ? undefined : "var(--lb-height)",
-    width: vertical ? "calc(var(--lb-unit) + 2 * var(--lb-padding))" : undefined,
+    width: vertical ? "var(--lb-height)" : undefined,
     padding: "var(--lb-padding)",
     maxWidth: "100%",
     maxHeight: "100%",
