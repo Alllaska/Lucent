@@ -25,7 +25,7 @@ Systèmes pris en charge (x64) :
 Les notes de chaque release donnent l'empreinte SHA-256 des installateurs. Pour comparer :
 
 ```powershell
-Get-FileHash .\WinGlass_0.9.0_x64-setup.exe -Algorithm SHA256
+Get-FileHash .\WinGlass_*_x64-setup.exe -Algorithm SHA256
 ```
 
 ## Bon à savoir
