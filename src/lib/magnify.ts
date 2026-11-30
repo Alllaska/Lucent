@@ -1,13 +1,11 @@
-import type { DockPosition } from "../types/winglass";
-
 // iOS 26-style dock magnification for icon strips (pinned & running apps).
 //
 // One requestAnimationFrame spring loop per dock, started on pointer entry and stopped once every
 // icon has settled back to 1×: no React state changes per mouse pixel. Each `[data-mag]` slot gets
 // CSS custom properties consumed by index.css:
-//   --mag-shift-x/-y  the slot's offset along the dock (on the slot; -y on a left / right dock)
+//   --mag-shift-x  the slot's horizontal offset (on the slot)
 //   --mag-scale    the icon's scale (on its `[data-mag-icon]` child)
-//   --mag-lift-y/-x   the icon's lift toward the screen centre (−4 px docked bottom, +4 px top / left)
+//   --mag-lift-y   the icon's lift toward the screen centre (−4 px docked bottom, +4 px top)
 //
 // Local compression, not expansion: the hovered icon grows to ~1.34× while its neighbours shrink
 // (~0.84× at distance 1, ~0.92× at distance 2, a Mexican-hat profile), so the strip keeps its
@@ -96,13 +94,11 @@ export function layoutStrip(lefts: number[], widths: number[], scalesIn: number[
  * Largest icon scale that keeps an icon of `iconHalf` (half height) centred at `center` inside the
  * capsule [`top`, `bottom`] (+ `bulge` toward the centre side) after a lift of `lift` px.
  */
-export function maxIconScale(center: number, iconHalf: number, top: number, bottom: number, edge: DockPosition, bulge: number, lift: number): number {
-  // A right dock grows toward smaller x like a bottom dock toward smaller y; a left dock like a top one.
-  const centreFirst = edge === "bottom" || edge === "right";
+export function maxIconScale(center: number, iconHalf: number, top: number, bottom: number, edge: "bottom" | "top", bulge: number, lift: number): number {
   if (iconHalf <= 0) return MAG_PEAK;
   const margin = 1.5;
-  const towardCentre = (centreFirst ? center - top : bottom - center) + bulge - margin - lift;
-  const towardEdge = (centreFirst ? bottom - center : center - top) - margin;
+  const towardCentre = (edge === "bottom" ? center - top : bottom - center) + bulge - margin - lift;
+  const towardEdge = (edge === "bottom" ? bottom - center : center - top) - margin;
   return Math.max(1, Math.min(MAG_PEAK, towardCentre / iconHalf, towardEdge / iconHalf));
 }
 
@@ -120,7 +116,7 @@ export interface GlassHover {
   /** Gaussian sigma of the bulge in CSS px (≈ 0.6 slot; the pinch lands between the neighbours). */
   radius: number;
   /** The capsule swells toward the screen centre: up when docked at the bottom. */
-  edge: DockPosition;
+  edge: "bottom" | "top";
 }
 
 let glassHover: GlassHover = { active: 0, x: 0, vel: 0, y: 1, radius: 30, edge: "bottom" };
@@ -163,7 +159,7 @@ interface Strip {
 
 export interface MagnifierOptions {
   /** Which way icons lift: toward the screen centre. */
-  edge: () => DockPosition;
+  edge: () => "bottom" | "top";
   /** Px the capsule outline swells over the hovered icon (0 when the glass shader is off). */
   bulge: () => number;
   /** Floating name pill shown above (or below) the hovered icon. */
@@ -199,37 +195,26 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
   let running = false;
   let measuredPill: DOMRect | null = null;
 
-  // Left / right dock: the strip runs along Y and icons lift along X. Everything below works in
-  // "main" (along the strip) and "cross" (across it) coordinates.
-  let vertical = false;
-  const main = (r: DOMRect) => (vertical ? r.top : r.left);
-  const mainSize = (r: DOMRect) => (vertical ? r.height : r.width);
-  const crossStart = (r: DOMRect) => (vertical ? r.left : r.top);
-  const crossEnd = (r: DOMRect) => (vertical ? r.right : r.bottom);
-  const shiftVar = () => (vertical ? "--mag-shift-y" : "--mag-shift-x");
-  const liftVar = () => (vertical ? "--mag-lift-x" : "--mag-lift-y");
-
   const measure = () => {
-    vertical = opts.edge() === "left" || opts.edge() === "right";
     measuredPill = pill.getBoundingClientRect();
     const prev = strips;
     const groups = Array.from(pill.querySelectorAll<HTMLElement>("[data-mag-group]"));
     strips = groups
       .map((group, gi) => {
         const items = Array.from(group.querySelectorAll<HTMLElement>("[data-mag]")).map((el): Tracked => {
-          const shift = parseFloat(el.style.getPropertyValue(shiftVar())) || 0;
+          const shift = parseFloat(el.style.getPropertyValue("--mag-shift-x")) || 0;
           const r = el.getBoundingClientRect();
           const icon = el.querySelector<HTMLElement>("[data-mag-icon]");
           const scale = parseFloat(icon?.style.getPropertyValue("--mag-scale") ?? "") || 1;
           const ir = icon?.getBoundingClientRect();
-          const lift = parseFloat(icon?.style.getPropertyValue(liftVar()) ?? "") || 0;
+          const lift = parseFloat(icon?.style.getPropertyValue("--mag-lift-y") ?? "") || 0;
           return {
             el,
             icon,
-            left: main(r) - shift,
-            width: mainSize(r),
-            iconCenterY: ir ? (crossStart(ir) + crossEnd(ir)) / 2 - lift : (crossStart(r) + crossEnd(r)) / 2,
-            iconHalf: ir ? (vertical ? ir.width : ir.height) / scale / 2 : 0,
+            left: r.left - shift,
+            width: r.width,
+            iconCenterY: ir ? ir.top + ir.height / 2 - lift : r.top + r.height / 2,
+            iconHalf: ir ? ir.height / scale / 2 : 0,
             scale,
           };
         });
@@ -243,10 +228,10 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
   };
 
   const write = (t: Tracked, shift: number, scale: number, lift: number) => {
-    t.el.style.setProperty(shiftVar(), `${shift.toFixed(2)}px`);
+    t.el.style.setProperty("--mag-shift-x", `${shift.toFixed(2)}px`);
     if (t.icon) {
       t.icon.style.setProperty("--mag-scale", scale.toFixed(4));
-      t.icon.style.setProperty(liftVar(), `${lift.toFixed(2)}px`);
+      t.icon.style.setProperty("--mag-lift-y", `${lift.toFixed(2)}px`);
     }
   };
 
@@ -254,9 +239,9 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
     running = false;
     for (const s of strips) {
       for (const t of s.items) {
-        for (const v of ["--mag-shift-x", "--mag-shift-y"]) t.el.style.removeProperty(v);
+        t.el.style.removeProperty("--mag-shift-x");
         t.icon?.style.removeProperty("--mag-scale");
-        for (const v of ["--mag-lift-x", "--mag-lift-y"]) t.icon?.style.removeProperty(v);
+        t.icon?.style.removeProperty("--mag-lift-y");
         t.scale = 1;
       }
     }
@@ -271,8 +256,7 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
     last = now;
     const k = 1 - Math.exp(-dt * SPRING);
     const edge = opts.edge();
-    const liftDir = edge === "bottom" || edge === "right" ? -1 : 1;
-    if (vertical !== (edge === "left" || edge === "right")) measure();
+    const liftDir = edge === "bottom" ? -1 : 1;
     const pr = pill.getBoundingClientRect();
     // The pill may still be sliding / scaling in (auto-hide reveal): geometry measured mid-slide
     // put the icons off the capsule, so maxIconScale capped them at 1×. Re-measure until it rests.
@@ -284,21 +268,20 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
     // The liquid glass reacts across the whole capsule (apps, widgets, music, tray, clock); over an
     // icon strip the droplet narrows to its slots so the pinches land between the neighbours.
     const glassTarget = inside ? 1 : 0;
-    let radiusTarget = (vertical ? pr.width : pr.height) * 0.6;
-    const along = vertical ? cursorY : cursorX;
+    let radiusTarget = pr.height * 0.6;
 
     for (const s of strips) {
-      const over = inside && along >= s.left - s.slot * 0.25 && along <= s.right + s.slot * 0.25;
+      const over = inside && cursorX >= s.left - s.slot * 0.25 && cursorX <= s.right + s.slot * 0.25;
       const wTarget = over ? 1 : 0;
       s.weight += (wTarget - s.weight) * k;
       if (Math.abs(wTarget - s.weight) > 0.002) settled = false;
       if (over) radiusTarget = s.slot * 0.6;
 
-      const cx = Math.min(s.right, Math.max(s.left, along));
+      const cx = Math.min(s.right, Math.max(s.left, cursorX));
       for (const t of s.items) {
         const center = t.left + t.width / 2;
         const profile = magnifyScale((cx - center) / Math.max(1, s.slot));
-        const cap = maxIconScale(t.iconCenterY, t.iconHalf, crossStart(pr), crossEnd(pr), edge, vertical ? 0 : bulge, MAG_LIFT);
+        const cap = maxIconScale(t.iconCenterY, t.iconHalf, pr.top, pr.bottom, edge, bulge, MAG_LIFT);
         const target = 1 + (Math.min(profile, cap) - 1) * s.weight;
         t.scale += (target - t.scale) * k;
         if (Math.abs(target - t.scale) > 0.002 || Math.abs(t.scale - 1) > 0.002) settled = false;
@@ -323,15 +306,13 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
     const half = Math.max(1, pr.height / 2);
     const gy = Math.max(-1, Math.min(1, ((cursorY - (pr.top + half)) / half) * liftDir));
     glassY += (gy - glassY) * k;
-    // The shader's droplet runs along a horizontal capsule only: a vertical dock keeps a still rim.
-    publishGlass({ active: vertical ? 0 : glass, x: glassX, vel: glassVel, y: glassY, radius: glassRadius, edge });
+    publishGlass({ active: glass, x: glassX, vel: glassVel, y: glassY, radius: glassRadius, edge });
 
     const label = opts.label;
     if (label) {
       const hit = best as { t: Tracked; shift: number; strip: Strip } | null;
       const name = hit?.t.el.dataset.magLabel ?? "";
-      // The name pill sits above / below a horizontal dock; a vertical one relies on the tooltip.
-      const show = !vertical && inside && hit !== null && hit.t.scale > 1.2 && name !== "";
+      const show = inside && hit !== null && hit.t.scale > 1.2 && name !== "";
       if (hit && label.textContent !== name) label.textContent = name;
       if (hit) {
         const x = hit.t.left + hit.t.width / 2 + hit.shift - pr.left;
@@ -362,9 +343,7 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
     const r = pill.getBoundingClientRect();
     cursorX = e.clientX;
     cursorY = e.clientY;
-    const within = vertical
-      ? cursorY >= r.top && cursorY <= r.bottom && cursorX >= r.left - MAG_HEADROOM && cursorX <= r.right + MAG_HEADROOM
-      : cursorX >= r.left && cursorX <= r.right && cursorY >= r.top - MAG_HEADROOM && cursorY <= r.bottom + MAG_HEADROOM;
+    const within = cursorX >= r.left && cursorX <= r.right && cursorY >= r.top - MAG_HEADROOM && cursorY <= r.bottom + MAG_HEADROOM;
     if (within && !inside) {
       inside = true;
       // Fresh geometry when entering from rest (widgets may have moved).

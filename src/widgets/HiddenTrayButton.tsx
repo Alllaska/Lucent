@@ -8,10 +8,10 @@
 // the Windows taskbar, its tray and its overflow flyout are never shown or clicked. winglass's own
 // entry opens winglass's Settings modal or runs the restore-taskbar-and-quit path.
 
-import { AppWindow, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ExternalLink, Power, Settings, type LucideIcon } from "lucide-react";
+import { AppWindow, ChevronDown, ChevronUp, ExternalLink, Power, Settings, type LucideIcon } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { Popover, placeBeside } from "../components/ui";
+import { Popover } from "../components/ui";
 import { getHub, useHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
 import { useCapture } from "../lib/hitRegions";
@@ -78,10 +78,6 @@ function TrayMenu(props: { menu: MenuState; onAction: (icon: TrayIcon, action: T
     const h = el.offsetHeight;
     const r = menu.rect;
     const left = Math.min(Math.max(8, r.left + r.width / 2 - width / 2), window.innerWidth - width - 8);
-    if (position === "left" || position === "right") {
-      setStyle({ ...placeBeside(r, width, h, position), width });
-      return;
-    }
     const top = position === "bottom" ? Math.max(8, r.top - h - 10) : Math.min(window.innerHeight - h - 8, r.bottom + 10);
     setStyle({ left, top, width });
   }, [menu, position]);
@@ -216,8 +212,7 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
   };
 
   const list = preview ? SAMPLE : icons;
-  // Points where the hidden icons open: toward the screen centre.
-  const Chevron = { bottom: ChevronUp, top: ChevronDown, left: ChevronRight, right: ChevronLeft }[position];
+  const Chevron = position === "bottom" ? ChevronUp : ChevronDown;
   const label = t("tray.showHidden");
 
   return (

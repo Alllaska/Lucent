@@ -87,8 +87,8 @@ pub fn get_dock_layout(app: AppHandle) -> Result<DockLayout, String> {
 /// `rects` are physical pixels relative to the calling window. `capture_all` makes the whole
 /// window interactive (used during drags and while a menu is open).
 #[tauri::command]
-pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool, css_width: f64) {
-    window_manager::set_hit_regions(window, rects, capture_all, hold, css_width);
+pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool) {
+    window_manager::set_hit_regions(window, rects, capture_all, hold);
 }
 
 #[tauri::command]
@@ -108,7 +108,7 @@ pub fn snap_dock_to_cursor(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 pub fn set_dock_position(app: AppHandle, state: State<'_, AppState>, position: String) -> Result<(), String> {
-    if !["top", "bottom", "left", "right"].contains(&position.as_str()) {
+    if position != "top" && position != "bottom" {
         return Err(format!("invalid dock position '{position}'"));
     }
     let settings = {
@@ -940,37 +940,4 @@ pub fn sun_times(state: State<'_, AppState>) -> crate::providers::sun::SunTimes 
         (s.providers.weather_latitude, s.providers.weather_longitude)
     };
     crate::providers::sun::sun_times(lat, lon, chrono::Local::now().date_naive())
-}
-
-// ---------------------------------------------------------------------------------------------
-// USB safe removal
-// ---------------------------------------------------------------------------------------------
-
-#[tauri::command]
-pub async fn usb_drives() -> Result<Vec<crate::win32::usb::UsbDrive>, String> {
-    blocking(|| Ok(crate::win32::usb::list())).await
-}
-
-#[tauri::command]
-pub async fn usb_eject(id: String) -> Result<(), String> {
-    blocking(move || crate::win32::usb::eject(&id)).await
-}
-
-// ---------------------------------------------------------------------------------------------
-// Image frame
-// ---------------------------------------------------------------------------------------------
-
-/// Raw image bytes in the body (no JSON number array); `x-ext` = file extension, `x-replace` = the
-/// file this one replaces (deleted once the new one is written). Returns the stored file name.
-#[tauri::command]
-pub fn media_frame_save(request: tauri::ipc::Request<'_>) -> Result<String, String> {
-    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected the image bytes".into()) };
-    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
-    let replace = header("x-replace");
-    crate::storage::media::save(&header("x-ext"), bytes, (!replace.is_empty()).then_some(replace.as_str()))
-}
-
-#[tauri::command]
-pub fn media_frame_delete(name: String) {
-    crate::storage::media::delete(&name);
 }

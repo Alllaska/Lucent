@@ -63,7 +63,6 @@ Un installateur NSIS non signé est parfois signalé par une ou deux heuristique
 | `SendInput` | Ctrl+V pour recoller un élément du presse-papiers, touches multimédia, touche Windows. | Sur un clic de l'utilisateur |
 | `AddClipboardFormatListener` | Historique du presse-papiers. Les copies des gestionnaires de mots de passe sont ignorées. | Seulement avec le widget Presse-papiers |
 | Registre `NotifyIconSettings` / `TrayNotify\IconStreams` | Lister les icônes cachées de la zone de notification. | Ouverture du chevron ^ |
-| SetupAPI, `DeviceIoControl` (numéro de disque), `CM_Request_Device_EjectW` | Lister les clés et disques USB, « Retirer le périphérique en toute sécurité ». Rien n'est forcé : un lecteur utilisé est refusé. | Seulement avec le widget Éjecter USB |
 
 WinGlass ne lit ni n'écrit jamais la mémoire d'un autre processus, n'injecte aucun code et ne crée aucun thread distant. Réseau : GitHub Releases (mises à jour) et les services que tu configures (météo Open-Meteo par défaut). Aucune télémétrie.
 

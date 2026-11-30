@@ -16,24 +16,27 @@ let started = false;
 
 function flush(): void {
   frame = 0;
-  // CSS px: the backend maps them with the window's real client width, so a stale or zoomed
-  // devicePixelRatio (dock moved to a screen with another scale) can no longer shift the right side.
+  const dpr = window.devicePixelRatio || 1;
   const rects: HitRect[] = [];
   for (const el of elements) {
     if (!el.isConnected) continue;
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) continue;
-    rects.push([r.left, r.top, r.width, r.height]);
+    rects.push([
+      Math.floor(r.left * dpr) - 1,
+      Math.floor(r.top * dpr) - 1,
+      Math.ceil(r.width * dpr) + 2,
+      Math.ceil(r.height * dpr) + 2,
+    ]);
   }
   const capture = captureCount > 0;
   const active = document.activeElement;
   const typing = document.hasFocus() && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement);
   const hold = capture || typing || [...holdElements].some((el) => el.isConnected);
-  const cssWidth = window.innerWidth;
-  const key = JSON.stringify([rects, capture, hold, cssWidth]);
+  const key = JSON.stringify([rects, capture, hold]);
   if (key === lastSent) return;
   lastSent = key;
-  void ipc.setHitRegions(rects, capture, hold, cssWidth).catch(() => {
+  void ipc.setHitRegions(rects, capture, hold).catch(() => {
     lastSent = "";
   });
 }

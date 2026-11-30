@@ -3,7 +3,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emit, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
-  UsbDrive,
   AccountStatus,
   AppEntry,
   AppAudio,
@@ -48,9 +47,8 @@ export const ipc = {
   notifyNative: (title: string, body: string) => invoke<void>("notify_native", { title, body }),
   addLocalEvent: (title: string, start: string, end: string) => invoke<void>("add_local_event", { title, start, end }),
   deleteLocalEvent: (uid: string) => invoke<void>("delete_local_event", { uid }),
-  /** `rects` in CSS px; `cssWidth` = window.innerWidth (the backend derives the real scale from it). */
-  setHitRegions: (rects: HitRect[], captureAll: boolean, hold: boolean, cssWidth: number) =>
-    invoke<void>("set_hit_regions", { rects, captureAll, hold, cssWidth }),
+  setHitRegions: (rects: HitRect[], captureAll: boolean, hold: boolean) =>
+    invoke<void>("set_hit_regions", { rects, captureAll, hold }),
   snapDockToCursor: () => invoke<DockPosition>("snap_dock_to_cursor"),
   setDockPosition: (position: DockPosition) => invoke<void>("set_dock_position", { position }),
   setTaskbarMode: (mode: TaskbarMode) => invoke<void>("set_taskbar_mode", { mode }),
@@ -151,12 +149,6 @@ export const ipc = {
   setTodoDone: (list: string, id: number, done: boolean) => invoke<Todo[]>("set_todo_done", { list, id, done }),
   deleteTodo: (list: string, id: number) => invoke<Todo[]>("delete_todo", { list, id }),
   clearDoneTodos: (list: string) => invoke<Todo[]>("clear_done_todos", { list }),
-  usbDrives: () => invoke<UsbDrive[]>("usb_drives"),
-  usbEject: (id: string) => invoke<void>("usb_eject", { id }),
-  /** Raw bytes over IPC (no JSON number array); returns the stored file name. */
-  mediaFrameSave: (bytes: Uint8Array, ext: string, replace: string | null) =>
-    invoke<string>("media_frame_save", bytes, { headers: { "x-ext": ext, "x-replace": replace ?? "" } }),
-  mediaFrameDelete: (name: string) => invoke<void>("media_frame_delete", { name }),
 };
 
 /** Events crossing window boundaries. */
@@ -177,8 +169,6 @@ export interface AppEvents {
   "glass:frame": number;
   "glass:panel": number;
   "apps:foreground": number;
-  /** A volume arrived or was removed (USB widget re-lists). */
-  "usb:changed": null;
   /** The launcher index changed (app installed / removed); payload = app count. */
   "apps-index-updated": number;
   "toast:push": ToastSpec;
