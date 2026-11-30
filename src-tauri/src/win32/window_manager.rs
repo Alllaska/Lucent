@@ -16,15 +16,14 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, Monitor, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow,
+    ClientToScreen, GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
     QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetCursorPos, SetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    GetClassNameW, GetClientRect, GetCursorPos, SetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
     GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, IsZoomed, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_CAPTION, WS_EX_APPWINDOW, WS_EX_LAYERED,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
@@ -42,23 +41,38 @@ pub const TOAST_GAP: f64 = 12.0;
 pub const TOAST_WIDTH: f64 = 440.0;
 pub const TOAST_HEIGHT: f64 = 380.0;
 pub const MAX_WIDTH_RATIO: f64 = 0.96;
+/// Widest vertical dock column (large size: as thick as the 70 px bar) plus room for the hover lift, logical px.
+pub const VERTICAL_THICKNESS: f64 = 80.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum DockEdge {
     Bottom,
     Top,
+    Left,
+    Right,
 }
 
 impl DockEdge {
     pub fn parse(s: &str) -> DockEdge {
-        if s == "top" { DockEdge::Top } else { DockEdge::Bottom }
+        match s {
+            "top" => DockEdge::Top,
+            "left" => DockEdge::Left,
+            "right" => DockEdge::Right,
+            _ => DockEdge::Bottom,
+        }
     }
     pub fn as_str(self) -> &'static str {
         match self {
             DockEdge::Bottom => "bottom",
             DockEdge::Top => "top",
+            DockEdge::Left => "left",
+            DockEdge::Right => "right",
         }
+    }
+    /// Left / right: the dock is a vertical column, like a taskbar docked to a side.
+    pub fn vertical(self) -> bool {
+        matches!(self, DockEdge::Left | DockEdge::Right)
     }
 }
 
@@ -85,12 +99,23 @@ pub struct MonitorRect {
 /// Dock window placement: centered, 96% of the work-area width, flush with the chosen edge and
 /// tall enough for the pill plus its popover space.
 pub fn dock_geometry(monitor: MonitorRect, work_width: u32, scale: f64, dock_height: f64, edge: DockEdge) -> MonitorRect {
+    if edge.vertical() {
+        // A column 96 % of the monitor height, flush with its side; flyouts open toward the centre.
+        let width = ((POPOVER_SPACE + VERTICAL_THICKNESS + EDGE_MARGIN) * scale).round();
+        let height = (monitor.height as f64 * MAX_WIDTH_RATIO).round();
+        let x = match edge {
+            DockEdge::Left => monitor.x as f64,
+            _ => monitor.x as f64 + monitor.width as f64 - width,
+        };
+        let y = monitor.y as f64 + (monitor.height as f64 - height) / 2.0;
+        return MonitorRect { x: x.round() as i32, y: y.round() as i32, width: width as u32, height: height as u32 };
+    }
     let width = (work_width as f64 * MAX_WIDTH_RATIO).round();
     let height = ((POPOVER_SPACE + dock_height + EDGE_MARGIN) * scale).round();
     let x = monitor.x as f64 + (monitor.width as f64 - width) / 2.0;
     let y = match edge {
-        DockEdge::Bottom => monitor.y as f64 + monitor.height as f64 - height,
         DockEdge::Top => monitor.y as f64,
+        _ => monitor.y as f64 + monitor.height as f64 - height,
     };
     MonitorRect { x: x.round() as i32, y: y.round() as i32, width: width as u32, height: height as u32 }
 }
@@ -100,11 +125,21 @@ pub fn dock_geometry(monitor: MonitorRect, work_width: u32, scale: f64, dock_hei
 pub fn toast_geometry(monitor: MonitorRect, scale: f64, dock_height: f64, edge: DockEdge) -> MonitorRect {
     let width = (TOAST_WIDTH * scale).round();
     let height = (TOAST_HEIGHT * scale).round();
-    let x = monitor.x as f64 + (monitor.width as f64 - width) / 2.0;
     let pill_extent = (EDGE_MARGIN + dock_height + TOAST_GAP) * scale;
+    if edge.vertical() {
+        // Bottom corner beside the column (toasts stack upward).
+        let beside = (EDGE_MARGIN + VERTICAL_THICKNESS + TOAST_GAP) * scale;
+        let x = match edge {
+            DockEdge::Left => monitor.x as f64 + beside,
+            _ => monitor.x as f64 + monitor.width as f64 - beside - width,
+        };
+        let y = monitor.y as f64 + monitor.height as f64 - EDGE_MARGIN * scale - height;
+        return MonitorRect { x: x.round() as i32, y: y.round() as i32, width: width as u32, height: height as u32 };
+    }
+    let x = monitor.x as f64 + (monitor.width as f64 - width) / 2.0;
     let y = match edge {
-        DockEdge::Bottom => monitor.y as f64 + monitor.height as f64 - pill_extent - height,
         DockEdge::Top => monitor.y as f64 + pill_extent,
+        _ => monitor.y as f64 + monitor.height as f64 - pill_extent - height,
     };
     MonitorRect { x: x.round() as i32, y: y.round() as i32, width: width as u32, height: height as u32 }
 }
@@ -196,6 +231,8 @@ pub fn modal_spec(label: &str, lang: Lang) -> Option<(f64, f64, &'static str)> {
         "settings" => Some((1000.0, 680.0, tr(lang, Text::SettingsTitle))),
         // The Setup Wizard's copy is English by design (it previews the language picked on slide 1).
         "setup" => Some((760.0, 640.0, "WinGlass Setup")),
+        // Music tile detached from the dock (« Détacher »): dragged anywhere, position kept by the page.
+        "mini-player" => Some((330.0, 60.0, "WinGlass Music")),
         _ => None,
     }
 }
@@ -247,6 +284,22 @@ pub fn open_modal(app: &AppHandle, label: &str, tab: Option<&str>) -> Result<(),
         center_and_show(app, &window);
         return Ok(());
     }
+    // Two calls racing here (a dock reload re-opening the mini player while a click opens it) both saw
+    // no window and built one each: the second became an orphan stuck on screen. One build per label.
+    static BUILDING: Lazy<Mutex<Vec<String>>> = Lazy::new(|| Mutex::new(Vec::new()));
+    {
+        let mut building = BUILDING.lock();
+        if building.iter().any(|l| l == label) {
+            return Ok(());
+        }
+        building.push(label.to_string());
+    }
+    let result = build_modal(app, label, tab, width, height, title);
+    BUILDING.lock().retain(|l| l != label);
+    result
+}
+
+fn build_modal(app: &AppHandle, label: &str, tab: Option<&str>, width: f64, height: f64, title: &str) -> Result<(), String> {
     let mut builder = WebviewWindowBuilder::new(app, label, WebviewUrl::App(modal_url(label, tab).into()))
         .title(title)
         .inner_size(width, height)
@@ -301,8 +354,11 @@ pub fn on_modal_destroyed(label: &str) {
 // Click-through hit testing
 // ---------------------------------------------------------------------------------------------
 
-/// Rect in *physical* pixels relative to the window's top-left: [x, y, w, h].
+/// Rect in CSS px relative to the webview's top-left: [x, y, w, h].
 pub type HitRect = [f64; 4];
+
+/// Physical px added around every interactive rect: no dead strip at an element's edge.
+const HIT_PAD: f64 = 8.0;
 
 struct HitEntry {
     /// Cached on registration (main thread). Calling `window.hwnd()` from the hit-test thread
@@ -310,6 +366,8 @@ struct HitEntry {
     hwnd: isize,
     rects: Vec<HitRect>,
     capture_all: bool,
+    /// `window.innerWidth` when the rects were measured: CSS px -> physical px from the real client width.
+    css_width: f64,
     /// A flyout / menu / preview is open or a text field has focus: auto-hide must wait.
     hold: bool,
     interactive: Option<bool>,
@@ -318,7 +376,7 @@ struct HitEntry {
 static HIT_REGIONS: Lazy<Mutex<HashMap<String, HitEntry>>> = Lazy::new(|| Mutex::new(HashMap::new()));
 static HIT_THREAD_STARTED: AtomicBool = AtomicBool::new(false);
 
-pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool) {
+pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool, css_width: f64) {
     let label = window.label().to_string();
     let hwnd = window.hwnd().map(|h| h.0 as isize).unwrap_or(0);
     let mut map = HIT_REGIONS.lock();
@@ -326,13 +384,14 @@ pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: 
         Some(entry) => {
             entry.rects = rects;
             entry.capture_all = capture_all;
+            entry.css_width = css_width;
             entry.hold = hold;
             if hwnd != 0 {
                 entry.hwnd = hwnd;
             }
         }
         None => {
-            map.insert(label, HitEntry { hwnd, rects, capture_all, hold, interactive: None });
+            map.insert(label, HitEntry { hwnd, rects, capture_all, css_width, hold, interactive: None });
         }
     }
 }
@@ -352,18 +411,41 @@ fn dock_hit_state() -> (Vec<RECT>, bool) {
     let map = HIT_REGIONS.lock();
     let Some(entry) = map.get("dock") else { return (Vec::new(), false) };
     let hold = entry.hold || entry.capture_all;
-    let Some(win) = hwnd_rect(entry.hwnd) else { return (Vec::new(), hold) };
-    let rects = entry
-        .rects
-        .iter()
-        .map(|r| RECT {
-            left: win.left + r[0] as i32,
-            top: win.top + r[1] as i32,
-            right: win.left + (r[0] + r[2]) as i32,
-            bottom: win.top + (r[1] + r[3]) as i32,
-        })
-        .collect();
-    (rects, hold)
+    let Some((origin, scale)) = client_mapping(entry.hwnd, entry.css_width) else { return (Vec::new(), hold) };
+    (entry.rects.iter().map(|r| screen_rect(r, origin, scale)).collect(), hold)
+}
+
+/// Screen position of the window's client area and physical px per CSS px, measured from the
+/// client width rather than trusting the webview's devicePixelRatio.
+fn client_mapping(hwnd: isize, css_width: f64) -> Option<(POINT, f64)> {
+    if hwnd == 0 {
+        return None;
+    }
+    let h = HWND(hwnd as *mut core::ffi::c_void);
+    let mut client = RECT::default();
+    let mut origin = POINT::default();
+    unsafe {
+        GetClientRect(h, &mut client).ok()?;
+        if !ClientToScreen(h, &mut origin).as_bool() {
+            return None;
+        }
+    }
+    let scale = if css_width > 0.0 && client.right > 0 { client.right as f64 / css_width } else { 1.0 };
+    Some((origin, scale))
+}
+
+/// A CSS-px rect on screen, padded by `HIT_PAD`.
+fn screen_rect(r: &HitRect, origin: POINT, scale: f64) -> RECT {
+    RECT {
+        left: (origin.x as f64 + r[0] * scale - HIT_PAD).floor() as i32,
+        top: (origin.y as f64 + r[1] * scale - HIT_PAD).floor() as i32,
+        right: (origin.x as f64 + (r[0] + r[2]) * scale + HIT_PAD).ceil() as i32,
+        bottom: (origin.y as f64 + (r[1] + r[3]) * scale + HIT_PAD).ceil() as i32,
+    }
+}
+
+fn contains(r: &RECT, p: POINT) -> bool {
+    p.x >= r.left && p.x < r.right && p.y >= r.top && p.y < r.bottom
 }
 
 fn hit_test_tick() {
@@ -379,10 +461,8 @@ fn hit_test_tick() {
         for entry in map.values_mut() {
             let interactive = if entry.capture_all {
                 true
-            } else if let Some(rect) = hwnd_rect(entry.hwnd) {
-                let lx = (cursor.x - rect.left) as f64;
-                let ly = (cursor.y - rect.top) as f64;
-                entry.rects.iter().any(|r| lx >= r[0] && lx <= r[0] + r[2] && ly >= r[1] && ly <= r[1] + r[3])
+            } else if let Some((origin, scale)) = client_mapping(entry.hwnd, entry.css_width) {
+                entry.rects.iter().any(|r| contains(&screen_rect(r, origin, scale), cursor))
             } else {
                 false
             };
@@ -665,14 +745,19 @@ pub fn near_any(cursor: POINT, rects: &[RECT], margin: i32) -> bool {
     })
 }
 
-/// Is the cursor touching the docked edge of `monitor` (<= `EDGE_REVEAL_PX`) within `span` (x range)?
+/// Is the cursor touching the docked edge of `monitor` (<= `EDGE_REVEAL_PX`) within `span` (the
+/// dock's x range, or its y range on a left / right dock)?
 pub fn at_reveal_edge(cursor: POINT, monitor: RECT, span: (i32, i32), edge: DockEdge) -> bool {
-    if cursor.x < span.0 || cursor.x >= span.1 || cursor.y < monitor.top || cursor.y >= monitor.bottom {
+    let inside = cursor.x >= monitor.left && cursor.x < monitor.right && cursor.y >= monitor.top && cursor.y < monitor.bottom;
+    let along = if edge.vertical() { cursor.y } else { cursor.x };
+    if !inside || along < span.0 || along >= span.1 {
         return false;
     }
     match edge {
         DockEdge::Bottom => monitor.bottom - 1 - cursor.y <= EDGE_REVEAL_PX,
         DockEdge::Top => cursor.y - monitor.top <= EDGE_REVEAL_PX,
+        DockEdge::Left => cursor.x - monitor.left <= EDGE_REVEAL_PX,
+        DockEdge::Right => monitor.right - 1 - cursor.x <= EDGE_REVEAL_PX,
     }
 }
 
@@ -763,10 +848,10 @@ impl AutoHide {
 }
 
 /// Horizontal span the dock window would cover on `monitor` (centered, `MAX_WIDTH_RATIO`).
-pub fn dock_span_on(monitor: RECT) -> (i32, i32) {
-    let width = monitor.right - monitor.left;
-    let inset = ((width as f64 * (1.0 - MAX_WIDTH_RATIO)) / 2.0).round() as i32;
-    (monitor.left + inset, monitor.right - inset)
+pub fn dock_span_on(monitor: RECT, edge: DockEdge) -> (i32, i32) {
+    let (start, end) = if edge.vertical() { (monitor.top, monitor.bottom) } else { (monitor.left, monitor.right) };
+    let inset = (((end - start) as f64 * (1.0 - MAX_WIDTH_RATIO)) / 2.0).round() as i32;
+    (start + inset, end - inset)
 }
 
 /// Monitor under the cursor: bounds and device name (`\.\DISPLAY2`, as Tauri names monitors).
@@ -794,14 +879,15 @@ fn sample_auto_hide(app: &AppHandle, dock_hwnd: HWND, edge: DockEdge) -> Option<
     let monitor = monitor_rect_of(dock_hwnd)?;
     let window = hwnd_rect(dock_hwnd.0 as isize)?;
     let (rects, held) = dock_hit_state();
-    let scale = unsafe { GetDpiForWindow(dock_hwnd) }.max(96) as f64 / 96.0;
+    let scale = super::os::dpi_for_window(dock_hwnd).max(96) as f64 / 96.0;
     let margin = (AUTO_HIDE_MARGIN * scale).round() as i32;
     let modal_open = ["settings", "picker", "setup"].iter().any(|l| app.get_webview_window(l).is_some());
-    let mut at_edge = at_reveal_edge(cursor, monitor, (window.left, window.right), edge);
+    let span = if edge.vertical() { (window.top, window.bottom) } else { (window.left, window.right) };
+    let mut at_edge = at_reveal_edge(cursor, monitor, span, edge);
     let mut move_to = None;
     if !at_edge {
         if let Some((other, name)) = monitor_at(cursor).filter(|(r, _)| *r != monitor) {
-            if at_reveal_edge(cursor, other, dock_span_on(other), edge) {
+            if at_reveal_edge(cursor, other, dock_span_on(other, edge), edge) {
                 at_edge = true;
                 move_to = Some(name);
             }
@@ -827,6 +913,7 @@ fn move_dock_to(app: &AppHandle, monitor_name: String) {
 fn emit_hidden(app: &AppHandle, fullscreen: bool, auto_hidden: bool) {
     let _ = app.emit("dock:autohide", auto_hidden);
     let _ = app.emit("dock:fullscreen", fullscreen);
+    super::telemetry::set_dock_hidden(fullscreen || auto_hidden);
 }
 
 fn show_overlays(dock: &WebviewWindow, toast: Option<&WebviewWindow>) {
@@ -954,6 +1041,8 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                     if let Some(t) = &toast {
                         hide_overlay(t);
                     }
+                    // The game gets the RAM: nothing of the dock is drawn until it comes back.
+                    super::memory::request_trim(Duration::from_secs(3));
                 } else {
                     hidden = false;
                     // An auto-hidden dock stays tucked away; the fullscreen hide finished its slide.
@@ -974,6 +1063,17 @@ pub fn start_fullscreen_watch(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hit_rects_scale_from_the_client_width_and_are_padded() {
+        // 1000 CSS px shown in a 1500 px client (150 %), whatever devicePixelRatio claimed.
+        let origin = POINT { x: 100, y: 900 };
+        let r = screen_rect(&[900.0, 10.0, 100.0, 40.0], origin, 1500.0 / 1000.0);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (1442, 907, 1608, 983));
+        // The rightmost CSS pixel of the strip is inside its rect: no dead right edge.
+        assert!(contains(&r, POINT { x: 100 + 1499, y: 950 }));
+        assert!(!contains(&r, POINT { x: 1612, y: 950 }));
+    }
 
     #[test]
     fn click_through_toggle_only_changes_the_transparent_bit() {
@@ -1075,6 +1175,33 @@ mod tests {
     }
 
     const MON: RECT = RECT { left: 0, top: 0, right: 1920, bottom: 1080 };
+
+    #[test]
+    fn side_docks_are_full_height_columns_flush_with_their_edge() {
+        let left = dock_geometry(FHD, 1920, 1.0, 58.0, DockEdge::Left);
+        assert_eq!((left.x, left.height), (0, 1037));
+        assert_eq!(left.y, (1080 - 1037) / 2 + 1);
+        assert!(left.width as f64 >= POPOVER_SPACE + VERTICAL_THICKNESS);
+        let right = dock_geometry(FHD, 1920, 1.0, 58.0, DockEdge::Right);
+        assert_eq!(right.x + right.width as i32, 1920);
+        // Toasts sit beside the column, at the bottom of the screen, never over it.
+        let t = toast_geometry(FHD, 1.0, 58.0, DockEdge::Right);
+        assert!(t.x + t.width as i32 <= 1920 - VERTICAL_THICKNESS as i32);
+        assert_eq!(t.y + t.height as i32, 1080 - EDGE_MARGIN as i32);
+        for e in ["left", "right", "top", "bottom"] {
+            assert_eq!(DockEdge::parse(e).as_str(), e);
+        }
+    }
+
+    #[test]
+    fn side_docks_reveal_at_their_own_edge_within_their_height() {
+        let span = dock_span_on(MON, DockEdge::Left);
+        assert_eq!(span, (22, 1058));
+        assert!(at_reveal_edge(POINT { x: 0, y: 500 }, MON, span, DockEdge::Left));
+        assert!(!at_reveal_edge(POINT { x: 1919, y: 500 }, MON, span, DockEdge::Left));
+        assert!(at_reveal_edge(POINT { x: 1919, y: 500 }, MON, span, DockEdge::Right));
+        assert!(!at_reveal_edge(POINT { x: 0, y: 5 }, MON, span, DockEdge::Left), "outside the column's height");
+    }
     const MON2: RECT = RECT { left: 1920, top: 0, right: 4480, bottom: 1440 };
 
     fn fg(class: &str, rect: RECT) -> ForegroundInfo {
@@ -1167,13 +1294,13 @@ mod tests {
     fn other_monitors_reveal_within_their_own_centered_span() {
         // Second screen to the left of the main one, 1920 wide.
         let left = RECT { left: -1920, top: 120, right: 0, bottom: 1200 };
-        let span = dock_span_on(left);
+        let span = dock_span_on(left, DockEdge::Bottom);
         assert_eq!(span, (-1882, -38));
         assert!(at_reveal_edge(pt(-960, 1199), left, span, DockEdge::Bottom));
         assert!(at_reveal_edge(pt(-960, 120), left, span, DockEdge::Top));
         assert!(!at_reveal_edge(pt(-960, 1195), left, span, DockEdge::Bottom));
         assert!(!at_reveal_edge(pt(-1910, 1199), left, span, DockEdge::Bottom));
-        assert_eq!(dock_span_on(MON), (38, 1882));
+        assert_eq!(dock_span_on(MON, DockEdge::Bottom), (38, 1882));
     }
 
     #[test]

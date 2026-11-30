@@ -106,6 +106,11 @@ pub struct MediaState {
     pub thumbnail: Option<String>,
     pub can_next: bool,
     pub can_previous: bool,
+    /// Seek bar: track length and position at `position_at` (Unix ms); 0 when the player reports no timeline.
+    pub duration_ms: i64,
+    pub position_ms: i64,
+    pub position_at: i64,
+    pub can_seek: bool,
 }
 
 struct Request {
@@ -408,8 +413,18 @@ impl Poller {
             if let Ok(controls) = info.Controls() {
                 state.can_next = controls.IsNextEnabled().unwrap_or(false);
                 state.can_previous = controls.IsPreviousEnabled().unwrap_or(false);
+                state.can_seek = controls.IsPlaybackPositionEnabled().unwrap_or(false);
             }
         }
+        if let Ok(timeline) = session.GetTimelineProperties() {
+            let start = timeline.StartTime().map(|t| t.Duration).unwrap_or(0);
+            let end = timeline.EndTime().map(|t| t.Duration).unwrap_or(0);
+            let position = timeline.Position().map(|t| t.Duration).unwrap_or(0);
+            state.duration_ms = ((end - start) / 10_000).max(0);
+            state.position_ms = ((position - start) / 10_000).clamp(0, state.duration_ms);
+            state.position_at = timeline.LastUpdatedTime().map(|t| unix_ms(t.UniversalTime)).unwrap_or(0);
+        }
+        state.can_seek &= state.duration_ms > 0;
 
         if state.is_liner {
             // Media keys reach Liner even when its session does not advertise the controls.
@@ -441,6 +456,26 @@ impl Poller {
         state.thumbnail = self.cover_for(&session, &state);
         state
     }
+}
+
+/// WinRT `DateTime` (100 ns ticks since 1601) -> Unix milliseconds.
+fn unix_ms(universal_time: i64) -> i64 {
+    (universal_time - 116_444_736_000_000_000) / 10_000
+}
+
+/// Seek bar click: move the presented session to `position_ms`.
+pub fn seek(position_ms: i64) -> Result<(), String> {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+    }
+    let manager = GlobalSystemMediaTransportControlsSessionManager::RequestAsync().and_then(|op| op.join()).map_err(|e| e.to_string())?;
+    let (session, _) = choose_session(&manager).ok_or("nothing is playing")?;
+    let start = session.GetTimelineProperties().and_then(|t| t.StartTime()).map(|t| t.Duration).unwrap_or(0);
+    let accepted = session
+        .TryChangePlaybackPositionAsync(start + position_ms.max(0) * 10_000)
+        .and_then(|op| op.join())
+        .map_err(|e| e.to_string())?;
+    if accepted { Ok(()) } else { Err("the media app does not support seeking".into()) }
 }
 
 fn execute(manager: &GlobalSystemMediaTransportControlsSessionManager, command: MediaCommand) -> Result<(), String> {
@@ -589,6 +624,12 @@ mod tests {
         assert_eq!(pick_session(&sessions), Some(1));
         let paused_current = [cand("chrome.exe", Status::Playing, false), cand("Spotify.exe", Status::Paused, true)];
         assert_eq!(pick_session(&paused_current), Some(0));
+    }
+
+    #[test]
+    fn winrt_time_converts_to_unix_ms() {
+        // 2026-01-01T00:00:00Z
+        assert_eq!(unix_ms(134_116_992_000_000_000), 1_767_225_600_000);
     }
 
     #[test]

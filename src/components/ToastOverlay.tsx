@@ -148,7 +148,8 @@ export function ToastOverlay() {
     [],
   );
 
-  const fromBelow = position === "bottom";
+  // Bottom and side docks: the toast window sits low on the screen, cards stack upward.
+  const fromBelow = position !== "top";
   return (
     <div
       className="flex h-full w-full gap-2 px-2"

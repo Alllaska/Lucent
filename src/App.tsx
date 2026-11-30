@@ -13,15 +13,16 @@ import { AutomationEngine } from "./engine/AutomationEngine";
 import { startHub } from "./engine/DataHub";
 import { applyTheme } from "./engine/ThemeEngine";
 import { I18nProvider, normalizeLang } from "./i18n";
+import { isMiniPlayerDetached, MiniPlayer } from "./widgets/MediaController";
 import { useSettings } from "./lib/hooks";
 import { broadcast, ipc, subscribe } from "./lib/ipc";
 
-export type WindowKind = "dock" | "toast" | "picker" | "settings" | "setup" | "motion";
+export type WindowKind = "dock" | "toast" | "picker" | "settings" | "setup" | "mini-player" | "motion";
 
 export function currentWindow(): WindowKind {
   const w = new URLSearchParams(window.location.search).get("window");
   if (w?.startsWith("motio")) return "motion";
-  if (w === "toast" || w === "picker" || w === "settings" || w === "setup" || w === "motion") return w;
+  if (w === "toast" || w === "picker" || w === "settings" || w === "setup" || w === "mini-player" || w === "motion") return w;
   const isTauri = typeof window !== "undefined" && ("__TAURI_INTERNALS__" in window || "__TAURI__" in window);
   if (!isTauri && w !== "dock") return "motion";
   return "dock";
@@ -40,6 +41,10 @@ function DockWindow() {
   useEffect(() => {
     if (needsSetup) void ipc.openWindow("setup").catch(() => undefined);
   }, [needsSetup]);
+  // The music player was left detached last session: bring its floating window back.
+  useEffect(() => {
+    if (isMiniPlayerDetached()) void ipc.openWindow("mini-player").catch(() => undefined);
+  }, []);
   useEffect(() => {
     const stopHub = startHub({ calendarTicks: true });
     const stopEngine = AutomationEngine.start();
@@ -87,6 +92,12 @@ function WindowContent({ kind }: { kind: WindowKind }) {
       return (
         <PlainWindow>
           <SetupWizard />
+        </PlainWindow>
+      );
+    case "mini-player":
+      return (
+        <PlainWindow>
+          <MiniPlayer />
         </PlainWindow>
       );
     case "motion":

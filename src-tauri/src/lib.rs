@@ -157,6 +157,11 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(AppState { db, settings: RwLock::new(settings) })
+        // Image-frame widget files (read-only, our own file names only).
+        .register_asynchronous_uri_scheme_protocol("wgmedia", |_ctx, request, responder| {
+            let path = request.uri().path().to_string();
+            std::thread::spawn(move || responder.respond(storage::media::response(&path)));
+        })
         .register_asynchronous_uri_scheme_protocol("glass", |_ctx, request, responder| {
             let panel = request.uri().query().is_some_and(|q| q.split('&').any(|p| p == "panel=1"));
             responder.respond(graphics::capture_response(panel));
@@ -233,6 +238,23 @@ pub fn run() {
             commands::set_todo_done,
             commands::delete_todo,
             commands::clear_done_todos,
+            commands::clipboard_list,
+            commands::clipboard_paste,
+            commands::clipboard_pin,
+            commands::clipboard_delete,
+            commands::clipboard_clear,
+            commands::media_seek,
+            commands::system_details,
+            commands::mic_state,
+            commands::mic_set_mute,
+            commands::top_processes,
+            commands::recent_files,
+            commands::open_recent,
+            commands::sun_times,
+            commands::usb_drives,
+            commands::usb_eject,
+            commands::media_frame_save,
+            commands::media_frame_delete,
         ])
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
@@ -287,6 +309,9 @@ pub fn run() {
                 }
                 SentinelEvent::CloseRequested => restore_and_quit(&sentinel_handle, "WM_CLOSE on the sentinel (graceful taskkill)"),
                 SentinelEvent::TaskbarRecreated => taskbar::reapply(),
+                SentinelEvent::DevicesChanged => {
+                    let _ = sentinel_handle.emit_to("dock", "usb:changed", ());
+                }
                 SentinelEvent::ForegroundChanged(hwnd) => {
                     // Alt+Tab / Win key out of a fullscreen game: re-evaluate the dock right now.
                     window_manager::notify_foreground_changed();
@@ -295,7 +320,7 @@ pub fn run() {
             }));
 
             win32::genie::set_style(&settings.window_animation_style);
-            win32::genie::start_title_bar_hook();
+            win32::genie::set_title_bar_hook(settings.macos_window_animation);
             window_manager::start_hit_testing();
             window_manager::start_fullscreen_watch(handle.clone());
             updater::start(handle.clone());
@@ -333,6 +358,9 @@ pub fn run() {
         if let RunEvent::ExitRequested { .. } | RunEvent::Exit = event {
             if matches!(event, RunEvent::Exit) {
                 win32::exit_log("run loop exit");
+                // Global hooks go before the process: each is removed on the thread that set it.
+                win32::genie::set_title_bar_hook(false);
+                sentinel::stop();
             }
             taskbar::restore_for_exit();
             win32::arm_exit_watchdog();

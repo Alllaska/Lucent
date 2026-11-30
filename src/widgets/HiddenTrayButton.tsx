@@ -8,10 +8,11 @@
 // the Windows taskbar, its tray and its overflow flyout are never shown or clicked. winglass's own
 // entry opens winglass's Settings modal or runs the restore-taskbar-and-quit path.
 
-import { AppWindow, ChevronDown, ChevronUp, ExternalLink, Power, Settings, type LucideIcon } from "lucide-react";
+import { AppWindow, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ExternalLink, Power, Settings, type LucideIcon } from "lucide-react";
 import { createPortal } from "react-dom";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { Popover } from "../components/ui";
+import { Popover, placeBeside } from "../components/ui";
+import { UsbDriveRows, useUsbDrives } from "./UsbEjectWidget";
 import { getHub, useHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
 import { useCapture } from "../lib/hitRegions";
@@ -78,6 +79,10 @@ function TrayMenu(props: { menu: MenuState; onAction: (icon: TrayIcon, action: T
     const h = el.offsetHeight;
     const r = menu.rect;
     const left = Math.min(Math.max(8, r.left + r.width / 2 - width / 2), window.innerWidth - width - 8);
+    if (position === "left" || position === "right") {
+      setStyle({ ...placeBeside(r, width, h, position), width });
+      return;
+    }
     const top = position === "bottom" ? Math.max(8, r.top - h - 10) : Math.min(window.innerHeight - h - 8, r.bottom + 10);
     setStyle({ left, top, width });
   }, [menu, position]);
@@ -191,10 +196,18 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
     setTip(null);
   }, []);
   const closeMenu = useCallback(() => setMenu(null), []);
+  // Quitting an app shifts focus as its windows close, which would blur the dock and fold the card:
+  // keep it open for a moment so the user can quit several apps in a row.
+  const holdOpenUntil = useRef(0);
+  // USB drives live in this card too: listed under the icons while something is plugged in.
+  const usb = useUsbDrives(preview);
+  const closeCardUnlessQuitting = useCallback(() => Date.now() > holdOpenUntil.current && closeCard(), [closeCard]);
 
   const run = (icon: TrayIcon, action: TrayAction) => {
     if (preview) return;
     setError(null);
+    // Held until the quit is done (it can wait QUIT_GRACE = 3 s for the windows), then a little longer.
+    if (action === "quit") holdOpenUntil.current = Number.POSITIVE_INFINITY;
     if (icon.isSelf) {
       if (action === "quit") void ipc.restoreTaskbarAndQuit();
       else void ipc.openWindow("settings").catch((e) => setError(errorMessage(e)));
@@ -207,12 +220,16 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
       })
       .catch((e) => setError(`${icon.name} : ${errorMessage(e)}`))
       .finally(() => {
-        if (action === "quit") void load();
+        if (action === "quit") {
+          holdOpenUntil.current = Date.now() + 1500;
+          void load();
+        }
       });
   };
 
   const list = preview ? SAMPLE : icons;
-  const Chevron = position === "bottom" ? ChevronUp : ChevronDown;
+  // Points where the hidden icons open: toward the screen centre.
+  const Chevron = { bottom: ChevronUp, top: ChevronDown, left: ChevronRight, right: ChevronLeft }[position];
   const label = t("tray.showHidden");
 
   return (
@@ -235,7 +252,7 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
         <Chevron size={17} strokeWidth={2.2} className="lb-muted" />
         {error && <span className="absolute right-[5px] top-[6px] h-1.5 w-1.5 rounded-full" style={{ background: "var(--lb-amber)" }} aria-hidden />}
       </button>
-      <Popover anchor={anchor} open={open} onClose={closeCard} width={CARD_WIDTH} surface={CARD_SURFACE} testId="tray-card">
+      <Popover anchor={anchor} open={open} onClose={closeCardUnlessQuitting} width={CARD_WIDTH} surface={CARD_SURFACE} testId="tray-card">
         <div data-testid="tray-panel" className="relative">
           {list.length > 0 ? (
             <div
@@ -266,8 +283,9 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
                     // winglass's own menu for the app, never the Windows tray.
                     e.preventDefault();
                     e.stopPropagation();
+                    // The card stays open under the menu: quitting several apps in a row.
                     const rect = e.currentTarget.getBoundingClientRect();
-                    closeCard();
+                    setTip(null);
                     setMenu({ icon, rect });
                   }}
                 >
@@ -286,6 +304,13 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
             </div>
           )}
         </div>
+        {usb.drives && usb.drives.length > 0 && (
+          <div data-testid="tray-usb" className="mt-3">
+            <div className="mb-1.5 text-[11px] font-semibold" style={{ color: "rgba(255, 255, 255, 0.6)" }}>{t("widget.usb.name")}</div>
+            {usb.error && <div className="mb-1.5 text-[11.5px]" style={{ color: "var(--lb-red)" }}>{usb.error}</div>}
+            <UsbDriveRows drives={usb.drives} busy={usb.busy} onEject={usb.eject} />
+          </div>
+        )}
       </Popover>
       {menu && <TrayMenu menu={menu} onAction={run} onClose={closeMenu} />}
     </div>

@@ -285,6 +285,38 @@ html[data-window="settings"][data-closing="true"] #root > * {
   /* Expo-out: arrives fast, settles softly (no overshoot wobble on a 140 ms snap). */
   animation: lb-pop-in 210ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+/* « Micro »: recording dot while an app is listening. */
+.lb-mic-dot {
+  animation: lb-mic-pulse 1.6s ease-in-out infinite;
+}
+@keyframes lb-mic-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* « Verre liquide » (ui.tsx LiquidFlow) drives the card itself while it runs. */
+.lb-pop[data-liquid] {
+  animation: none;
+}
+/* Short-lived goo layer under the card: blob + drops, filtered as one liquid, gone after ~0.5 s. */
+.lb-liquid {
+  position: fixed;
+  z-index: 49;
+  pointer-events: none;
+  opacity: 0;
+}
+.lb-liquid-blob,
+.lb-liquid-neck,
+.lb-liquid-drop {
+  position: absolute;
+  left: 0;
+  top: 0;
+}
+.lb-liquid-drop {
+  border-radius: 999px;
+  will-change: transform;
+}
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -352,15 +384,15 @@ html[data-window="settings"][data-closing="true"] #root > * {
 
 /* Dock magnification (src/lib/magnify.ts drives the variables; nothing changes at rest). */
 .lb-icon-btn[data-mag] {
-  transform: translate3d(var(--mag-shift-x, 0px), 0, 0);
+  transform: translate3d(var(--mag-shift-x, 0px), var(--mag-shift-y, 0px), 0);
   /* Driven per frame by the spring: a CSS transition on top would lag behind the cursor. */
   transition: background-color 140ms ease;
 }
 .lb-icon-btn[data-mag]:active {
-  transform: translate3d(var(--mag-shift-x, 0px), 0, 0) scale(0.92);
+  transform: translate3d(var(--mag-shift-x, 0px), var(--mag-shift-y, 0px), 0) scale(0.92);
 }
 [data-mag-icon] {
-  transform: translate3d(0, var(--mag-lift-y, 0px), 0) scale(var(--mag-scale, 1));
+  transform: translate3d(var(--mag-lift-x, 0px), var(--mag-lift-y, 0px), 0) scale(var(--mag-scale, 1));
   transform-origin: 50% 50%;
 }
 .lb-mag-label {
@@ -576,6 +608,67 @@ html[data-hidden="true"] *::after {
   background: transparent;
   border-radius: inherit;
   cursor: default;
+}
+
+/* Seek bar on the media tile's bottom edge: a 3 px line in a 9 px hit strip, 5 px on hover. */
+.lb-seek {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 9px;
+  display: flex;
+  align-items: center;
+  border-radius: 999px;
+  z-index: 1;
+}
+.lb-seek-track {
+  width: 100%;
+  height: 3px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--lb-track);
+  transition: height 120ms ease;
+}
+.lb-seek:hover .lb-seek-track,
+.lb-seek:focus-visible .lb-seek-track {
+  height: 5px;
+}
+.lb-seek-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--lb-text);
+  opacity: 0.85;
+  transition: width 500ms linear;
+}
+.lb-media-cover .lb-seek-track {
+  background: rgb(255 255 255 / 0.22);
+}
+
+/* "Spotify 45 %" while the wheel sets the playing app's volume. */
+.lb-media-volume {
+  position: absolute;
+  inset: 4px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0 10px;
+  border-radius: inherit;
+  font-weight: 600;
+  font-size: var(--lb-small);
+  color: #fff;
+  background: rgb(8 10 14 / 0.72);
+  animation: lb-pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-seek-fill,
+  .lb-seek-track,
+  .lb-media-volume {
+    transition: none;
+    animation: none;
+  }
 }
 
 /* ---------------------------------------------------------------- Mode Clear */
@@ -1204,4 +1297,167 @@ html[data-preview="on"] .lb-mag-label {
 .lgs .lgw-dock {
   background: rgb(255 255 255 / 0.18);
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.2);
+}
+
+/* « Cadre image »: concentric glass frame with a soft specular rim over the picture. */
+.lb-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.28);
+  background: linear-gradient(180deg in oklch, rgb(255 255 255 / 0.14), transparent 42%);
+}
+/* Looping presets: slow gradient drift, compositor-only, paused with every animation when the dock hides. */
+.lb-frame-preset {
+  background-size: 300% 300%;
+  animation: lb-frame-drift 14s ease-in-out infinite alternate;
+}
+.lb-frame-aurora { background-image: linear-gradient(120deg in oklch, oklch(62% 0.17 160), oklch(48% 0.2 265), oklch(70% 0.15 200)); }
+.lb-frame-dusk { background-image: linear-gradient(120deg in oklch, oklch(58% 0.19 25), oklch(42% 0.17 320), oklch(74% 0.13 70)); }
+.lb-frame-mono { background-image: linear-gradient(120deg in oklch, oklch(22% 0.01 270), oklch(48% 0.01 270), oklch(30% 0.01 270)); }
+@keyframes lb-frame-drift {
+  from { background-position: 0% 40%; }
+  to { background-position: 100% 60%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-frame-preset { animation: none; }
+}
+
+/* Side dock: square tiles as wide as the bar is thick (a 1x1 unit = the tile height). */
+.lb-pill[data-orient="vertical"] {
+  --lb-unit: calc(var(--lb-height) - 2 * var(--lb-padding));
+}
+/* Square side-dock tiles: icon over a short value, centred; secondary lines live in the tooltip / flyout. */
+.lb-pill[data-orient="vertical"] .lb-card {
+  justify-content: center;
+  padding-inline: 2px;
+  font-size: calc(var(--lb-small) - 0.5px);
+  text-align: center;
+}
+.lb-pill[data-orient="vertical"] .lb-card > div,
+.lb-pill[data-orient="vertical"] .lb-card > button {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  padding-inline: 0;
+  min-width: 0;
+  max-width: 100%;
+}
+.lb-pill[data-orient="vertical"] .lb-card :is(.lb-muted, .lb-faint) {
+  display: none;
+}
+.lb-pill[data-orient="vertical"] .lb-card :is(span, div) {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lb-pill[data-orient="vertical"] .lb-card :is(span, div) {
+  font-size: calc(var(--lb-small) - 0.5px) !important;
+  line-height: 1.15;
+}
+.lb-pill[data-orient="vertical"] .lb-card > :is(div, button) > :nth-child(n + 3) {
+  display: none;
+}
+/* Now Playing in a square: just the play / pause button (full-bleed cover art stays behind it). */
+.lb-pill[data-orient="vertical"] [data-widget="media"] .lb-card > div > :not(button) {
+  display: none;
+}
+.lb-pill[data-orient="vertical"] [data-widget="media"] .lb-card > div > button {
+  display: flex;
+}
+
+/* « Afficher le bureau »: a thin strip at the end of the dock (a wider invisible hit area around a 4 px line). */
+.lb-desktop-strip {
+  position: relative;
+  flex-shrink: 0;
+  align-self: stretch;
+  width: 14px;
+  margin-inline-start: 2px;
+  border: none;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+}
+.lb-desktop-strip::after {
+  content: "";
+  position: absolute;
+  inset: 22% 5px;
+  border-radius: 999px;
+  background: var(--lb-text);
+  opacity: 0.4;
+  transition: opacity 160ms ease, inset 160ms ease;
+}
+.lb-desktop-strip:hover::after,
+.lb-desktop-strip:focus-visible::after {
+  opacity: 0.8;
+  inset: 16% 4.5px;
+}
+.lb-pill[data-orient="vertical"] .lb-desktop-strip {
+  width: auto;
+  height: 14px;
+  margin-inline-start: 0;
+  margin-block-start: 2px;
+}
+.lb-pill[data-orient="vertical"] .lb-desktop-strip::after {
+  inset: 5px 22%;
+}
+.lb-pill[data-orient="vertical"] .lb-desktop-strip:hover::after {
+  inset: 4.5px 16%;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-desktop-strip::after {
+    transition: none;
+  }
+}
+
+/* Settings search: the row a result jumped to glows once. */
+.lgs-flash {
+  animation: lgs-flash 1.6s ease-out;
+  border-radius: 10px;
+}
+@keyframes lgs-flash {
+  0%,
+  35% {
+    background: color-mix(in oklch, var(--set-accent) 22%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lgs-flash {
+    animation-duration: 0.01s;
+  }
+}
+
+/* Image Frame: a grab strip on the right edge (wider than it looks), a short bar shown on hover. */
+.lb-frame-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 10px;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.lb-frame-resize::after {
+  content: "";
+  position: absolute;
+  top: 30%;
+  bottom: 30%;
+  right: 3px;
+  width: 3px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.85);
+  box-shadow: 0 0 3px rgb(0 0 0 / 0.5);
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+.lb-frame:hover .lb-frame-resize::after,
+.lb-frame-resize:active::after {
+  opacity: 1;
 }

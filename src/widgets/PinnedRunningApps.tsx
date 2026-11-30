@@ -12,7 +12,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Popover } from "../components/ui";
 import { WindowPreviewCard } from "../components/WindowPreviewCard";
-import { getHub } from "../engine/DataHub";
+import { getHub, useHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
 import { errorMessage, ipc, subscribe } from "../lib/ipc";
 import { usePreview, useSettings } from "../lib/hooks";
@@ -259,6 +259,7 @@ function AppButton(props: {
 
 export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   const preview = usePreview() || Boolean(previewProp);
+  const vertical = useHub((s) => s.position === "left" || s.position === "right");
   const { t } = useI18n();
   const [apps, setApps] = useState<AppEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -281,14 +282,15 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   const keepPreview = useCallback(() => window.clearTimeout(closeTimer.current), []);
   const hoverStart = useCallback(
     (app: AppEntry, el: HTMLElement) => {
-      if (preview || app.windows.length === 0) return scheduleClose();
+      // Window previews open above / below the strip; a side dock goes straight to the window on click.
+      if (preview || vertical || app.windows.length === 0) return scheduleClose();
       window.clearTimeout(openTimer.current);
       window.clearTimeout(closeTimer.current);
       const show = () => setHover({ id: app.id, rect: el.getBoundingClientRect() });
       if (hoverRef.current) show();
       else openTimer.current = window.setTimeout(show, PREVIEW_DELAY_MS);
     },
-    [preview, scheduleClose],
+    [preview, vertical, scheduleClose],
   );
   useEffect(() => () => {
     window.clearTimeout(openTimer.current);
@@ -376,8 +378,8 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   }, [preview, reloadKey]);
 
   return (
-    <div className="flex h-full shrink-0 items-center" title={error ?? undefined}>
-      <div data-mag-group="apps" className="flex h-full items-center gap-[2px]">
+    <div className={`flex shrink-0 items-center ${vertical ? "w-full flex-col" : "h-full"}`} title={error ?? undefined}>
+      <div data-mag-group="apps" className={`flex items-center gap-[2px] ${vertical ? "w-full flex-col" : "h-full"}`}>
         {apps.map((app) => (
           <AppButton key={app.id} app={app} onError={setError} onHoverStart={hoverStart} onHoverEnd={scheduleClose} onDismissPreview={dismissPreview} onChanged={reload} dropTarget={dropId === app.id} dropCount={drops[app.id] ?? 0} />
         ))}

@@ -16,6 +16,7 @@ use crate::storage::settings::Settings;
 use crate::providers::accounts::{self, AccountStatus};
 use crate::win32::app_search::{self, AppHit, PathHit};
 use crate::win32::brightness::{self, Display};
+use crate::win32::clipboard;
 use crate::win32::apps_enum::{self, AppEntry};
 use crate::win32::audio::{self, AppAudio, AudioState};
 use crate::win32::liner;
@@ -58,6 +59,7 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
         crate::refresh_tray_language(&app, &settings.language);
     }
     crate::win32::genie::set_style(&settings.window_animation_style);
+    crate::win32::genie::set_title_bar_hook(settings.macos_window_animation);
     if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode {
         graphics::configure(&app, settings.uses_glass_capture());
     }
@@ -85,8 +87,8 @@ pub fn get_dock_layout(app: AppHandle) -> Result<DockLayout, String> {
 /// `rects` are physical pixels relative to the calling window. `capture_all` makes the whole
 /// window interactive (used during drags and while a menu is open).
 #[tauri::command]
-pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool) {
-    window_manager::set_hit_regions(window, rects, capture_all, hold);
+pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool, css_width: f64) {
+    window_manager::set_hit_regions(window, rects, capture_all, hold, css_width);
 }
 
 #[tauri::command]
@@ -106,7 +108,7 @@ pub fn snap_dock_to_cursor(app: AppHandle) -> Result<String, String> {
 
 #[tauri::command]
 pub fn set_dock_position(app: AppHandle, state: State<'_, AppState>, position: String) -> Result<(), String> {
-    if position != "top" && position != "bottom" {
+    if !["top", "bottom", "left", "right"].contains(&position.as_str()) {
         return Err(format!("invalid dock position '{position}'"));
     }
     let settings = {
@@ -852,4 +854,123 @@ mod tests {
         assert_eq!(ids, ["apps", "volume"]);
         assert!(!drop_retired(&mut layout));
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Clipboard history
+// ---------------------------------------------------------------------------------------------
+
+/// Starts the listener on first use (a Clipboard widget mounted).
+#[tauri::command]
+pub fn clipboard_list(app: AppHandle) -> Result<Vec<clipboard::ClipView>, String> {
+    clipboard::ensure_started(&app)?;
+    Ok(clipboard::list())
+}
+
+/// "pasted" | "copied" (no window to paste into).
+#[tauri::command]
+pub async fn clipboard_paste(app: AppHandle, id: u64) -> Result<String, String> {
+    clipboard::ensure_started(&app)?;
+    blocking(move || clipboard::paste(id).map(str::to_string)).await
+}
+
+#[tauri::command]
+pub fn clipboard_pin(id: u64, pinned: bool) -> Vec<clipboard::ClipView> {
+    clipboard::set_pinned(id, pinned)
+}
+
+#[tauri::command]
+pub fn clipboard_delete(id: u64) -> Vec<clipboard::ClipView> {
+    clipboard::delete(id)
+}
+
+#[tauri::command]
+pub fn clipboard_clear() -> Vec<clipboard::ClipView> {
+    clipboard::clear()
+}
+
+// ---------------------------------------------------------------------------------------------
+// Media seek + system monitor flyout
+// ---------------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn media_seek(position_ms: i64) -> Result<(), String> {
+    blocking(move || media_smtc::seek(position_ms)).await
+}
+
+#[tauri::command]
+pub async fn system_details() -> Result<telemetry::SystemDetails, String> {
+    blocking(|| Ok(telemetry::details())).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Microphone, top apps, recent files, sunrise / sunset
+// ---------------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn mic_state() -> Result<crate::win32::microphone::MicState, String> {
+    blocking(|| Ok(crate::win32::microphone::state())).await
+}
+
+#[tauri::command]
+pub async fn mic_set_mute(muted: bool) -> Result<crate::win32::microphone::MicState, String> {
+    blocking(move || crate::win32::microphone::set_mute(muted)).await
+}
+
+#[tauri::command]
+pub async fn top_processes() -> Result<telemetry::TopProcesses, String> {
+    blocking(|| Ok(telemetry::top_processes(5))).await
+}
+
+#[tauri::command]
+pub async fn recent_files() -> Result<Vec<crate::win32::recent::RecentItem>, String> {
+    blocking(|| Ok(crate::win32::recent::list(12))).await
+}
+
+#[tauri::command]
+pub async fn open_recent(path: String) -> Result<(), String> {
+    blocking(move || crate::win32::recent::open(&path)).await
+}
+
+/// From the weather location in Settings.
+#[tauri::command]
+pub fn sun_times(state: State<'_, AppState>) -> crate::providers::sun::SunTimes {
+    let (lat, lon) = {
+        let s = state.settings.read();
+        (s.providers.weather_latitude, s.providers.weather_longitude)
+    };
+    crate::providers::sun::sun_times(lat, lon, chrono::Local::now().date_naive())
+}
+
+// ---------------------------------------------------------------------------------------------
+// USB safe removal
+// ---------------------------------------------------------------------------------------------
+
+#[tauri::command]
+pub async fn usb_drives() -> Result<Vec<crate::win32::usb::UsbDrive>, String> {
+    blocking(|| Ok(crate::win32::usb::list())).await
+}
+
+#[tauri::command]
+pub async fn usb_eject(id: String) -> Result<(), String> {
+    blocking(move || crate::win32::usb::eject(&id)).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Image frame
+// ---------------------------------------------------------------------------------------------
+
+/// Raw image bytes in the body (no JSON number array); `x-ext` = file extension, `x-replace` = the
+/// file this one replaces (deleted once the new one is written). Returns the stored file name.
+#[tauri::command]
+pub fn media_frame_save(request: tauri::ipc::Request<'_>) -> Result<String, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("expected the image bytes".into()) };
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let replace = header("x-replace");
+    crate::storage::media::save(&header("x-ext"), bytes, (!replace.is_empty()).then_some(replace.as_str()))
+}
+
+#[tauri::command]
+pub fn media_frame_delete(name: String) {
+    crate::storage::media::delete(&name);
 }

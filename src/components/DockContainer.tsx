@@ -9,6 +9,8 @@ import {
   Maximize2,
   Palette,
   PanelBottom,
+  PanelLeft,
+  PanelRight,
   PanelTop,
   Power,
   Ruler,
@@ -21,13 +23,16 @@ import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { LiquidGlassCanvas } from "./LiquidGlassCanvas";
 import { WindowsButton } from "./SystemMenu";
 import { openSettings } from "./ui";
+import { createPortal } from "react-dom";
 import { getHub, useHub } from "../engine/DataHub";
 import { GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, concentric, frostPreset } from "../engine/ThemeEngine";
 import { LANGUAGES, useI18n } from "../i18n";
 import { pushCapture, useHitRegion } from "../lib/hitRegions";
 import { GLASS_BULGE, MAG_HEADROOM, attachMagnifier } from "../lib/magnify";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { ipc, subscribe } from "../lib/ipc";
+import { broadcast, ipc, subscribe } from "../lib/ipc";
+import { setMiniPlayerSpot } from "../widgets/MediaController";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { clamp } from "../lib/format";
 import { useAmbientColors } from "../lib/useAmbient";
 import { getWidget, sanitizeLayout, widgetName } from "../widgets/WidgetRegistry";
@@ -45,7 +50,45 @@ type Drag =
       rects: DOMRect[];
       settling: boolean;
     }
-  | { kind: "snap"; dy: number; screenY: number };
+  | { kind: "snap"; dy: number; screenY: number }
+  /** The music tile pulled up out of the bar: released far enough, it becomes the floating player. */
+  | { kind: "tear"; id: string; dx: number; dy: number; x: number; y: number };
+
+/** How far the music tile must be pulled out of the bar to detach. */
+const TEAR_DISTANCE = 50;
+
+/** Preview of the floating player under the cursor while the music tile is pulled out (fixed: never clipped). */
+function TearGhost(props: { x: number; y: number; out: boolean }) {
+  const media = useHub((s) => s.media);
+  return createPortal(
+    <div
+      aria-hidden
+      className="pointer-events-none fixed z-[200] flex items-center gap-2.5 overflow-hidden rounded-[14px] pl-2.5 pr-3"
+      style={{
+        left: props.x - 165,
+        top: props.y - 30,
+        width: 330,
+        height: 60,
+        background: "rgb(22 22 26 / 0.94)",
+        border: "1px solid rgb(255 255 255 / 0.1)",
+        color: "#fff",
+        opacity: props.out ? 0.95 : 0.6,
+        transform: `scale(${props.out ? 1 : 0.9})`,
+        transition: "opacity 140ms ease, transform 140ms ease",
+        boxShadow: "0 10px 28px rgb(0 0 0 / 0.45)",
+      }}
+    >
+      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[8px]" style={{ background: "rgb(255 255 255 / 0.08)" }}>
+        {media.thumbnail && <img src={media.thumbnail} alt="" className="h-full w-full object-cover" draggable={false} />}
+      </div>
+      <div className="min-w-0 flex-1 leading-tight">
+        <div className="truncate text-[13px] font-semibold">{media.title}</div>
+        <div className="truncate text-[11.5px]" style={{ color: "rgb(255 255 255 / 0.6)" }}>{media.artist}</div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
 
 /** Same rule as the backend's snap_to_cursor: upper half of the monitor -> top edge. */
 function edgeForScreenY(screenY: number): "top" | "bottom" {
@@ -77,6 +120,8 @@ export function DockContainer() {
   const i18n = useI18n();
   const { t } = i18n;
   const position = useHub((s) => s.position);
+  // Left / right: a column as thin as the bar is tall, square tiles, like a taskbar docked to a side.
+  const vertical = position === "left" || position === "right";
   const fullscreen = useHub((s) => s.fullscreen);
   const [layout, setLayout] = useState<LayoutItem[] | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -85,6 +130,35 @@ export function DockContainer() {
   const [glassActive, setGlassActive] = useState(false);
 
   const pillRef = useRef<HTMLDivElement | null>(null);
+  // The floating music player was dropped: any overlap with the bar (generous margin) takes it back, and so
+  // does a drop anywhere along the docked screen edge (the bar may be slid away by auto-hide).
+  useEffect(
+    () =>
+      subscribe("miniplayer:dropped", (drop) => {
+        const pill = pillRef.current?.getBoundingClientRect();
+        if (!pill) return;
+        void getCurrentWindow()
+          .innerPosition()
+          .then((origin) => {
+            const dpr = window.devicePixelRatio || 1;
+            const m = { left: (drop.x - origin.x) / dpr, top: (drop.y - origin.y) / dpr, right: (drop.x + drop.width - origin.x) / dpr, bottom: (drop.y + drop.height - origin.y) / dpr };
+            const slack = 80;
+            const overlaps = (r: { left: number; top: number; right: number; bottom: number }) => m.left < r.right && m.right > r.left && m.top < r.bottom && m.bottom > r.top;
+            const nearBar = overlaps({ left: pill.left - slack, top: pill.top - slack, right: pill.right + slack, bottom: pill.bottom + slack });
+            // Dropped anywhere close to the docked screen edge (bar visible or slid away): back in the dock.
+            const band = 220;
+            const edge = positionRef.current;
+            const atEdge =
+              edge === "bottom" ? m.bottom > window.innerHeight - band
+              : edge === "top" ? m.top < band
+              : edge === "left" ? m.left < band
+              : m.right > window.innerWidth - band;
+            if (nearBar || atEdge) void broadcast("miniplayer:attach", null);
+          })
+          .catch(() => undefined);
+      }),
+    [],
+  );
   const scrollRef = useRef<HTMLDivElement | null>(null);
   // Magnification: label pill + a hit region that also covers the headroom while icons are grown.
   const magLabelRef = useRef<HTMLDivElement | null>(null);
@@ -165,10 +239,12 @@ export function DockContainer() {
 
   const onWheel = (e: React.WheelEvent) => {
     const el = scrollRef.current;
-    if (!el || el.scrollWidth <= el.clientWidth + 1) return;
+    if (!el) return;
+    const axis = vertical ? "scrollTop" : "scrollLeft";
+    const max = vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+    if (max <= 1) return;
     const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
-    const max = el.scrollWidth - el.clientWidth;
-    const base = scrollTarget.current ?? el.scrollLeft;
+    const base = scrollTarget.current ?? el[axis];
     scrollTarget.current = clamp(base + delta, 0, max);
     if (scrollAnim.current) return;
     const step = () => {
@@ -177,14 +253,14 @@ export function DockContainer() {
         scrollAnim.current = 0;
         return;
       }
-      const diff = target - el.scrollLeft;
+      const diff = target - el[axis];
       if (Math.abs(diff) < 0.5) {
-        el.scrollLeft = target;
+        el[axis] = target;
         scrollTarget.current = null;
         scrollAnim.current = 0;
         return;
       }
-      el.scrollLeft += diff * 0.2;
+      el[axis] += diff * 0.2;
       scrollAnim.current = requestAnimationFrame(step);
     };
     scrollAnim.current = requestAnimationFrame(step);
@@ -202,7 +278,8 @@ export function DockContainer() {
 
   const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const p = pending.current;
-    if (!p || !layout) return;
+    // A side dock is placed from Settings / the menu: no reorder or edge-snap drags there.
+    if (!p || !layout || vertical) return;
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
 
@@ -213,7 +290,10 @@ export function DockContainer() {
       p.started = true;
       p.release = pushCapture();
       pillRef.current?.setPointerCapture(e.pointerId);
-      if (horizontal && p.itemId) {
+      const tearable = vertical && p.itemId && layout.find((it) => it.instanceId === p.itemId)?.widgetId === "media";
+      if (tearable && p.itemId) {
+        setDrag({ kind: "tear", id: p.itemId, dx, dy, x: e.clientX, y: e.clientY });
+      } else if (horizontal && p.itemId) {
         const rects = layout.map((it) => itemRefs.current.get(it.instanceId)?.getBoundingClientRect() ?? new DOMRect());
         const from = layout.findIndex((it) => it.instanceId === p.itemId);
         setDrag({ kind: "reorder", id: p.itemId, from, to: from, dx, rects, settling: false });
@@ -230,6 +310,7 @@ export function DockContainer() {
     setDrag((d) => {
       if (!d) return d;
       if (d.kind === "snap") return { ...d, dy, screenY: e.screenY };
+      if (d.kind === "tear") return { ...d, dx, dy, x: e.clientX, y: e.clientY };
       if (d.settling) return d;
       const dragged = d.rects[d.from];
       const center = dragged.left + dragged.width / 2 + dx;
@@ -252,6 +333,18 @@ export function DockContainer() {
       /* capture already released */
     }
     const current = drag;
+    if (current?.kind === "tear") {
+      setDrag(null);
+      p.release?.();
+      if (Math.abs(current.dy) > TEAR_DISTANCE) {
+        // Open under the cursor, kept above the bottom drop zone so it does not dock straight back.
+        const dpr = window.devicePixelRatio || 1;
+        const y = Math.min(e.screenY - 30, window.screen.height - 320);
+        setMiniPlayerSpot((e.screenX - 165) * dpr, y * dpr);
+        void broadcast("miniplayer:detach", null);
+      }
+      return;
+    }
     if (current?.kind === "snap") {
       setDrag(null);
       p.release?.();
@@ -280,6 +373,8 @@ export function DockContainer() {
   };
 
   const itemStyle = (index: number, id: string): CSSProperties => {
+    // The tile stays in place, faded: the bar's scroller would clip it once out; the ghost below follows the cursor.
+    if (drag?.kind === "tear" && id === drag.id) return { opacity: 0.35, transition: "opacity 120ms ease" };
     if (!drag || drag.kind !== "reorder") return { transition: instant ? "none" : SPRING };
     if (id === drag.id) {
       return {
@@ -356,6 +451,8 @@ export function DockContainer() {
         submenu: [
           { id: "pos-bottom", label: t("menu.bottom"), icon: PanelBottom, checked: position === "bottom", onSelect: () => void ipc.setDockPosition("bottom") },
           { id: "pos-top", label: t("menu.top"), icon: PanelTop, checked: position === "top", onSelect: () => void ipc.setDockPosition("top") },
+          { id: "pos-left", label: t("menu.left"), icon: PanelLeft, checked: position === "left", onSelect: () => void ipc.setDockPosition("left") },
+          { id: "pos-right", label: t("menu.right"), icon: PanelRight, checked: position === "right", onSelect: () => void ipc.setDockPosition("right") },
         ],
       },
       {
@@ -408,13 +505,19 @@ export function DockContainer() {
     ...ambientVars,
     ["--lb-radius" as string]: `${dockRadius}px`,
     ["--lb-card-radius" as string]: `${concentric(dockRadius, size.padding)}px`,
-    height: "var(--lb-height)",
+    height: vertical ? undefined : "var(--lb-height)",
+    width: vertical ? "var(--lb-height)" : undefined,
     padding: "var(--lb-padding)",
     maxWidth: "100%",
+    maxHeight: "100%",
     // Exit: quick ease-in sink toward the edge with a soft blur (done before the backend's 300 ms
     // SW_HIDE). Entry: slightly longer rise with a small overshoot, scaled from the docked edge.
-    transform: hidden ? `translateY(${position === "bottom" ? 110 : -110}%) scale(0.94)` : `translateY(${snapDy}px)`,
-    transformOrigin: position === "bottom" ? "50% 100%" : "50% 0%",
+    transform: hidden
+      ? vertical
+        ? `translateX(${position === "right" ? 110 : -110}%) scale(0.94)`
+        : `translateY(${position === "bottom" ? 110 : -110}%) scale(0.94)`
+      : `translateY(${snapDy}px)`,
+    transformOrigin: { bottom: "50% 100%", top: "50% 0%", left: "0% 50%", right: "100% 50%" }[position],
     opacity: hidden ? 0 : 1,
     filter: hidden ? "blur(6px)" : "none",
     transition:
@@ -437,14 +540,18 @@ export function DockContainer() {
     <div
       className="flex h-full w-full justify-center"
       style={{
-        alignItems: position === "bottom" ? "flex-end" : "flex-start",
+        alignItems: vertical ? "center" : position === "bottom" ? "flex-end" : "flex-start",
+        justifyContent: vertical ? (position === "left" ? "flex-start" : "flex-end") : undefined,
         paddingBottom: position === "bottom" ? "10px" : 0,
         paddingTop: position === "top" ? "10px" : 0,
+        paddingLeft: position === "left" ? "10px" : 0,
+        paddingRight: position === "right" ? "10px" : 0,
       }}
     >
       <div
         ref={pillRef}
-        className={`lb-pill relative flex items-center${clear ? " lb-clear" : ""}`}
+        className={`lb-pill relative flex items-center${vertical ? " flex-col" : ""}${clear ? " lb-clear" : ""}`}
+        data-orient={vertical ? "vertical" : undefined}
         data-ambient={ambient.length > 0 ? "on" : "off"}
         data-glass={glass && glassActive ? "live" : undefined}
         style={pillStyle}
@@ -461,20 +568,27 @@ export function DockContainer() {
         <div
           ref={headroomRef}
           aria-hidden
-          className="pointer-events-none absolute inset-x-0"
-          style={{ top: -MAG_HEADROOM, bottom: -MAG_HEADROOM }}
+          className={`pointer-events-none absolute ${vertical ? "inset-y-0" : "inset-x-0"}`}
+          style={vertical ? { left: -MAG_HEADROOM, right: -MAG_HEADROOM } : { top: -MAG_HEADROOM, bottom: -MAG_HEADROOM }}
         />
         <WindowsButton />
         <div ref={magLabelRef} className="lb-mag-label" style={position === "bottom" ? { bottom: `calc(100% + ${MAG_HEADROOM}px)` } : { top: `calc(100% + ${MAG_HEADROOM}px)` }} />
         {/* Vertical headroom inside the horizontal scroller so magnified icons are not clipped. */}
         <div
           ref={scrollRef}
-          className="lb-noscroll relative flex min-w-0 items-center overflow-x-auto"
-          style={{ gap: "var(--lb-gap)", height: `calc(100% + ${2 * MAG_HEADROOM}px)`, paddingBlock: MAG_HEADROOM, marginBlock: -MAG_HEADROOM }}
+          className={`lb-noscroll relative flex items-center ${vertical ? "min-h-0 flex-col overflow-y-auto" : "min-w-0 overflow-x-auto"}`}
+          style={
+            vertical
+              ? { gap: "var(--lb-gap)", width: `calc(100% + ${2 * MAG_HEADROOM}px)`, paddingInline: MAG_HEADROOM, marginInline: -MAG_HEADROOM }
+              : { gap: "var(--lb-gap)", height: `calc(100% + ${2 * MAG_HEADROOM}px)`, paddingBlock: MAG_HEADROOM, marginBlock: -MAG_HEADROOM }
+          }
         >
           {(layout ?? []).map((item, index) => {
             const def = getWidget(item.widgetId);
             if (!def) return null;
+            // Side dock: every tile at 1x1; widgets that only exist wide stay in the layout but are not shown.
+            const span = !vertical || item.span === "auto" ? item.span : def.sizes.includes("1x1") ? "1x1" : null;
+            if (!span) return null;
             const Component = def.component;
             return (
               <div
@@ -485,10 +599,10 @@ export function DockContainer() {
                   if (el) itemRefs.current.set(item.instanceId, el);
                   else itemRefs.current.delete(item.instanceId);
                 }}
-                className="relative flex h-full shrink-0 items-center"
+                className={`relative flex shrink-0 items-center ${vertical ? "w-full justify-center" : "h-full"}`}
                 style={itemStyle(index, item.instanceId)}
               >
-                <Component instance={item} span={item.span} />
+                <Component instance={item} span={span} />
               </div>
             );
           })}
@@ -498,6 +612,14 @@ export function DockContainer() {
             </button>
           )}
         </div>
+        {/* Thin « show desktop » strip at the end of the bar (right / bottom), like Windows: Windows' own toggle, like Win+D. */}
+        <button
+          className="lb-desktop-strip lb-focus"
+          onClick={() => void ipc.openWinxItem("desktop").catch(() => undefined)}
+          aria-label={t("dock.showDesktop")}
+          title={t("dock.showDesktop")}
+        />
+        {drag?.kind === "tear" && <TearGhost x={drag.x} y={drag.y} out={Math.abs(drag.dy) > TEAR_DISTANCE} />}
         {snapTarget && snapTarget !== position && (
           <div
             className="lb-menu pointer-events-none absolute left-1/2 -translate-x-1/2 whitespace-nowrap px-3 py-1.5"

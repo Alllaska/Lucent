@@ -1,6 +1,6 @@
 //! Silent self-update from GitHub Releases (`latest.json`, signed with the Tauri updater key).
 //!
-//! One check 90 s after start, then every 6 h. A newer release is downloaded, the native taskbar is
+//! One check 10 s after start, then every 6 h. A newer release is downloaded, the native taskbar is
 //! restored (invariant 2), then the passive NSIS installer replaces the exe and relaunches winglass.
 //! Never runs from a dev / cargo build (`debug_assertions`).
 
@@ -9,7 +9,7 @@ use std::time::Duration;
 use tauri::AppHandle;
 use tauri_plugin_updater::UpdaterExt;
 
-const FIRST_CHECK: Duration = Duration::from_secs(90);
+const FIRST_CHECK: Duration = Duration::from_secs(10);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 
 pub fn start(app: AppHandle) {

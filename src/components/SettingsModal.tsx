@@ -35,8 +35,11 @@ import { LiquidGlassToggle } from "./LiquidGlassToggle";
 import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { MotionPresets, TintDrop } from "./SetupWizard";
 import { LANGUAGES, useI18n, type TranslationKey } from "../i18n";
+import { TRANSLATIONS } from "../i18n/translations";
+import { smartFilter } from "../lib/smartSearch";
+import { searchWidgets, widgetDescription, widgetName } from "../widgets/WidgetRegistry";
 import { AI_PROVIDERS, useHub } from "../engine/DataHub";
-import { DEFAULT_FROST_LEVEL, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER } from "../engine/ThemeEngine";
+import { DEFAULT_FROST_LEVEL, GLASS_STYLE_ORDER, GLASS_STYLES, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, activeGlassStyle } from "../engine/ThemeEngine";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { clamp, formatPercent } from "../lib/format";
 import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
@@ -74,6 +77,60 @@ const NAV: Array<{ group: TranslationKey; items: Array<{ id: Tab; label: Transla
 ];
 const TABS = NAV.flatMap((g) => g.items);
 
+/** Every setting the sidebar search can jump to (its row is found by its label, `data-setting`). */
+const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: TranslationKey }> = [
+  { tab: "general", label: "settings.position" },
+  { tab: "general", label: "settings.visibility", hint: "settings.autoHideDockHint" },
+  { tab: "general", label: "settings.hideFullscreen", hint: "settings.hideFullscreenHint" },
+  { tab: "general", label: "settings.macosWindowAnimation", hint: "settings.macosWindowAnimationHint" },
+  { tab: "general", label: "settings.launchAtLogin" },
+  { tab: "general", label: "settings.language" },
+  { tab: "general", label: "settings.supportLabel", hint: "settings.supportHint" },
+  { tab: "appearance", label: "settings.glassStyle" },
+  { tab: "appearance", label: "settings.surface" },
+  { tab: "appearance", label: "settings.frost" },
+  { tab: "appearance", label: "settings.radius" },
+  { tab: "appearance", label: "settings.intensity" },
+  { tab: "appearance", label: "sysmenu.ambiance", hint: "settings.ambianceHintUi" },
+  { tab: "appearance", label: "sysmenu.clear", hint: "settings.clearHint" },
+  { tab: "appearance", label: "settings.dockHeight" },
+  { tab: "appearance", label: "settings.glassTint", hint: "settings.glassTintHint" },
+  { tab: "appearance", label: "settings.accent" },
+  { tab: "widgets", label: "settings.units" },
+  { tab: "widgets", label: "settings.pomodoroMinutes" },
+  { tab: "accounts", label: "settings.localCli", hint: "settings.localCliHint" },
+  { tab: "integrations", label: "settings.leetcodeUser" },
+  { tab: "integrations", label: "settings.githubUser", hint: "settings.githubUserHint" },
+  { tab: "integrations", label: "settings.xHandle" },
+  { tab: "integrations", label: "settings.youtubeChannel", hint: "settings.youtubeChannelHint" },
+  { tab: "integrations", label: "settings.instagramId", hint: "settings.instagramIdHint" },
+  { tab: "integrations", label: "settings.tiktokHandle", hint: "settings.tiktokHandleHint" },
+  { tab: "integrations", label: "settings.gmailAddress", hint: "settings.gmailAddressHint" },
+  { tab: "integrations", label: "settings.endpointUrl" },
+  { tab: "integrations", label: "settings.jsonPath" },
+  { tab: "integrations", label: "settings.revenueGoal", hint: "settings.revenueGoalHint" },
+  { tab: "integrations", label: "settings.deepseekBudget", hint: "settings.deepseekBudgetHint" },
+  { tab: "integrations", label: "settings.grokBudget" },
+  { tab: "automations", label: "settings.minutesBefore" },
+  { tab: "automations", label: "settings.threshold" },
+  { tab: "automations", label: "settings.critical" },
+  { tab: "automations", label: "settings.horizon" },
+  { tab: "automations", label: "settings.milestones", hint: "settings.milestonesHint" },
+  { tab: "automations", label: "settings.lookAhead" },
+  { tab: "automations", label: "settings.keywords" },
+  { tab: "automations", label: "settings.resetHistory", hint: "settings.resetHistoryHint" },
+  { tab: "advanced", label: "settings.setupGuide", hint: "settings.setupGuideHint" },
+  { tab: "advanced", label: "settings.simulation", hint: "settings.simulationHint" },
+  { tab: "advanced", label: "settings.dnd", hint: "settings.dndHint" },
+  { tab: "advanced", label: "settings.pollMinutes" },
+  { tab: "advanced", label: "settings.storage", hint: "settings.storageHint" },
+  { tab: "advanced", label: "settings.glassCapture", hint: "settings.glassCaptureHint" },
+  { tab: "advanced", label: "settings.restoreNow", hint: "settings.restoreNowHint" },
+  { tab: "advanced", label: "settings.restoreQuit" },
+];
+/** Current language + English, so either finds a setting. */
+const both = (t: (k: TranslationKey) => string, key: TranslationKey) => [t(key), TRANSLATIONS.en[key]];
+
 /** Dark obsidian tokens: the canvas stays dark whatever the dock theme is. */
 /** Settings switches: the gel variant of the Liquid Glass toggle. */
 function Toggle(props: Omit<Parameters<typeof LiquidGlassToggle>[0], "variant">) {
@@ -109,7 +166,7 @@ const SUPPORT_URL = "https://ko-fi.com/ayoubyone";
 
 function Row(props: { label: string; hint?: string; children: ReactNode }) {
   return (
-    <div className="flex items-center gap-4 border-0 border-t border-solid py-2.5 first:border-t-0" style={{ borderColor: "var(--g-hair)" }}>
+    <div data-setting={props.label} className="flex items-center gap-4 border-0 border-t border-solid py-2.5 first:border-t-0" style={{ borderColor: "var(--g-hair)" }}>
       <div className="min-w-0 flex-1">
         <div className="text-[12.5px]" style={{ overflowWrap: "anywhere" }}>{props.label}</div>
         {props.hint && <div className="text-[11px] lb-muted">{props.hint}</div>}
@@ -278,6 +335,8 @@ function GeneralTab({ s }: { s: Settings }) {
             options={[
               { value: "bottom", label: t("menu.bottom") },
               { value: "top", label: t("menu.top") },
+              { value: "left", label: t("menu.left") },
+              { value: "right", label: t("menu.right") },
             ]}
             onChange={(position) => void ipc.setDockPosition(position)}
           />
@@ -346,8 +405,36 @@ function AppearanceTab({ s }: { s: Settings }) {
   const frostLevel = Math.round((s.glassFrostLevel ?? DEFAULT_FROST_LEVEL) * 100);
   const frostKey = frostLevel < 34 ? "frost.clear" : frostLevel < 67 ? "frost.balanced" : "frost.frosted";
   const frostName = t(frostKey);
+  const activeStyle = activeGlassStyle(s);
   return (
     <Bento>
+      <Section title={t("settings.glassStyle")} description={t("settings.glassStyleHint")}>
+        <div className="flex flex-wrap gap-2 py-1" role="radiogroup" aria-label={t("settings.glassStyle")}>
+          {GLASS_STYLE_ORDER.map((id) => {
+            const style = GLASS_STYLES[id];
+            const active = activeStyle === id;
+            return (
+              <button
+                key={id}
+                role="radio"
+                aria-checked={active}
+                data-testid={`glass-style-${id}`}
+                className="lb-focus flex items-center gap-2 rounded-full border-none py-1 pl-1 pr-3 text-[12px]"
+                style={{
+                  background: active ? "color-mix(in srgb, var(--set-accent) 26%, transparent)" : "rgb(255 255 255 / 0.06)",
+                  boxShadow: active ? "inset 0 0 0 1px var(--set-accent)" : "inset 0 0 0 1px rgb(255 255 255 / 0.1)",
+                  color: "var(--lb-text)",
+                  fontWeight: active ? 650 : 500,
+                }}
+                onClick={() => update((x) => ({ ...x, ...style }))}
+              >
+                <TintDrop colors={GLASS_TINTS[style.glassTint]} size={22} />
+                {t(`style.${id}`)}
+              </button>
+            );
+          })}
+        </div>
+      </Section>
       <Section title={t("settings.glassCard")} description={t(`theme.${s.theme}.desc`)}>
         <div className="flex flex-wrap items-start gap-2 py-2" role="radiogroup" aria-label={t("settings.surface")}>
           {THEME_ORDER.map((id) => {
@@ -1050,10 +1137,6 @@ function AdvancedTab({ s }: { s: Settings }) {
 }
 
 /** Case- and accent-insensitive ("apparence" finds "Apparence", "meteo" finds "Météo"). */
-function fold(text: string): string {
-  return text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-}
-
 const APPEARANCE_DEFAULTS: Partial<Settings> = {
   theme: "liquid-glass",
   size: "medium",
@@ -1082,13 +1165,16 @@ function useNavBadges(s: Settings | null): Partial<Record<Tab, string>> {
 
 export function SettingsModal() {
   const settings = useSettings();
-  const { t } = useI18n();
+  const i18n = useI18n();
+  const { t } = i18n;
   // The window is created on demand; the tab to open arrives in its URL.
   const [tab, setTab] = useState<Tab>(() => {
     const requested = new URLSearchParams(window.location.search).get("tab");
     return TABS.some((x) => x.id === requested) ? (requested as Tab) : "general";
   });
   const [query, setQuery] = useState("");
+  /** Label of the setting a search result jumped to: scrolled into view and flashed once rendered. */
+  const [focusSetting, setFocusSetting] = useState<string | null>(null);
   const [version, setVersion] = useState("");
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -1119,6 +1205,22 @@ export function SettingsModal() {
     };
   }, []);
 
+  // A search result was picked: once its tab has rendered, bring the row into view and flash it.
+  useEffect(() => {
+    if (!focusSetting) return;
+    const frame = window.requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-setting="${CSS.escape(focusSetting)}"]`);
+      if (row) {
+        row.scrollIntoView({ block: "center", behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+        row.classList.remove("lgs-flash");
+        void row.offsetWidth; // restart the animation when the same row is picked twice
+        row.classList.add("lgs-flash");
+      }
+      setFocusSetting(null);
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [focusSetting, tab]);
+
   // Every change is written by the backend before it echoes the new document back.
   useEffect(() => {
     if (!settings) return;
@@ -1133,8 +1235,20 @@ export function SettingsModal() {
     return () => window.clearTimeout(timer);
   }, [confirmReset]);
 
-  const q = fold(query.trim());
-  const nav = NAV.map((g) => ({ ...g, items: g.items.filter((i) => !q || fold(t(i.label)).includes(q) || fold(t(g.group)).includes(q)) })).filter((g) => g.items.length > 0);
+  const q = query.trim();
+  // Tabs match on their own name or on any setting they hold.
+  const tabTexts = (id: Tab, label: TranslationKey, group: TranslationKey) => [
+    ...both(t, label),
+    ...both(t, group),
+    ...SETTING_INDEX.filter((x) => x.tab === id).flatMap((x) => both(t, x.label)),
+  ];
+  const nav = NAV.map((g) => ({ ...g, items: q ? smartFilter(g.items, q, (i) => tabTexts(i.id, i.label, g.group)) : g.items })).filter((g) => g.items.length > 0);
+  const settingHits = q ? smartFilter(SETTING_INDEX, q, (x) => [...both(t, x.label), ...(x.hint ? both(t, x.hint) : [])]).slice(0, 8) : [];
+  const widgetHits = q ? searchWidgets(q, "All", i18n).slice(0, 5) : [];
+  const jumpTo = (hit: (typeof SETTING_INDEX)[number]) => {
+    setTab(hit.tab);
+    setFocusSetting(t(hit.label));
+  };
   const current = TABS.find((x) => x.id === tab);
 
   const rootStyle = {
@@ -1190,7 +1304,9 @@ export function SettingsModal() {
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && nav[0]?.items[0]) setTab(nav[0].items[0].id);
+                if (e.key !== "Enter") return;
+                if (settingHits[0]) jumpTo(settingHits[0]);
+                else if (nav[0]?.items[0]) setTab(nav[0].items[0].id);
               }}
               placeholder={t("settings.search")}
               aria-label={t("settings.search")}
@@ -1203,6 +1319,38 @@ export function SettingsModal() {
           </label>
 
           <div className="lb-thin-scroll -mx-1 flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-1">
+            {settingHits.length > 0 && (
+              <div data-testid="settings-hits" className="flex flex-col gap-0.5">
+                <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] lb-faint">{t("settings.title")}</div>
+                {settingHits.map((hit) => (
+                  <button
+                    key={`${hit.tab}-${hit.label}`}
+                    className="lb-focus flex flex-col items-start rounded-[12px] border-none px-3 py-1.5 text-left"
+                    style={{ background: "transparent", color: "var(--lb-text)" }}
+                    onClick={() => jumpTo(hit)}
+                  >
+                    <span className="w-full truncate text-[12.5px] font-semibold">{t(hit.label)}</span>
+                    <span className="w-full truncate text-[10.5px] lb-muted">{t(TABS.find((x) => x.id === hit.tab)?.label ?? "settings.title")}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {widgetHits.length > 0 && (
+              <div data-testid="settings-widget-hits" className="flex flex-col gap-0.5">
+                <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] lb-faint">{t("settings.tab.widgets")}</div>
+                {widgetHits.map((w) => (
+                  <button
+                    key={w.id}
+                    className="lb-focus flex flex-col items-start rounded-[12px] border-none px-3 py-1.5 text-left"
+                    style={{ background: "transparent", color: "var(--lb-text)" }}
+                    onClick={() => void ipc.openWindow("picker").catch(() => undefined)}
+                  >
+                    <span className="w-full truncate text-[12.5px] font-semibold">{widgetName(w, i18n)}</span>
+                    <span className="w-full truncate text-[10.5px] lb-muted">{widgetDescription(w, i18n)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
             {nav.map((g) => (
               <div key={g.group} className="flex flex-col gap-0.5">
                 <div className="px-2 pb-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] lb-faint">{t(g.group)}</div>
@@ -1231,7 +1379,7 @@ export function SettingsModal() {
                 })}
               </div>
             ))}
-            {nav.length === 0 && <div className="px-2 text-[12px] lb-muted">{t("settings.noMatch")}</div>}
+            {nav.length === 0 && settingHits.length === 0 && widgetHits.length === 0 && <div className="px-2 text-[12px] lb-muted">{t("settings.noMatch")}</div>}
           </div>
         </nav>
 
