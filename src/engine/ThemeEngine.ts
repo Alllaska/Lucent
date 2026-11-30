@@ -106,39 +106,8 @@ export const GLASS_TINTS: Record<GlassTint, string[]> = {
   mint: ["oklch(70% 0.17 162)", "oklch(60% 0.16 168)", "oklch(76% 0.14 150)"],
   smoke: ["oklch(40% 0.02 260)", "oklch(24% 0.015 260)", "oklch(32% 0.02 255)"],
   rose: ["oklch(66% 0.17 2)", "oklch(58% 0.19 355)", "oklch(72% 0.13 15)"],
-  amber: ["oklch(74% 0.15 75)", "oklch(64% 0.16 60)", "oklch(80% 0.12 90)"],
-  ocean: ["oklch(52% 0.12 215)", "oklch(42% 0.11 230)", "oklch(62% 0.10 200)"],
 };
-export const GLASS_TINT_ORDER: GlassTint[] = ["clear", "azure", "violet", "mint", "smoke", "rose", "amber", "ocean"];
-
-/** One-click glass styles (Settings › Liquid Glass): each sets the four optics settings at once. */
-export interface GlassStyle {
-  theme: ThemeId;
-  glassFrostLevel: number;
-  glassRefraction: number;
-  glassTint: GlassTint;
-}
-export type GlassStyleId = "calibrated" | "optical" | "frost" | "smoked" | "lagoon" | "blush";
-export const GLASS_STYLES: Record<GlassStyleId, GlassStyle> = {
-  calibrated: { theme: "liquid-glass", glassFrostLevel: 0.2, glassRefraction: 1, glassTint: "clear" },
-  optical: { theme: "liquid-glass", glassFrostLevel: 0, glassRefraction: 1.4, glassTint: "clear" },
-  frost: { theme: "liquid-glass", glassFrostLevel: 0.85, glassRefraction: 0.8, glassTint: "clear" },
-  smoked: { theme: "matte-glass", glassFrostLevel: 0.55, glassRefraction: 1, glassTint: "smoke" },
-  lagoon: { theme: "liquid-glass", glassFrostLevel: 0.3, glassRefraction: 1.2, glassTint: "ocean" },
-  blush: { theme: "liquid-glass", glassFrostLevel: 0.35, glassRefraction: 1.1, glassTint: "rose" },
-};
-export const GLASS_STYLE_ORDER: GlassStyleId[] = ["calibrated", "optical", "frost", "smoked", "lagoon", "blush"];
-
-/** The style whose four values the settings match exactly (null once the user fine-tunes). */
-export function activeGlassStyle(s: { theme: ThemeId; glassFrostLevel?: number; glassRefraction?: number; glassTint?: GlassTint }): GlassStyleId | null {
-  const near = (a: number | undefined, b: number) => Math.abs((a ?? NaN) - b) < 0.005;
-  return (
-    GLASS_STYLE_ORDER.find((id) => {
-      const g = GLASS_STYLES[id];
-      return s.theme === g.theme && near(s.glassFrostLevel, g.glassFrostLevel) && near(s.glassRefraction, g.glassRefraction) && (s.glassTint ?? "clear") === g.glassTint;
-    }) ?? null
-  );
-}
+export const GLASS_TINT_ORDER: GlassTint[] = ["clear", "azure", "violet", "mint", "smoke", "rose"];
 
 export const THEME_ORDER: ThemeId[] = ["liquid-glass", "matte-glass", "midnight", "white", "black"];
 

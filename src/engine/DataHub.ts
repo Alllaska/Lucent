@@ -33,10 +33,6 @@ export const EMPTY_MEDIA: MediaState = {
   thumbnail: null,
   canNext: false,
   canPrevious: false,
-  durationMs: 0,
-  positionMs: 0,
-  positionAt: 0,
-  canSeek: false,
 };
 
 export interface HubState {

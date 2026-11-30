@@ -407,7 +407,7 @@ try {
       tomorrow.setDate(tomorrow.getDate() + 1);
       check("calendar: Home returns to today, ArrowRight selects the next day", moved && moved.selected?.includes(String(tomorrow.getDate())) && moved.title === cal?.title || (tomorrow.getDate() === 1 && moved?.selected?.includes("1")), JSON.stringify(moved?.selected));
       await dock.eval(`document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))`);
-      await sleep(700); // the liquid close pours back into the tile (540 ms) before the card unmounts
+      await sleep(200);
       check("calendar: Escape closes the month calendar", (await dock.eval(`!document.querySelector('[data-testid="calendar-month"]')`)) === true);
       const clock = await dock.eval("[...document.querySelectorAll('.lb-card')].map((c) => c.innerText).find((x) => /^\\d{2}:\\d{2}\\n/.test(x)) ?? null");
       check("fr: 24-hour clock", clock !== null && !/AM|PM/.test(clock), JSON.stringify(clock));

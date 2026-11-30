@@ -16,7 +16,6 @@ use crate::storage::settings::Settings;
 use crate::providers::accounts::{self, AccountStatus};
 use crate::win32::app_search::{self, AppHit, PathHit};
 use crate::win32::brightness::{self, Display};
-use crate::win32::clipboard;
 use crate::win32::apps_enum::{self, AppEntry};
 use crate::win32::audio::{self, AppAudio, AudioState};
 use crate::win32::liner;
@@ -59,7 +58,6 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
         crate::refresh_tray_language(&app, &settings.language);
     }
     crate::win32::genie::set_style(&settings.window_animation_style);
-    crate::win32::genie::set_title_bar_hook(settings.macos_window_animation);
     if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode {
         graphics::configure(&app, settings.uses_glass_capture());
     }
@@ -854,90 +852,4 @@ mod tests {
         assert_eq!(ids, ["apps", "volume"]);
         assert!(!drop_retired(&mut layout));
     }
-}
-
-// ---------------------------------------------------------------------------------------------
-// Clipboard history
-// ---------------------------------------------------------------------------------------------
-
-/// Starts the listener on first use (a Clipboard widget mounted).
-#[tauri::command]
-pub fn clipboard_list(app: AppHandle) -> Result<Vec<clipboard::ClipView>, String> {
-    clipboard::ensure_started(&app)?;
-    Ok(clipboard::list())
-}
-
-/// "pasted" | "copied" (no window to paste into).
-#[tauri::command]
-pub async fn clipboard_paste(app: AppHandle, id: u64) -> Result<String, String> {
-    clipboard::ensure_started(&app)?;
-    blocking(move || clipboard::paste(id).map(str::to_string)).await
-}
-
-#[tauri::command]
-pub fn clipboard_pin(id: u64, pinned: bool) -> Vec<clipboard::ClipView> {
-    clipboard::set_pinned(id, pinned)
-}
-
-#[tauri::command]
-pub fn clipboard_delete(id: u64) -> Vec<clipboard::ClipView> {
-    clipboard::delete(id)
-}
-
-#[tauri::command]
-pub fn clipboard_clear() -> Vec<clipboard::ClipView> {
-    clipboard::clear()
-}
-
-// ---------------------------------------------------------------------------------------------
-// Media seek + system monitor flyout
-// ---------------------------------------------------------------------------------------------
-
-#[tauri::command]
-pub async fn media_seek(position_ms: i64) -> Result<(), String> {
-    blocking(move || media_smtc::seek(position_ms)).await
-}
-
-#[tauri::command]
-pub async fn system_details() -> Result<telemetry::SystemDetails, String> {
-    blocking(|| Ok(telemetry::details())).await
-}
-
-// ---------------------------------------------------------------------------------------------
-// Microphone, top apps, recent files, sunrise / sunset
-// ---------------------------------------------------------------------------------------------
-
-#[tauri::command]
-pub async fn mic_state() -> Result<crate::win32::microphone::MicState, String> {
-    blocking(|| Ok(crate::win32::microphone::state())).await
-}
-
-#[tauri::command]
-pub async fn mic_set_mute(muted: bool) -> Result<crate::win32::microphone::MicState, String> {
-    blocking(move || crate::win32::microphone::set_mute(muted)).await
-}
-
-#[tauri::command]
-pub async fn top_processes() -> Result<telemetry::TopProcesses, String> {
-    blocking(|| Ok(telemetry::top_processes(5))).await
-}
-
-#[tauri::command]
-pub async fn recent_files() -> Result<Vec<crate::win32::recent::RecentItem>, String> {
-    blocking(|| Ok(crate::win32::recent::list(12))).await
-}
-
-#[tauri::command]
-pub async fn open_recent(path: String) -> Result<(), String> {
-    blocking(move || crate::win32::recent::open(&path)).await
-}
-
-/// From the weather location in Settings.
-#[tauri::command]
-pub fn sun_times(state: State<'_, AppState>) -> crate::providers::sun::SunTimes {
-    let (lat, lon) = {
-        let s = state.settings.read();
-        (s.providers.weather_latitude, s.providers.weather_longitude)
-    };
-    crate::providers::sun::sun_times(lat, lon, chrono::Local::now().date_naive())
 }

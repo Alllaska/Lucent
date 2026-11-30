@@ -15,19 +15,6 @@ Applications épinglées et ouvertes, recherche intégrée, musique, agenda, usa
 Télécharge `WinGlass_<version>_x64-setup.exe` dans la dernière [release](https://github.com/Ayoub-Yone/WinGlass/releases/latest).
 L'application n'est pas signée : à l'avertissement SmartScreen, clique sur **Informations complémentaires**, puis **Exécuter quand même**.
 
-Systèmes pris en charge (x64) :
-
-- **Windows 11** et **Windows 10** : toutes les fonctions. Le verre liquide en direct demande Windows 10 version 2004 ou plus récent ; avant, le dock garde une surface givrée.
-- **Windows 8.1** : expérimental, pas encore testé sur un vrai PC. Le dock démarre avec la surface givrée. Il faut le runtime WebView2 (version 109, la dernière pour Windows 8.1) et la mise à jour Universal C Runtime (KB2999226).
-
-### Vérifier le téléchargement
-
-Les notes de chaque release donnent l'empreinte SHA-256 des installateurs. Pour comparer :
-
-```powershell
-Get-FileHash .\WinGlass_*_x64-setup.exe -Algorithm SHA256
-```
-
 ## Bon à savoir
 
 - **Ctrl + Alt + Shift + R** restaure la barre des tâches de Windows à tout moment (aussi : clic droit sur le dock › « Restaurer et quitter »).
@@ -35,39 +22,21 @@ Get-FileHash .\WinGlass_*_x64-setup.exe -Algorithm SHA256
 - Mises à jour automatiques : l'application vérifie les nouvelles versions sur GitHub Releases (aucune autre donnée envoyée).
 - Aucune télémétrie. Les données restent dans `%APPDATA%\winglass`.
 
-## Compiler depuis les sources
+## Développer
 
-Prérequis : Windows 10/11 x64, Node 20+, Rust stable (MSVC), WebView2.
+Prérequis : Node 20+, Rust stable, WebView2.
 
 ```bash
-npm ci
-npm run build                       # vérification TypeScript + bundle
-cd src-tauri && cargo test --lib    # tests du backend
-cd .. && npm run tauri build        # installeurs NSIS + MSI dans <target>/release/bundle/
-npm run tauri dev                   # lancer en développement
+npm install
+npm run tauri dev       # lancer en développement
+npm run tauri build     # installeurs NSIS + MSI
+cd src-tauri && cargo test --lib
 ```
-
-Profil release standard (`opt-level = "z"`, LTO thin, symboles retirés), sans packer ni option d'éditeur de liens exotique. L'exécutable embarque un manifeste Windows : `asInvoker` (jamais de droits administrateur) et versions de Windows prises en charge.
 
 Stack : Tauri v2 (Rust, `windows` crate), React 19, TypeScript, Tailwind CSS v4, WebGL2.
 
-## Transparence pour les antivirus
-
-Un installateur NSIS non signé est parfois signalé par une ou deux heuristiques antivirus (faux positif). Voici les API système sensibles que WinGlass utilise, et pourquoi :
-
-| API | Pourquoi | Quand |
-|---|---|---|
-| Duplication du bureau DXGI + `WDA_EXCLUDEFROMCAPTURE` | Le verre liquide montre ce qui se trouve derrière le dock. Les images restent en mémoire, jamais enregistrées ni envoyées. | Thème verre liquide ou Paramètres ouverts, Windows 10 2004+ |
-| `SetWinEventHook` (hors processus) | Savoir quelle fenêtre passe au premier plan : cacher le dock devant un jeu en plein écran. | Toujours |
-| `SetWindowsHookEx(WH_MOUSE_LL)`, lecture seule | Repérer un clic sur le bouton Réduire pour l'animation de fenêtre. | Seulement si les animations de fenêtre sont activées |
-| `SendInput` | Ctrl+V pour recoller un élément du presse-papiers, touches multimédia, touche Windows. | Sur un clic de l'utilisateur |
-| `AddClipboardFormatListener` | Historique du presse-papiers. Les copies des gestionnaires de mots de passe sont ignorées. | Seulement avec le widget Presse-papiers |
-| Registre `NotifyIconSettings` / `TrayNotify\IconStreams` | Lister les icônes cachées de la zone de notification. | Ouverture du chevron ^ |
-
-WinGlass ne lit ni n'écrit jamais la mémoire d'un autre processus, n'injecte aucun code et ne crée aucun thread distant. Réseau : GitHub Releases (mises à jour) et les services que tu configures (météo Open-Meteo par défaut). Aucune télémétrie.
-
 ## Politique de signature du code
 
-Les installateurs sont normalement compilés par GitHub Actions à partir de ce dépôt public (`.github/workflows/release.yml`). Quand un installateur est recompilé hors de ce workflow, les notes de la release donnent le commit source et l'empreinte SHA-256 de chaque fichier.
+Les installateurs sont compilés par GitHub Actions à partir de ce dépôt public (`.github/workflows/release.yml`).
 Les mises à jour automatiques sont signées avec une clé dédiée. Seul le mainteneur, Ayoub-Yone, approuve les versions publiées.
-WinGlass ne collecte aucune donnée personnelle.
+WinGlass ne collecte aucune donnée personnelle et ne contient aucun code malveillant.

@@ -285,38 +285,6 @@ html[data-window="settings"][data-closing="true"] #root > * {
   /* Expo-out: arrives fast, settles softly (no overshoot wobble on a 140 ms snap). */
   animation: lb-pop-in 210ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-/* « Micro »: recording dot while an app is listening. */
-.lb-mic-dot {
-  animation: lb-mic-pulse 1.6s ease-in-out infinite;
-}
-@keyframes lb-mic-pulse {
-  50% {
-    opacity: 0.35;
-  }
-}
-
-/* « Verre liquide » (ui.tsx LiquidFlow) drives the card itself while it runs. */
-.lb-pop[data-liquid] {
-  animation: none;
-}
-/* Short-lived goo layer under the card: blob + drops, filtered as one liquid, gone after ~0.5 s. */
-.lb-liquid {
-  position: fixed;
-  z-index: 49;
-  pointer-events: none;
-  opacity: 0;
-}
-.lb-liquid-blob,
-.lb-liquid-neck,
-.lb-liquid-drop {
-  position: absolute;
-  left: 0;
-  top: 0;
-}
-.lb-liquid-drop {
-  border-radius: 999px;
-  will-change: transform;
-}
 
 @media (prefers-reduced-motion: reduce) {
   *,
@@ -608,67 +576,6 @@ html[data-hidden="true"] *::after {
   background: transparent;
   border-radius: inherit;
   cursor: default;
-}
-
-/* Seek bar on the media tile's bottom edge: a 3 px line in a 9 px hit strip, 5 px on hover. */
-.lb-seek {
-  position: absolute;
-  left: 10px;
-  right: 10px;
-  bottom: 0;
-  height: 9px;
-  display: flex;
-  align-items: center;
-  border-radius: 999px;
-  z-index: 1;
-}
-.lb-seek-track {
-  width: 100%;
-  height: 3px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--lb-track);
-  transition: height 120ms ease;
-}
-.lb-seek:hover .lb-seek-track,
-.lb-seek:focus-visible .lb-seek-track {
-  height: 5px;
-}
-.lb-seek-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: var(--lb-text);
-  opacity: 0.85;
-  transition: width 500ms linear;
-}
-.lb-media-cover .lb-seek-track {
-  background: rgb(255 255 255 / 0.22);
-}
-
-/* "Spotify 45 %" while the wheel sets the playing app's volume. */
-.lb-media-volume {
-  position: absolute;
-  inset: 4px;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 0 10px;
-  border-radius: inherit;
-  font-weight: 600;
-  font-size: var(--lb-small);
-  color: #fff;
-  background: rgb(8 10 14 / 0.72);
-  animation: lb-pop-in 160ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-@media (prefers-reduced-motion: reduce) {
-  .lb-seek-fill,
-  .lb-seek-track,
-  .lb-media-volume {
-    transition: none;
-    animation: none;
-  }
 }
 
 /* ---------------------------------------------------------------- Mode Clear */

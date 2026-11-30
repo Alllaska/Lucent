@@ -56,10 +56,6 @@ pub fn set_paused(paused: bool) {
 }
 
 pub fn status() -> String {
-    if !dxgi_capture::live_supported() {
-        let os = crate::win32::os::version();
-        return format!("frosted fallback: live glass needs Windows 10 2004+ ({} build {})", os.name(), os.build);
-    }
     format!("live: {}", dxgi_capture::status())
 }
 

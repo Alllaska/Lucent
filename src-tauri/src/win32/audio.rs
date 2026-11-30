@@ -356,7 +356,7 @@ fn device_id(device: &IMMDevice) -> String {
     unsafe { device.GetId().map(take_pwstr).unwrap_or_default() }
 }
 
-pub(crate) fn device_name(device: &IMMDevice) -> String {
+fn device_name(device: &IMMDevice) -> String {
     unsafe {
         let Ok(store) = device.OpenPropertyStore(STGM_READ) else { return String::new() };
         let Ok(value) = store.GetValue(&PKEY_DEVICE_FRIENDLY_NAME) else { return String::new() };

@@ -10,19 +10,18 @@
 //!    (taskbar on screen, flyout opened by the user): live names, and with the overflow open,
 //!    running apps without a live icon drop out for a while (`ABSENT_TTL`). Windows does not expose
 //!    the tray XAML while the taskbar is hidden, and never builds the overflow tree until it opens.
-//! 3. Windows 10 (and Windows 11 before `NotifyIconSettings`): the same history in Explorer's
-//!    `TrayNotify\IconStreams` registry value (`parse_icon_streams`). Explorer writes it back when
-//!    it exits, so an app seen for the very first time joins the list after the next sign-in.
-//!    WinGlass never reads another process's memory: registry, process list and UIA only.
+//! 3. Windows 10: the legacy `ToolbarWindow32` of `TrayNotifyWnd\SysPager` and
+//!    `NotifyIconOverflowWindow` (`TB_BUTTONCOUNT` / `TB_GETBUTTON` + the shell's `TRAYDATA`, read
+//!    from Explorer's memory), hwnd / uID / callback message and the live HICON of every icon.
 //!
-//! Icons: the executable's (SHGetFileInfo, bounded LRU), else one of the app's window icons
-//! (WM_GETICON / GCLP_HICON), else the shell's `IconSnapshot`; with none the dock draws a fallback
-//! glyph; an item is never dropped for lack of an icon.
+//! Icons: the executable's (SHGetFileInfo, bounded LRU), else the live tray HICON (Win10), else one
+//! of the app's window icons (WM_GETICON / GCLP_HICON), else the shell's `IconSnapshot`; with none
+//! the dock draws a fallback glyph; an item is never dropped for lack of an icon.
 //!
 //! **Actions** act on the application, never on the shell:
 //! * Open: restore + focus the app's main window; else a silent UIA Invoke when the item happens
-//!   to be exposed (no cursor, no reveal); else relaunch the executable (single-instance tray apps
-//!   surface their window); else show its hidden window.
+//!   to be exposed (no cursor, no reveal); else the Win10 tray callback (posted click); else relaunch
+//!   the executable (single-instance tray apps surface their window); else show its hidden window.
 //! * Quit: `WM_CLOSE` to every top-level window of the app's processes, then, once no visible
 //!   window remains, terminate what is still running (a visible "save changes?" prompt is left alone).
 //! winglass's own entry is handled by the dock (Settings modal / restore-and-quit).
@@ -38,15 +37,18 @@ use base64::engine::general_purpose::STANDARD;
 use once_cell::sync::Lazy;
 use parking_lot::Mutex;
 use serde::Serialize;
-use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT, WAIT_TIMEOUT, WPARAM};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize};
+use windows::Win32::System::Diagnostics::Debug::ReadProcessMemory;
 use windows::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
+use windows::Win32::System::Memory::{MEM_COMMIT, MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAllocEx, VirtualFreeEx};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_VALUE_TYPE, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegCloseKey, RegEnumKeyExW,
     RegGetValueW, RegOpenKeyExW,
 };
 use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, PROCESS_VM_OPERATION, PROCESS_VM_READ,
+    TerminateProcess, WaitForSingleObject,
 };
 use windows::Win32::UI::Accessibility::{
     CUIAutomation, IUIAutomation, IUIAutomationElement, IUIAutomationInvokePattern, IUIAutomationLegacyIAccessiblePattern,
@@ -54,20 +56,15 @@ use windows::Win32::UI::Accessibility::{
 };
 use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, IsIconic,
-    IsWindowVisible, PostMessageW, SW_RESTORE, SW_SHOW, ShowWindow, WM_CLOSE, WS_CAPTION, WS_EX_TOOLWINDOW,
+    EnumWindows, FindWindowExW, FindWindowW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongW, GetWindowRect,
+    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, PostMessageW, SW_RESTORE, SW_SHOW, SendMessageW, ShowWindow,
+    WM_CLOSE, WM_LBUTTONDOWN, WM_LBUTTONUP, WS_CAPTION, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, GUID, PCWSTR, PWSTR, w};
 
 use super::{apps_enum, from_wide, wide};
 
 const SETTINGS_KEY: &str = r"Control Panel\NotifyIconSettings";
-const STREAMS_KEY: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\TrayNotify";
-/// `IconStreams` layout (Windows 7 – 10): a 20-byte header, then fixed-size records that start with
-/// the executable path (264 UTF-16 units, ROT13) followed by the visibility DWORD (2 = always shown).
-const STREAM_HEADER: usize = 20;
-const STREAM_RECORD: usize = 1640;
-const STREAM_PATH: usize = 528;
 /// A running app the live tray tree showed without an icon stays out of the list this long.
 const ABSENT_TTL: Duration = Duration::from_secs(10 * 60);
 /// How long Quit waits for the windows to close before terminating what is left.
@@ -76,7 +73,7 @@ const QUIT_GRACE: Duration = Duration::from_secs(3);
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct TrayIcon {
-    /// NotifyIconSettings sub-key (stable across restarts), or `is:<exe>` from IconStreams (Windows 10).
+    /// NotifyIconSettings sub-key (stable across restarts), or `tb:<hwnd>:<uid>` on Windows 10.
     pub id: String,
     pub name: String,
     pub exe: String,
@@ -112,7 +109,7 @@ impl Action {
 pub enum Outcome {
     /// A main window was restored / focused.
     Focused,
-    /// The tray item itself was invoked (silent UIA Invoke).
+    /// The tray item itself was invoked (UIA, or the Win10 callback message).
     Invoked,
     /// The executable was started again (single-instance apps surface their window).
     Launched,
@@ -140,32 +137,6 @@ pub fn split_known_folder(path: &str) -> Option<(GUID, &str)> {
     }
     let value = u128::from_str_radix(&hex, 16).ok()?;
     Some((GUID::from_u128(value), rest[end + 1..].trim_start_matches('\\')))
-}
-
-fn rot13(c: u16) -> u16 {
-    match c {
-        0x41..=0x5A => (c - 0x41 + 13) % 26 + 0x41,
-        0x61..=0x7A => (c - 0x61 + 13) % 26 + 0x61,
-        _ => c,
-    }
-}
-
-/// `(executable path, always shown on the taskbar)` of every `IconStreams` record. A blob without
-/// the known layout, or a record whose path is not a path, yields nothing rather than garbage.
-pub fn parse_icon_streams(blob: &[u8]) -> Vec<(String, bool)> {
-    if blob.len() < STREAM_HEADER || (blob.len() - STREAM_HEADER) % STREAM_RECORD != 0 {
-        return Vec::new();
-    }
-    blob[STREAM_HEADER..]
-        .chunks_exact(STREAM_RECORD)
-        .filter_map(|record| {
-            let units: Vec<u16> = record[..STREAM_PATH].chunks_exact(2).map(|c| rot13(u16::from_le_bytes([c[0], c[1]]))).collect();
-            let path = from_wide(&units);
-            let absolute = path.get(1..3) == Some(":\\") || split_known_folder(&path).is_some();
-            let visibility = u32::from_le_bytes(record[STREAM_PATH..STREAM_PATH + 4].try_into().ok()?);
-            absolute.then_some((path, visibility == 2))
-        })
-        .collect()
 }
 
 fn fold(s: &str) -> String {
@@ -316,23 +287,7 @@ fn expand_known_folder(path: &str) -> String {
     }
 }
 
-/// Windows 11's `NotifyIconSettings` when it has entries, else Windows 10's `IconStreams`.
 fn read_entries() -> Vec<Entry> {
-    let entries = read_notify_settings();
-    if !entries.is_empty() {
-        return entries;
-    }
-    let blob = reg_value(HKEY_CURRENT_USER, STREAMS_KEY, "IconStreams", RRF_RT_REG_BINARY).unwrap_or_default();
-    parse_icon_streams(&blob)
-        .into_iter()
-        .map(|(raw, promoted)| {
-            let exe = expand_known_folder(&raw);
-            Entry { id: format!("is:{}", exe.to_ascii_lowercase()), exe, tooltip: String::new(), promoted, snapshot: None }
-        })
-        .collect()
-}
-
-fn read_notify_settings() -> Vec<Entry> {
     let mut out = Vec::new();
     let wkey = wide(SETTINGS_KEY);
     let mut key = HKEY::default();
@@ -452,6 +407,162 @@ fn live_entries() -> Vec<Entry> {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Windows 10 legacy tray toolbar (TRAYDATA)
+// ---------------------------------------------------------------------------------------------
+
+const TB_GETBUTTON: u32 = 0x0417;
+const TB_BUTTONCOUNT: u32 = 0x0418;
+const TB_GETBUTTONTEXTW: u32 = 0x044B;
+
+/// `TBBUTTON` (x64 layout).
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct TbButton {
+    i_bitmap: i32,
+    id_command: i32,
+    fs_state: u8,
+    fs_style: u8,
+    reserved: [u8; 6],
+    dw_data: usize,
+    i_string: isize,
+}
+
+/// The shell's per-button `TRAYDATA` (what `Shell_NotifyIcon` registered).
+#[repr(C)]
+#[derive(Default, Clone, Copy)]
+struct TrayData {
+    hwnd: usize,
+    uid: u32,
+    callback: u32,
+    reserved: [u32; 2],
+    hicon: usize,
+}
+
+#[derive(Debug, Clone)]
+struct ToolbarItem {
+    hwnd: isize,
+    uid: u32,
+    callback: u32,
+    hicon: isize,
+    tooltip: String,
+    exe: String,
+    overflow: bool,
+}
+
+struct Remote {
+    process: HANDLE,
+    base: *mut core::ffi::c_void,
+}
+
+impl Drop for Remote {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = VirtualFreeEx(self.process, self.base, 0, MEM_RELEASE);
+            let _ = CloseHandle(self.process);
+        }
+    }
+}
+
+fn read_remote<T: Default + Copy>(process: HANDLE, addr: usize) -> Option<T> {
+    let mut value = T::default();
+    unsafe {
+        ReadProcessMemory(process, addr as *const _, &mut value as *mut T as *mut _, std::mem::size_of::<T>(), None).ok()?;
+    }
+    Some(value)
+}
+
+fn read_remote_text(process: HANDLE, addr: usize, units: usize) -> Option<String> {
+    let mut buf = vec![0u16; units];
+    unsafe {
+        ReadProcessMemory(process, addr as *const _, buf.as_mut_ptr() as *mut _, units * 2, None).ok()?;
+    }
+    Some(from_wide(&buf))
+}
+
+/// Every button of one legacy tray toolbar (Windows 10). Empty on Windows 11.
+fn read_toolbar(toolbar: HWND, overflow: bool) -> Vec<ToolbarItem> {
+    let mut out = Vec::new();
+    unsafe {
+        let count = SendMessageW(toolbar, TB_BUTTONCOUNT, None, None).0;
+        if count <= 0 {
+            return out;
+        }
+        let mut shell_pid = 0u32;
+        GetWindowThreadProcessId(toolbar, Some(&mut shell_pid));
+        let Ok(process) = OpenProcess(PROCESS_VM_OPERATION | PROCESS_VM_READ, false, shell_pid) else { return out };
+        let base = VirtualAllocEx(process, None, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+        if base.is_null() {
+            let _ = CloseHandle(process);
+            return out;
+        }
+        let remote = Remote { process, base };
+        let text_at = remote.base as usize + 256;
+        for i in 0..count.min(256) {
+            if SendMessageW(toolbar, TB_GETBUTTON, Some(WPARAM(i as usize)), Some(LPARAM(remote.base as isize))).0 == 0 {
+                continue;
+            }
+            let Some(button) = read_remote::<TbButton>(remote.process, remote.base as usize) else { continue };
+            if button.dw_data == 0 {
+                continue;
+            }
+            let Some(data) = read_remote::<TrayData>(remote.process, button.dw_data) else { continue };
+            if data.hwnd == 0 {
+                continue;
+            }
+            // Tooltips are at most 128 UTF-16 units (szTip): well inside the 3.8 KB scratch area.
+            let len = SendMessageW(toolbar, TB_GETBUTTONTEXTW, Some(WPARAM(button.id_command as usize)), Some(LPARAM(text_at as isize))).0;
+            let tooltip = if len > 0 {
+                read_remote_text(remote.process, text_at, (len as usize).min(256)).unwrap_or_default()
+            } else {
+                String::new()
+            };
+            let hwnd = HWND(data.hwnd as *mut _);
+            let exe = apps_enum::process_image_path(apps_enum::window_pid(hwnd)).unwrap_or_default();
+            out.push(ToolbarItem {
+                hwnd: data.hwnd as isize,
+                uid: data.uid,
+                callback: data.callback,
+                hicon: data.hicon as isize,
+                tooltip,
+                exe,
+                overflow,
+            });
+        }
+    }
+    out
+}
+
+/// The legacy tray toolbars: TrayNotifyWnd\SysPager and the overflow window (Windows 10 only).
+fn toolbar_items() -> Vec<ToolbarItem> {
+    let mut out = Vec::new();
+    unsafe {
+        if let Ok(tray) = FindWindowW(w!("Shell_TrayWnd"), None) {
+            let pager = FindWindowExW(Some(tray), None, w!("TrayNotifyWnd"), None)
+                .and_then(|notify| FindWindowExW(Some(notify), None, w!("SysPager"), None));
+            if let Ok(toolbar) = pager.and_then(|p| FindWindowExW(Some(p), None, w!("ToolbarWindow32"), None)) {
+                out.extend(read_toolbar(toolbar, false));
+            }
+        }
+        if let Ok(overflow) = FindWindowW(w!("NotifyIconOverflowWindow"), None) {
+            if let Ok(toolbar) = FindWindowExW(Some(overflow), None, w!("ToolbarWindow32"), None) {
+                out.extend(read_toolbar(toolbar, true));
+            }
+        }
+    }
+    out.retain(|t| !t.exe.is_empty() && !is_shell_owned(&t.exe.to_ascii_lowercase()));
+    out
+}
+
+fn hicon_data_url(hicon: isize) -> Option<String> {
+    if hicon == 0 {
+        return None;
+    }
+    // A tray HICON is a shared USER object owned by the app: render it, never destroy it.
+    let png = apps_enum::hicon_to_png(windows::Win32::UI::WindowsAndMessaging::HICON(hicon as *mut _))?;
+    Some(format!("data:image/png;base64,{}", STANDARD.encode(png)))
+}
+
+// ---------------------------------------------------------------------------------------------
 // Listing
 // ---------------------------------------------------------------------------------------------
 
@@ -469,11 +580,13 @@ pub fn list() -> Vec<TrayIcon> {
     if let Ok(Some((names, complete))) = on_uia_thread(exposed_tray_names) {
         reconcile(&entries, &names, complete);
     }
+    let toolbar = toolbar_items();
     let procs = running();
     let pids = |exe_lower: &str| procs.iter().filter(|(_, p)| p == exe_lower).map(|(pid, _)| *pid).collect::<HashSet<u32>>();
     let own = own_exe();
     let seen = SEEN_NAMES.lock().clone();
     let now = Instant::now();
+    let mut listed: HashSet<String> = HashSet::new();
     let mut out = Vec::new();
 
     for e in entries {
@@ -481,15 +594,35 @@ pub fn list() -> Vec<TrayIcon> {
         if ABSENT.lock().contains(&lower, now, ABSENT_TTL) {
             continue;
         }
+        let tb = toolbar.iter().find(|t| t.exe.to_ascii_lowercase() == lower);
         let name = seen
             .iter()
             .find(|(exe, _)| *exe == lower)
             .map(|(_, n)| n.clone())
             .unwrap_or_else(|| candidates_for(&e.exe, &e.tooltip).into_iter().next().unwrap_or_default());
         let icon_png = apps_enum::icon_data_url(&e.exe)
+            .or_else(|| tb.and_then(|t| hicon_data_url(t.hicon)))
             .or_else(|| window_icon_of(&pids(&lower)))
             .or_else(|| e.snapshot.as_ref().map(|png| format!("data:image/png;base64,{}", STANDARD.encode(png))));
         out.push(TrayIcon { id: e.id, name: clean_name(&name), is_self: lower == own, exe: e.exe, icon_png, is_hidden_overflow: !e.promoted });
+        listed.insert(lower);
+    }
+    // Windows 10: the legacy toolbar is the source of truth.
+    for t in &toolbar {
+        let lower = t.exe.to_ascii_lowercase();
+        if !listed.insert(lower.clone()) {
+            continue;
+        }
+        let name = candidates_for(&t.exe, &t.tooltip).into_iter().next().unwrap_or_default();
+        let icon_png = hicon_data_url(t.hicon).or_else(|| apps_enum::icon_data_url(&t.exe)).or_else(|| window_icon_of(&pids(&lower)));
+        out.push(TrayIcon {
+            id: format!("tb:{}:{}", t.hwnd, t.uid),
+            name: clean_name(&name),
+            exe: t.exe.clone(),
+            icon_png,
+            is_hidden_overflow: t.overflow,
+            is_self: lower == own,
+        });
     }
     // Taskbar-promoted icons first, then alphabetical (stable while apps come and go).
     out.sort_by(|a, b| a.is_hidden_overflow.cmp(&b.is_hidden_overflow).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase())));
@@ -689,6 +822,7 @@ struct Target {
     exe: String,
     pids: HashSet<u32>,
     candidates: Vec<String>,
+    toolbar: Option<ToolbarItem>,
 }
 
 fn open_target(t: &Target) -> Result<Outcome, String> {
@@ -703,6 +837,17 @@ fn open_target(t: &Target) -> Result<Outcome, String> {
     let candidates = t.candidates.clone();
     if on_uia_thread(move || silent_invoke(&candidates)).unwrap_or(false) {
         return Ok(Outcome::Invoked);
+    }
+    if let Some(tb) = &t.toolbar {
+        // Classic NOTIFYICON callback: wParam = uID, lParam = mouse message.
+        let hwnd = HWND(tb.hwnd as *mut _);
+        unsafe {
+            if PostMessageW(Some(hwnd), tb.callback, WPARAM(tb.uid as usize), LPARAM(WM_LBUTTONDOWN as isize)).is_ok()
+                && PostMessageW(Some(hwnd), tb.callback, WPARAM(tb.uid as usize), LPARAM(WM_LBUTTONUP as isize)).is_ok()
+            {
+                return Ok(Outcome::Invoked);
+            }
+        }
     }
     // Packaged apps (WindowsApps) cannot be started from their image path.
     let packaged = t.exe.to_ascii_lowercase().contains("\\windowsapps\\");
@@ -778,9 +923,18 @@ fn quit_target(t: &Target) -> Result<Outcome, String> {
 }
 
 fn target_by_id(id: &str) -> Result<Target, String> {
+    if let Some(rest) = id.strip_prefix("tb:") {
+        let tb = toolbar_items()
+            .into_iter()
+            .find(|t| format!("{}:{}", t.hwnd, t.uid) == rest)
+            .ok_or_else(|| "this tray app is no longer running".to_string())?;
+        let lower = tb.exe.to_ascii_lowercase();
+        return Ok(Target { pids: pids_of(&lower).into_iter().collect(), candidates: candidates_for(&tb.exe, &tb.tooltip), exe: tb.exe.clone(), toolbar: Some(tb) });
+    }
     let e = live_entries().into_iter().find(|e| e.id == id).ok_or_else(|| "this tray app is no longer running".to_string())?;
     let lower = e.exe.to_ascii_lowercase();
-    Ok(Target { pids: pids_of(&lower).into_iter().collect(), candidates: candidates_for(&e.exe, &e.tooltip), exe: e.exe })
+    let toolbar = toolbar_items().into_iter().find(|t| t.exe.to_ascii_lowercase() == lower);
+    Ok(Target { pids: pids_of(&lower).into_iter().collect(), candidates: candidates_for(&e.exe, &e.tooltip), exe: e.exe, toolbar })
 }
 
 /// Open / Settings / Quit for a tray app. winglass's own entry is refused (the dock opens its
@@ -826,36 +980,6 @@ mod tests {
         assert!(match_score(&names(&["Vanguard tray notification.", "vgtray"]), "Riot Vanguard") > 0);
         assert_eq!(match_score(&names(&["Discord"]), "Riot Client"), 0);
         assert_eq!(match_score(&names(&["Discord"]), ""), 0);
-    }
-
-    /// One `IconStreams` record: ROT13 path, then the visibility DWORD; the rest stays zero.
-    fn stream_record(path: &str, visibility: u32) -> Vec<u8> {
-        let mut record = vec![0u8; STREAM_RECORD];
-        for (i, unit) in path.encode_utf16().map(rot13).enumerate() {
-            record[i * 2..i * 2 + 2].copy_from_slice(&unit.to_le_bytes());
-        }
-        record[STREAM_PATH..STREAM_PATH + 4].copy_from_slice(&visibility.to_le_bytes());
-        record
-    }
-
-    #[test]
-    fn icon_streams_records_decode() {
-        assert_eq!(rot13(u16::from(b'D')), u16::from(b'Q'));
-        assert_eq!(rot13(rot13(u16::from(b'x'))), u16::from(b'x'));
-        let mut blob = vec![0u8; STREAM_HEADER];
-        blob.extend(stream_record(r"C:\Users\me\AppData\Local\Discord\app-1.0\Discord.exe", 2));
-        blob.extend(stream_record(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Riot Vanguard\vgtray.exe", 0));
-        blob.extend(stream_record("not a path", 2));
-        assert_eq!(
-            parse_icon_streams(&blob),
-            vec![
-                (r"C:\Users\me\AppData\Local\Discord\app-1.0\Discord.exe".to_string(), true),
-                (r"{6D809377-6AF0-444B-8957-A3773F02200E}\Riot Vanguard\vgtray.exe".to_string(), false),
-            ]
-        );
-        // Another layout (a truncated or newer blob) is ignored, never misread.
-        assert!(parse_icon_streams(&blob[..blob.len() - 1]).is_empty());
-        assert!(parse_icon_streams(&[]).is_empty());
     }
 
     #[test]
@@ -936,6 +1060,8 @@ mod tests {
         if procs.iter().any(|p| is_app(p)) {
             assert!(icons.iter().any(|t| is_app(&t.exe.to_ascii_lowercase())), "a running WinGlass must list itself");
         }
+        // Windows 11 has no legacy toolbar; the scan must simply come back empty there.
+        let _ = toolbar_items();
         assert!(act("no-such-id", Action::Open).is_err());
     }
 
@@ -972,7 +1098,7 @@ mod tests {
         }
         assert!(main_window(&windows_of(&pids), true).is_some(), "test window never appeared");
         let exe = apps_enum::process_image_path(pid).unwrap_or_default();
-        let target = Target { exe, pids: pids.clone(), candidates: vec![title.clone()] };
+        let target = Target { exe, pids: pids.clone(), candidates: vec![title.clone()], toolbar: None };
 
         let before = shell_state();
         assert_eq!(open_target(&target), Ok(Outcome::Focused));
