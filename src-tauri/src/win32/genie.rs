@@ -6,7 +6,7 @@
 
 use std::collections::HashSet;
 use std::f32::consts::{PI, TAU};
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use once_cell::sync::Lazy;
@@ -676,24 +676,54 @@ pub fn set_icon_rects(rects: impl IntoIterator<Item = (isize, RECT)>) {
 /// `WM_NCHITTEST` answer for a click on a window's own minimize button.
 const HTMINBUTTON: usize = 8;
 
+/// Hook thread id: 0 = no hook, `HOOK_STARTING` = spawned, not running yet.
+static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+const HOOK_STARTING: u32 = u32::MAX;
+
 /// Low-level mouse hook on its own thread: a click on a dock-listed window's minimize button turns
 /// Windows' transition off for that window *before* the app gets the click, so the genie replaces it.
 /// The hook only reads: every event is passed on unchanged, and it never blocks (`try_lock`, a 25 ms
 /// abort-if-hung hit test, and only for presses near a listed window's top-right corner).
-pub fn start_title_bar_hook() {
-    let _ = std::thread::Builder::new().name("winglass-minbutton".into()).spawn(|| unsafe {
-        use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL};
-        let instance = GetModuleHandleW(None).unwrap_or_default();
-        let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(instance.into()), 0) else {
-            return;
-        };
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
+/// It exists only while `macosWindowAnimation` is on (with it off nothing global is installed), and
+/// `false` (setting turned off, app exit) unhooks it on its own thread. Idempotent.
+pub fn set_title_bar_hook(enabled: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{PostThreadMessageW, WM_QUIT};
+    if !enabled {
+        let tid = HOOK_THREAD.swap(0, Ordering::SeqCst);
+        if tid != 0 && tid != HOOK_STARTING {
+            unsafe {
+                let _ = PostThreadMessageW(tid, WM_QUIT, WPARAM(0), LPARAM(0));
+            }
         }
-        let _ = UnhookWindowsHookEx(hook);
+        *PRESSED.lock() = None;
+        return;
+    }
+    if HOOK_THREAD.compare_exchange(0, HOOK_STARTING, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+        return;
+    }
+    let spawned = std::thread::Builder::new().name("winglass-minbutton".into()).spawn(|| unsafe {
+        use windows::Win32::System::Threading::GetCurrentThreadId;
+        use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, PM_NOREMOVE, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_USER};
+        // A message queue must exist before anyone can post WM_QUIT to this thread.
+        let mut msg = MSG::default();
+        let _ = PeekMessageW(&mut msg, None, WM_USER, WM_USER, PM_NOREMOVE);
+        let tid = GetCurrentThreadId();
+        if HOOK_THREAD.compare_exchange(HOOK_STARTING, tid, Ordering::SeqCst, Ordering::SeqCst).is_err() {
+            return; // turned off before it started
+        }
+        let instance = GetModuleHandleW(None).unwrap_or_default();
+        if let Ok(hook) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_proc), Some(instance.into()), 0) {
+            while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+                let _ = TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+            let _ = UnhookWindowsHookEx(hook);
+        }
+        let _ = HOOK_THREAD.compare_exchange(tid, 0, Ordering::SeqCst, Ordering::SeqCst);
     });
+    if spawned.is_err() {
+        HOOK_THREAD.store(0, Ordering::SeqCst);
+    }
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -715,7 +745,6 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
 
 /// The dock-listed top-level window whose minimize button is under `pt`, with its dock icon.
 fn min_button_under(pt: windows::Win32::Foundation::POINT) -> Option<(HWND, RECT, MinButton)> {
-    use windows::Win32::UI::HiDpi::GetDpiForWindow;
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NCHITTEST, WindowFromPoint};
     unsafe {
         let under = WindowFromPoint(pt);
@@ -737,7 +766,7 @@ fn min_button_under(pt: windows::Win32::Foundation::POINT) -> Option<(HWND, RECT
         if (under != root && hit(under)) || hit(root) {
             return Some((root, icon, MinButton::Reported));
         }
-        let scale = GetDpiForWindow(root).max(96) as f32 / 96.0;
+        let scale = super::os::dpi_for_window(root).max(96) as f32 / 96.0;
         in_min_slot(frame, pt.x, pt.y, scale).then_some((root, icon, MinButton::Slot))
     }
 }

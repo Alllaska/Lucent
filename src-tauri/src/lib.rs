@@ -308,7 +308,7 @@ pub fn run() {
             }));
 
             win32::genie::set_style(&settings.window_animation_style);
-            win32::genie::start_title_bar_hook();
+            win32::genie::set_title_bar_hook(settings.macos_window_animation);
             window_manager::start_hit_testing();
             window_manager::start_fullscreen_watch(handle.clone());
             updater::start(handle.clone());
@@ -346,6 +346,9 @@ pub fn run() {
         if let RunEvent::ExitRequested { .. } | RunEvent::Exit = event {
             if matches!(event, RunEvent::Exit) {
                 win32::exit_log("run loop exit");
+                // Global hooks go before the process: each is removed on the thread that set it.
+                win32::genie::set_title_bar_hook(false);
+                sentinel::stop();
             }
             taskbar::restore_for_exit();
             win32::arm_exit_watchdog();

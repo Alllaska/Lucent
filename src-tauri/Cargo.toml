@@ -2,7 +2,9 @@
 name = "winglass"
 version = "0.9.0"
 description = "Floating smart widget dock for Windows"
-authors = ["you"]
+authors = ["Ayoub-Yone"]
+license = "MIT"
+repository = "https://github.com/Ayoub-Yone/WinGlass"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -37,10 +39,11 @@ tauri-plugin-notification = "2"
 tauri-plugin-updater = "2"
 
 
-# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+# Standard size profile (https://tauri.app/concept/size/#cargo-configuration): no packer, no custom
+# linker flags. `strip` only drops symbol names: crash diagnostics are the panic messages in exit.log.
 [profile.release]
 codegen-units = 1
-lto = true
+lto = "thin"
 opt-level = "z"
 # Unwinding (not abort) so the panic hook and drop guards can restore the Windows taskbar.
 panic = "unwind"

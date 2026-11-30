@@ -12,7 +12,9 @@
 //!   app, the duplication and D3D device are released and the thread parks on a condition
 //!   variable (0% CPU, 0% GPU) until something changes.
 //! * The dock window is excluded from capture (WDA_EXCLUDEFROMCAPTURE) while liquid glass is on,
-//!   so the shader sees what is *behind* the dock rather than the dock itself.
+//!   so the shader sees what is *behind* the dock rather than the dock itself. Before Windows 10
+//!   2004 (8.1, early 10) that flag acts as WDA_MONITOR (a black window in its own capture), so
+//!   nothing is captured there: the dock and Settings keep their frosted fallback surfaces.
 //! * Frames are served to WebGL through the `glass://capture?t=<seq>` URI scheme.
 //! * Second region, the Settings window ("panel"): captured exactly behind it (it is excluded from
 //!   capture too) so its clear glass can blur and refract the live desktop. Same thread and same
@@ -122,6 +124,7 @@ fn targets() -> (Option<RECT>, Option<RECT>) {
 /// Track the Settings window (`hwnd`, screen-space physical `rect`): exclude it from capture and
 /// capture what is behind it. `None` (window destroyed) stops and frees the frame.
 pub fn set_panel(hwnd: isize, rect: Option<RECT>) {
+    let rect = rect.filter(|_| live_supported());
     if rect.is_some() && hwnd != 0 {
         let hwnd = HWND(hwnd as *mut core::ffi::c_void);
         unsafe {
@@ -203,8 +206,14 @@ fn inner_rect(captured: &RECT, pill: &RECT) -> [u32; 4] {
     [x as u32, y as u32, w as u32, h as u32]
 }
 
+/// The live backdrop needs WDA_EXCLUDEFROMCAPTURE (Windows 10 2004+).
+pub fn live_supported() -> bool {
+    crate::win32::os::version().capture_exclusion()
+}
+
 /// Toggle capture and the dock's capture exclusion together.
 pub fn set_enabled(app: &AppHandle, enabled: bool) {
+    let enabled = enabled && live_supported();
     let was = ENABLED.swap(enabled, Ordering::SeqCst);
     if was == enabled {
         return;

@@ -450,10 +450,28 @@ pub fn set_hotspot(on: bool) -> Result<(), String> {
     }
 }
 
+/// Dock slid away (fullscreen app or auto-hide): nobody sees the hardware tiles.
+static DOCK_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static THREAD: once_cell::sync::OnceCell<std::thread::Thread> = once_cell::sync::OnceCell::new();
+const VISIBLE_EVERY: Duration = Duration::from_secs(1);
+const HIDDEN_EVERY: Duration = Duration::from_secs(5);
+
+/// One sample every 5 s instead of every second while the dock is away, and a fresh one the moment
+/// it comes back (the PDH GPU query, WMI and the radios are the costly parts of a sample).
+pub fn set_dock_hidden(hidden: bool) {
+    use std::sync::atomic::Ordering;
+    if DOCK_HIDDEN.swap(hidden, Ordering::SeqCst) && !hidden {
+        if let Some(thread) = THREAD.get() {
+            thread.unpark();
+        }
+    }
+}
+
 pub fn start(app: AppHandle) {
     std::thread::Builder::new()
         .name("winglass-telemetry".into())
         .spawn(move || {
+            let _ = THREAD.set(std::thread::current());
             unsafe {
                 let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
             }
@@ -513,7 +531,8 @@ pub fn start(app: AppHandle) {
                 };
                 let _ = app.emit("telemetry:sample", &sample);
                 tick += 1;
-                std::thread::sleep(Duration::from_secs(1));
+                let hidden = DOCK_HIDDEN.load(std::sync::atomic::Ordering::SeqCst);
+                std::thread::park_timeout(if hidden { HIDDEN_EVERY } else { VISIBLE_EVERY });
             }
         })
         .expect("spawn telemetry thread");

@@ -156,6 +156,14 @@ function batteryIcon(s: TelemetrySample): LucideIcon {
   return p > 70 ? BatteryFull : p > 30 ? BatteryMedium : BatteryLow;
 }
 
+/** Network tile: the connection it measures (Wi-Fi, Ethernet or offline), icon + tooltip. */
+function networkStatus(s: TelemetrySample, t: Translate): { icon: LucideIcon; text: string } {
+  const name = s.networkAdapter;
+  if (s.networkType === "ethernet") return { icon: EthernetPort, text: t("network.ethernet", { name: name ?? "Ethernet" }) };
+  if (s.networkType === "disconnected") return { icon: WifiOff, text: t("network.offline") };
+  return { icon: Wifi, text: name ? t("network.wifi", { name }) : t("toggle.wifi") };
+}
+
 const METRICS: Record<string, MetricSpec> = {
   cpu: { icon: Cpu, label: "metric.cpu", color: "var(--lb-accent)", value: (s) => s.cpuPercent, format: (s) => formatPercent(s.cpuPercent), max: () => 100 },
   ram: {
@@ -359,7 +367,8 @@ function HardwareMetricWidget(props: WidgetProps & { metric: keyof typeof METRIC
   const label = t(spec.label);
   const history = useTelemetry();
   const last = history[history.length - 1];
-  const Icon = metric === "battery" && last ? batteryIcon(last) : spec.icon;
+  const network = metric === "network" && last ? networkStatus(last, t) : null;
+  const Icon = metric === "battery" && last ? batteryIcon(last) : network ? network.icon : spec.icon;
   const values = history.map(spec.value).filter((v): v is number => v !== null);
   const max = last && spec.max ? spec.max(last) : undefined;
   const flyout = hasFlyout && (
@@ -390,9 +399,9 @@ function HardwareMetricWidget(props: WidgetProps & { metric: keyof typeof METRIC
 
   return (
     <>
-    <WidgetCard span={span} cardRef={cardRef} onClick={toggle} className={toggle ? "cursor-pointer" : ""} title={label}>
+    <WidgetCard span={span} cardRef={cardRef} onClick={toggle} className={toggle ? "cursor-pointer" : ""} title={network ? `${label} · ${network.text}` : label}>
       <div className="flex w-full min-w-0 items-center gap-2">
-        <Icon size={16} className="shrink-0" style={{ color: spec.color }} />
+        <Icon size={16} className="shrink-0" style={{ color: last?.networkType === "disconnected" && network ? "var(--lb-red)" : spec.color }} />
         <div className="min-w-0 leading-tight">
           <div className="truncate font-semibold tabular-nums">{last ? spec.format(last, t) : "—"}</div>
           {metric !== "network" && (

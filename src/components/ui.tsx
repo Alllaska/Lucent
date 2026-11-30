@@ -403,14 +403,32 @@ export function Popover(props: {
   }, [open]);
 
   useLayoutEffect(() => {
-    if (!open || !anchor.current) return;
-    const r = anchor.current.getBoundingClientRect();
-    const left = clamp(r.left + r.width / 2 - width / 2, 8, window.innerWidth - width - 8);
-    setStyle(
-      position === "bottom"
-        ? { left, bottom: window.innerHeight - r.top + 10, width }
-        : { left, top: r.bottom + 10, width },
-    );
+    const el = anchor.current;
+    if (!open || !el) return;
+    let placed = "";
+    const place = () => {
+      const r = el.getBoundingClientRect();
+      const left = clamp(r.left + r.width / 2 - width / 2, 8, window.innerWidth - width - 8);
+      const next: CSSProperties = position === "bottom" ? { left, bottom: window.innerHeight - r.top + 10, width } : { left, top: r.bottom + 10, width };
+      // Scrolling inside the card lands here too: re-render only when the card really has to move.
+      const key = JSON.stringify(next);
+      if (key === placed) return;
+      placed = key;
+      setStyle(next);
+    };
+    place();
+    // The tile moves when the dock changes width while the card is open (an app opens, another
+    // screen / DPI relayout): follow it. Event-driven, no per-frame measuring.
+    const resized = new ResizeObserver(place);
+    resized.observe(el.closest(".lb-pill") ?? document.documentElement, { box: "border-box" });
+    window.addEventListener("resize", place);
+    // A full dock scrolls its strip under the wheel: scroll events do not bubble, so capture them.
+    window.addEventListener("scroll", place, true);
+    return () => {
+      resized.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
   }, [open, anchor, width, position]);
 
   useEffect(() => {

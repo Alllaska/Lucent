@@ -19,7 +19,6 @@ use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MONITORINFOEXW, MonitorFromPoint, MonitorFromWindow,
 };
 use windows::Win32::System::Threading::GetCurrentProcessId;
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::{
     QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState,
 };
@@ -794,7 +793,7 @@ fn sample_auto_hide(app: &AppHandle, dock_hwnd: HWND, edge: DockEdge) -> Option<
     let monitor = monitor_rect_of(dock_hwnd)?;
     let window = hwnd_rect(dock_hwnd.0 as isize)?;
     let (rects, held) = dock_hit_state();
-    let scale = unsafe { GetDpiForWindow(dock_hwnd) }.max(96) as f64 / 96.0;
+    let scale = super::os::dpi_for_window(dock_hwnd).max(96) as f64 / 96.0;
     let margin = (AUTO_HIDE_MARGIN * scale).round() as i32;
     let modal_open = ["settings", "picker", "setup"].iter().any(|l| app.get_webview_window(l).is_some());
     let mut at_edge = at_reveal_edge(cursor, monitor, (window.left, window.right), edge);
@@ -827,6 +826,7 @@ fn move_dock_to(app: &AppHandle, monitor_name: String) {
 fn emit_hidden(app: &AppHandle, fullscreen: bool, auto_hidden: bool) {
     let _ = app.emit("dock:autohide", auto_hidden);
     let _ = app.emit("dock:fullscreen", fullscreen);
+    super::telemetry::set_dock_hidden(fullscreen || auto_hidden);
 }
 
 fn show_overlays(dock: &WebviewWindow, toast: Option<&WebviewWindow>) {
@@ -954,6 +954,8 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                     if let Some(t) = &toast {
                         hide_overlay(t);
                     }
+                    // The game gets the RAM: nothing of the dock is drawn until it comes back.
+                    super::memory::request_trim(Duration::from_secs(3));
                 } else {
                     hidden = false;
                     // An auto-hidden dock stays tucked away; the fullscreen hide finished its slide.

@@ -59,6 +59,7 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
         crate::refresh_tray_language(&app, &settings.language);
     }
     crate::win32::genie::set_style(&settings.window_animation_style);
+    crate::win32::genie::set_title_bar_hook(settings.macos_window_animation);
     if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode {
         graphics::configure(&app, settings.uses_glass_capture());
     }
