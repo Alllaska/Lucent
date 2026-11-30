@@ -1,6 +1,6 @@
 [package]
 name = "winglass"
-version = "0.8.0"
+version = "0.9.0"
 description = "Floating smart widget dock for Windows"
 authors = ["you"]
 edition = "2024"
