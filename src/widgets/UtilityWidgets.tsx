@@ -22,7 +22,7 @@ import { Popover, WidgetCard } from "../components/ui";
 import { bus } from "../engine/EventBus";
 import { useI18n, type TranslationKey } from "../i18n";
 import { formatClock, formatDateTime, formatFullDate, formatMediumDate, formatNumericDate, formatTime, formatTimeSeconds } from "../lib/format";
-import { broadcast, errorMessage, ipc } from "../lib/ipc";
+import { errorMessage, ipc } from "../lib/ipc";
 import { useLocalState, useNow, useSettings } from "../lib/hooks";
 import type { Todo, WidgetProps } from "../types/winglass";
 
@@ -60,7 +60,7 @@ export function PomodoroWidget({ span, instance, preview }: WidgetProps) {
     const duration = nextPhase === "focus" ? focusMs : breakMs;
     setState({ phase: nextPhase, round: nextRound, running: false, endsAt: null, remainingMs: duration });
     bus.emit("pomodoro:phase", { phase: nextPhase, round: nextRound });
-    void broadcast("toast:push", {
+    void ipc.pushToast({
       id: `pomodoro-${Date.now()}`,
       kind: "system",
       title: finishedFocus ? t("pomodoro.focusDone", { round: state.round }) : t("pomodoro.breakDone"),
@@ -431,7 +431,7 @@ export function ClockWidget({ span, instance, preview }: WidgetProps) {
   useEffect(() => {
     if (timer?.kind !== "countdown" || nowMs < timer.endsAt || preview) return;
     setTimer(null);
-    void broadcast("toast:push", {
+    void ipc.pushToast({
       id: `clock-timer-${Date.now()}`,
       kind: "system",
       title: t("clock.timerDone", { minutes: timer.minutes }),

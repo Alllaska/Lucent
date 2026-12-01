@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover, ProgressBar } from "../components/ui";
 import { useI18n } from "../i18n";
 import { formatGb } from "../lib/format";
-import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
+import { errorMessage, ipc, subscribe } from "../lib/ipc";
 import { useLocalState } from "../lib/hooks";
 import type { UsbDrive, WidgetProps } from "../types/winglass";
 
@@ -36,7 +36,7 @@ export function useUsbDrives(preview = false) {
     ipc
       .usbEject(drive.id)
       .then(() => {
-        void broadcast("toast:push", { id: `usb-${Date.now()}`, kind: "system", title: t("usb.safe"), subtitle: `${drive.label || t("usb.drive")} (${drive.letter})` });
+        void ipc.pushToast({ id: `usb-${Date.now()}`, kind: "system", title: t("usb.safe"), subtitle: `${drive.label || t("usb.drive")} (${drive.letter})` });
         load();
       })
       .catch((e) => setError(errorMessage(e) === "Device is currently in use" ? t("usb.inUse") : errorMessage(e)))
@@ -91,7 +91,8 @@ export function UsbEjectWidget({ instance, preview }: WidgetProps) {
         aria-label={t("widget.usb.name")}
         title={count ? t("usb.count", { n: count }) : t("usb.none")}
         className="lb-card lb-focus relative flex shrink-0 cursor-pointer items-center justify-center"
-        style={{ width: "calc(var(--lb-icon) + 16px)", height: "calc(var(--lb-height) - 2 * var(--lb-padding))" }}
+        data-fit="icon"
+        style={{ height: "calc(var(--lb-height) - 2 * var(--lb-padding))" }}
         onClick={() => !preview && setOpen((o) => !o)}
         onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && !preview && setOpen((o) => !o)}
       >

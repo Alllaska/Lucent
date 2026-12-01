@@ -41,8 +41,11 @@ export function WidgetCard(props: {
   padded?: boolean;
   /** Highlight (AI quota warnings): amber ring for "warn", red for "critical". */
   alert?: "warn" | "critical" | null;
+  /** 1x1 only: the capsule hugs its content (`icon` = 4px 7px, `value` = icon + value, 4px 8px) instead of a full unit. */
+  fit?: "icon" | "value";
 }) {
   const { span, children, onClick, onWheel, className = "", title, cardRef, padded = true, alert } = props;
+  const fit = span === "1x1" ? props.fit : undefined;
   return (
     <div
       ref={cardRef}
@@ -50,8 +53,9 @@ export function WidgetCard(props: {
       onClick={onClick}
       onWheel={onWheel}
       data-alert={alert ?? undefined}
-      className={`lb-card relative flex shrink-0 items-center overflow-hidden ${padded ? "px-2.5" : ""} ${className}`}
-      style={spanCss(span)}
+      data-fit={fit}
+      className={`lb-card relative flex shrink-0 items-center overflow-hidden ${padded && !fit ? "px-2.5" : ""} ${className}`}
+      style={fit ? { height: spanCss(span).height } : spanCss(span)}
     >
       {children}
     </div>

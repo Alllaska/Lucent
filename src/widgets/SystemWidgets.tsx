@@ -28,7 +28,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Popover, ProgressBar, Sparkline, WidgetCard, usageColor } from "../components/ui";
 import { useI18n, type Translate, type TranslationKey } from "../i18n";
 import { formatBytesPerSecond, formatGb, formatPercent } from "../lib/format";
-import { broadcast, errorMessage, ipc } from "../lib/ipc";
+import { errorMessage, ipc } from "../lib/ipc";
 import { patchSettings, usePolled, usePreview, useSettings, useTelemetry } from "../lib/hooks";
 import type { SystemDetails, TelemetrySample, TopProcesses, WidgetProps } from "../types/winglass";
 
@@ -83,7 +83,7 @@ export function useRadios() {
       if (key === "hotspot") await ipc.setHotspot(next);
       else await ipc.setRadio(key, next);
     } catch (err) {
-      void broadcast("toast:push", { id: `toggle-${key}`, kind: "system", title: t("toggle.failed", { label: t(`toggle.${key}`) }), subtitle: errorMessage(err) });
+      void ipc.pushToast({ id: `toggle-${key}`, kind: "system", title: t("toggle.failed", { label: t(`toggle.${key}`) }), subtitle: errorMessage(err) });
     } finally {
       setBusy(null);
       // Let the next telemetry sample become the source of truth again.
@@ -399,12 +399,13 @@ function HardwareMetricWidget(props: WidgetProps & { metric: keyof typeof METRIC
 
   return (
     <>
-    <WidgetCard span={span} cardRef={cardRef} onClick={toggle} className={toggle ? "cursor-pointer" : ""} title={network ? `${label} · ${network.text}` : label}>
-      <div className="flex w-full min-w-0 items-center gap-2">
+    <WidgetCard span={span} cardRef={cardRef} onClick={toggle} className={toggle ? "cursor-pointer" : ""} title={network ? `${label} · ${network.text}` : label} fit="value">
+      <div className={`flex min-w-0 items-center gap-2 ${span === "1x1" ? "" : "w-full"}`}>
         <Icon size={16} className="shrink-0" style={{ color: last?.networkType === "disconnected" && network ? "var(--lb-red)" : spec.color }} />
         <div className="min-w-0 leading-tight">
           <div className="truncate font-semibold tabular-nums">{last ? spec.format(last, t) : "—"}</div>
-          {metric !== "network" && (
+          {/* 1x1 capsules hug icon + value; the label stays in the tooltip. */}
+          {metric !== "network" && span !== "1x1" && (
             <div className="truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>
               {label}
             </div>

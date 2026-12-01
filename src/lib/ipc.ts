@@ -69,6 +69,12 @@ export const ipc = {
 
   setGlassRect: (rect: HitRect) => invoke<void>("set_glass_rect", { rect }),
   overlayReady: () => invoke<void>("overlay_ready"),
+  /** Show a WinGlass toast; the backend creates the toast window on demand. */
+  pushToast: (spec: ToastSpec) => invoke<void>("push_toast", { spec }),
+  toastTakePending: () => invoke<ToastSpec[]>("toast_take_pending"),
+  toastIdle: () => invoke<void>("toast_idle"),
+  /** This window shows live telemetry (a hardware tile, Quick Toggles, the Windows menu) or no longer does. */
+  setTelemetryDemand: (wanted: boolean) => invoke<void>("set_telemetry_demand", { wanted }),
   getGlassStatus: () => invoke<string>("get_glass_status"),
 
   listApps: () => invoke<AppEntry[]>("list_apps"),

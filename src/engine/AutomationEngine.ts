@@ -6,7 +6,7 @@
 import { bus } from "./EventBus";
 import { startPrayerScheduler } from "./PrayerScheduler";
 import { getHub } from "./DataHub";
-import { broadcast, ipc } from "../lib/ipc";
+import { ipc } from "../lib/ipc";
 import { formatDayTime, formatMoney, formatPercent, formatRelativeDay, formatTime } from "../lib/format";
 import { getLang, t, translateDynamic } from "../i18n";
 import type {
@@ -99,7 +99,7 @@ class AutomationEngineImpl {
   private toast(spec: ToastSpec): void {
     bus.emit("toast:show", spec);
     if (getHub().settings?.doNotDisturb && spec.kind !== "system") return;
-    void broadcast("toast:push", spec);
+    void ipc.pushToast(spec);
   }
 
   // -------------------------------------------------------------- Rule 1: pre-meeting music pause

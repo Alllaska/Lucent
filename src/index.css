@@ -19,10 +19,11 @@ html:lang(ar) :is(span, p, label, h1, h2, h3, h4, button, option, li, div:not(:h
   --lb-menu: rgba(28, 28, 32, 0.9);
   --lb-shadow: 0 10px 40px rgba(0, 0, 0, 0.4);
   --lb-accent: #0a84ff;
-  --lb-height: 58px;
-  --lb-padding: 6px;
+  --lb-height: 48px;
+  --lb-padding: 5px;
+  --lb-padding-x: 10px;
   --lb-gap: 6px;
-  --lb-unit: 108px;
+  --lb-unit: 100px;
   --lb-radius: 22px;
   --lb-card-radius: 15px;
   /* Floating menus / popovers; rows inside are concentric (outer - padding). */
@@ -335,6 +336,10 @@ html[data-window="settings"][data-closing="true"] #root > * {
 }
 @keyframes lb-sweep {
   to { transform: rotate(360deg); }
+}
+/* « Mode économie »: the second hand ticks once a second instead of sweeping at the display rate. */
+html[data-eco="true"] .lb-sweep {
+  animation-timing-function: steps(60);
 }
 @media (prefers-reduced-motion: reduce) {
   .lb-sweep {
@@ -1198,6 +1203,32 @@ html[data-preview="on"] .lb-mag-label {
     inset 0 -1px 0 rgb(255 255 255 / 0.04),
     inset 0 0 22px rgb(160 200 255 / 0.07);
 }
+/* Readability: matte, nearly opaque surfaces so labels never compete with a bright or busy wallpaper.
+   Slate text tokens hold >= 7:1 (AAA) on every surface below. */
+.lgs-main,
+.lgs-side {
+  --lb-text: #f8fafc;
+  --lb-muted: #cbd5e1;
+  --lb-faint: #a8b3c4;
+  backdrop-filter: blur(32px) saturate(1.2);
+}
+.lgs-main {
+  margin-block: 12px;
+  margin-right: 12px;
+  border-radius: 20px;
+  background: rgb(14 16 22 / 0.94);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.1);
+}
+.lgs .lgs-side {
+  background: rgb(20 23 31 / 0.9);
+  border-color: rgb(255 255 255 / 0.14);
+}
+.lgs-main .lgs-glass {
+  background: rgb(28 32 42 / 0.92);
+  backdrop-filter: none;
+  border: 1px solid rgb(255 255 255 / 0.14);
+}
+
 /* Small circular glass indicator in a card's top-right corner. */
 .lgs-orb {
   width: 18px;
@@ -1309,20 +1340,54 @@ html[data-preview="on"] .lb-mag-label {
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.16), inset 0 1px 0 rgb(255 255 255 / 0.28);
   background: linear-gradient(180deg in oklch, rgb(255 255 255 / 0.14), transparent 42%);
 }
-/* Looping presets: slow gradient drift, compositor-only, paused with every animation when the dock hides. */
+/* Looping presets: slow gradient drift, paused with every animation when the dock hides. The gradient is a
+   3x3 oversized layer moved by transform (compositor-only: no repaint per frame); its offsets match the old
+   `background-position: 0% 40%` -> `100% 60%` on a 300% background (offset = -2/3 x position of the layer).
+   ~30 updates/s instead of the display rate (each frame re-presents the whole transparent dock window): the
+   ease-in-out curve is sampled every 10 % below and each segment moves in 42 steps (420 over 14 s). */
 .lb-frame-preset {
-  background-size: 300% 300%;
-  animation: lb-frame-drift 14s ease-in-out infinite alternate;
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 300%;
+  height: 300%;
+  animation: lb-frame-drift 14s steps(42) infinite alternate;
+}
+/* « Mode économie »: the preset holds still. */
+html[data-eco="true"] .lb-frame-preset {
+  animation-play-state: paused;
 }
 .lb-frame-aurora { background-image: linear-gradient(120deg in oklch, oklch(62% 0.17 160), oklch(48% 0.2 265), oklch(70% 0.15 200)); }
 .lb-frame-dusk { background-image: linear-gradient(120deg in oklch, oklch(58% 0.19 25), oklch(42% 0.17 320), oklch(74% 0.13 70)); }
 .lb-frame-mono { background-image: linear-gradient(120deg in oklch, oklch(22% 0.01 270), oklch(48% 0.01 270), oklch(30% 0.01 270)); }
 @keyframes lb-frame-drift {
-  from { background-position: 0% 40%; }
-  to { background-position: 100% 60%; }
+  0% { transform: translate(0%, -26.667%); }
+  10% { transform: translate(-1.315%, -26.93%); }
+  20% { transform: translate(-5.444%, -27.756%); }
+  30% { transform: translate(-12.493%, -29.166%); }
+  40% { transform: translate(-22.126%, -31.092%); }
+  50% { transform: translate(-33.334%, -33.334%); }
+  60% { transform: translate(-44.541%, -35.575%); }
+  70% { transform: translate(-54.174%, -37.501%); }
+  80% { transform: translate(-61.223%, -38.911%); }
+  90% { transform: translate(-65.352%, -39.737%); }
+  100% { transform: translate(-66.667%, -40%); }
 }
 @media (prefers-reduced-motion: reduce) {
   .lb-frame-preset { animation: none; }
+}
+
+/* Snug 1x1 capsules (WidgetCard `fit`): the rim hugs the icon / icon + value, no empty pill. */
+.lb-card[data-fit] {
+  padding: 4px 8px;
+  gap: 5px;
+  min-width: calc(var(--lb-height) - 2 * var(--lb-padding));
+}
+.lb-card[data-fit] > div {
+  gap: 5px;
+}
+.lb-card[data-fit="icon"] {
+  padding-inline: 7px;
 }
 
 /* Side dock: square tiles as wide as the bar is thick (a 1x1 unit = the tile height). */
@@ -1330,6 +1395,9 @@ html[data-preview="on"] .lb-mag-label {
   --lb-unit: calc(var(--lb-height) - 2 * var(--lb-padding));
 }
 /* Square side-dock tiles: icon over a short value, centred; secondary lines live in the tooltip / flyout. */
+.lb-pill[data-orient="vertical"] .lb-card[data-fit] {
+  width: var(--lb-unit);
+}
 .lb-pill[data-orient="vertical"] .lb-card {
   justify-content: center;
   padding-inline: 2px;

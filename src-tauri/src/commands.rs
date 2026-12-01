@@ -60,6 +60,7 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
     }
     crate::win32::genie::set_style(&settings.window_animation_style);
     crate::win32::genie::set_title_bar_hook(settings.macos_window_animation);
+    crate::win32::os::set_eco_setting(settings.eco_mode);
     if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode {
         graphics::configure(&app, settings.uses_glass_capture());
     }
@@ -150,6 +151,32 @@ pub async fn open_window(app: AppHandle, label: String, tab: Option<String>) -> 
 #[tauri::command]
 pub async fn close_window(app: AppHandle, label: String) -> Result<(), String> {
     window_manager::close_modal(&app, &label)
+}
+
+/// Show a WinGlass toast; the toast window is created on demand (see `window_manager::push_toast`).
+/// Async on purpose: a sync command runs on the main thread, and building the window there (inside
+/// the IPC handler) deadlocks WebView2.
+#[tauri::command]
+pub async fn push_toast(app: AppHandle, spec: serde_json::Value) {
+    window_manager::push_toast(&app, spec);
+}
+
+/// The toast page is listening: toasts pushed while it started.
+#[tauri::command]
+pub fn toast_take_pending() -> Vec<serde_json::Value> {
+    window_manager::toast_take_pending()
+}
+
+/// The calling window shows live telemetry, or stopped showing it (`telemetry::set_demand`).
+#[tauri::command]
+pub fn set_telemetry_demand(window: WebviewWindow, wanted: bool) {
+    telemetry::set_demand(window.label(), wanted);
+}
+
+/// The last toast faded: the toast window and its renderer go away.
+#[tauri::command]
+pub async fn toast_idle(app: AppHandle) {
+    window_manager::toast_idle(&app);
 }
 
 // ---------------------------------------------------------------------------------------------

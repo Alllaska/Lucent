@@ -180,6 +180,9 @@ pub struct Settings {
     pub monitor: Option<String>,
     pub taskbar_mode: String,
     pub hide_on_fullscreen: bool,
+    /// While a fullscreen app has the dock hidden, a cursor resting still at the docked edge (no
+    /// button held) for 650 ms peeks the dock. Off by default: aim flicks must never reveal it.
+    pub fullscreen_dwell_reveal: bool,
     /// « Masquer automatiquement le dock »: slide away when the cursor leaves, reveal at the screen edge. On for new installs.
     pub auto_hide_dock: bool,
     /// macOS genie on dock minimize / restore; off = Windows' own window animation.
@@ -193,6 +196,9 @@ pub struct Settings {
     pub simulation: bool,
     pub do_not_disturb: bool,
     pub launch_at_login: bool,
+    /// « Mode économie (PC peu puissant) »: live glass at 15 fps, slower hardware sampling. A missing
+    /// value (fresh install or an older settings document) starts on when the PC is low-end.
+    pub eco_mode: bool,
     pub accent: String,
     /// UI language: "fr" (default) | "en" | "es" | "de" | "pt" | "it" | "ru" | "tr" | "ar" | "ja" | "ko" | "zh".
     pub language: String,
@@ -231,6 +237,7 @@ impl Default for Settings {
             monitor: None,
             taskbar_mode: "completely_hidden".into(),
             hide_on_fullscreen: true,
+            fullscreen_dwell_reveal: false,
             auto_hide_dock: true,
             macos_window_animation: true,
             window_animation_style: "genie".into(),
@@ -240,6 +247,7 @@ impl Default for Settings {
             do_not_disturb: false,
             // « Lancer au démarrage de Windows » is on for a fresh install.
             launch_at_login: true,
+            eco_mode: crate::win32::os::low_end_pc(),
             accent: "#0A84FF".into(),
             language: "fr".into(),
             glass_frost_level: DEFAULT_FROST_LEVEL,
@@ -335,9 +343,10 @@ impl Settings {
     /// Dock bar height in logical pixels for the size preset.
     pub fn dock_height(&self) -> f64 {
         match self.size.as_str() {
-            "compact" => 46.0,
-            "large" => 70.0,
-            _ => 58.0,
+            "xs" => 34.0,
+            "compact" => 40.0,
+            "large" => 58.0,
+            _ => 48.0,
         }
     }
 }
@@ -362,7 +371,7 @@ mod tests {
         let v1 = r#"{"theme":"midnight","size":"large","position":"top","taskbarMode":"native"}"#;
         let s: Settings = serde_json::from_str(v1).expect("v1 settings parse");
         assert_eq!(s.theme, "midnight");
-        assert_eq!(s.dock_height(), 70.0);
+        assert_eq!(s.dock_height(), 58.0);
         assert_eq!(s.language, "fr");
         assert_eq!(s.glass_frost_level, DEFAULT_FROST_LEVEL);
     }
@@ -398,7 +407,7 @@ mod tests {
     #[test]
     fn size_presets_map_to_dock_heights() {
         let mut s = Settings::default();
-        for (size, height) in [("compact", 46.0), ("medium", 58.0), ("large", 70.0)] {
+        for (size, height) in [("xs", 34.0), ("compact", 40.0), ("medium", 48.0), ("large", 58.0)] {
             s.size = size.into();
             assert_eq!(s.dock_height(), height);
         }

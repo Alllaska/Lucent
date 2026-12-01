@@ -146,12 +146,13 @@ export const THEME_ORDER: ThemeId[] = ["liquid-glass", "matte-glass", "midnight"
 export const concentric = (radius: number, padding: number): number => Math.max(8, radius - padding - 1);
 
 export const SIZES: Record<SizePreset, SizeTokens> = {
-  compact: { id: "compact", height: 46, padding: 5, gap: 5, unit: 92, radius: 22, cardRadius: concentric(22, 5), icon: 24, font: 11, small: 9, large: 15 },
-  medium: { id: "medium", height: 58, padding: 6, gap: 6, unit: 108, radius: 22, cardRadius: concentric(22, 6), icon: 30, font: 12, small: 10, large: 17 },
-  large: { id: "large", height: 70, padding: 7, gap: 7, unit: 126, radius: 22, cardRadius: concentric(22, 7), icon: 36, font: 13, small: 11, large: 20 },
+  xs: { id: "xs", height: 34, padding: 3, padX: 6, gap: 4, unit: 76, radius: 17, cardRadius: concentric(17, 3), icon: 20, font: 11, small: 9, large: 14 },
+  compact: { id: "compact", height: 40, padding: 4, padX: 8, gap: 5, unit: 86, radius: 20, cardRadius: concentric(20, 4), icon: 24, font: 12, small: 10, large: 15 },
+  medium: { id: "medium", height: 48, padding: 5, padX: 10, gap: 6, unit: 100, radius: 22, cardRadius: concentric(22, 5), icon: 30, font: 13, small: 11, large: 17 },
+  large: { id: "large", height: 58, padding: 6, padX: 12, gap: 7, unit: 116, radius: 22, cardRadius: concentric(22, 6), icon: 36, font: 14, small: 12, large: 19 },
 };
 
-export const SIZE_ORDER: SizePreset[] = ["compact", "medium", "large"];
+export const SIZE_ORDER: SizePreset[] = ["xs", "compact", "medium", "large"];
 
 export function spanWidth(span: "1x1" | "2x1" | "3x1", size: SizeTokens): number {
   const units = span === "1x1" ? 1 : span === "2x1" ? 2 : 3;
@@ -178,6 +179,7 @@ export function applyTheme(themeId: ThemeId, sizeId: SizePreset, accent: string)
     "--lb-accent": accent,
     "--lb-height": `${size.height}px`,
     "--lb-padding": `${size.padding}px`,
+    "--lb-padding-x": `${size.padX}px`,
     "--lb-gap": `${size.gap}px`,
     "--lb-unit": `${size.unit}px`,
     "--lb-radius": `${size.radius}px`,

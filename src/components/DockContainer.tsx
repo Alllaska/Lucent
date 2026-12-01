@@ -187,7 +187,8 @@ export function DockContainer() {
     return { ...preset, refraction: preset.refraction * refraction };
   }, [settings?.theme, settings?.glassFrostLevel, refraction]);
   // Settings › Apparence dial; cards stay concentric (radius − padding − 1, never below 8).
-  const dockRadius = settings?.dockRadius ?? size.radius;
+  // Never rounder than a full capsule: the SDF and the concentric cards both assume r <= height / 2.
+  const dockRadius = Math.min(settings?.dockRadius ?? size.radius, size.height / 2);
 
   useEffect(() => {
     if (clear) setGlassActive(false);
@@ -508,7 +509,7 @@ export function DockContainer() {
     ["--lb-card-radius" as string]: `${concentric(dockRadius, size.padding)}px`,
     height: vertical ? undefined : "var(--lb-height)",
     width: vertical ? "var(--lb-height)" : undefined,
-    padding: "var(--lb-padding)",
+    padding: vertical ? "var(--lb-padding-x) var(--lb-padding)" : "var(--lb-padding) var(--lb-padding-x)",
     maxWidth: "100%",
     maxHeight: "100%",
     // Exit: quick ease-in sink toward the edge with a soft blur (done before the backend's 300 ms

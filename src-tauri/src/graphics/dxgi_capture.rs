@@ -78,6 +78,8 @@ const PANEL_MIN_INTERVAL: Duration = Duration::from_millis(66);
 const POINTER_BOX: (i32, i32, i32, i32) = (-16, -16, 112, 112);
 
 const MAX_FPS: u64 = 30;
+/// « Mode économie » or Windows battery saver: the dock's glass refreshes at most this often.
+const ECO_MAX_FPS: u64 = 15;
 /// Extra desktop captured around the pill (physical px, clamped to the monitor) so the blur can
 /// pull in colour from outside the pill instead of smearing its own edge pixels.
 const BLUR_MARGIN: i32 = 64;
@@ -525,7 +527,6 @@ pub fn start(app: AppHandle) {
         .name("winglass-dxgi".into())
         .spawn(move || {
             let mut capture: Option<Capture> = None;
-            let frame_budget = Duration::from_millis(1000 / MAX_FPS);
             let mut last_panel = Instant::now() - PANEL_MIN_INTERVAL;
             loop {
                 let (dock, panel) = targets();
@@ -654,6 +655,7 @@ pub fn start(app: AppHandle) {
                 // Cap the loop at MAX_FPS whether or not a region changed: changes elsewhere on screen
                 // (video, scrolling) would otherwise wake this thread at the refresh rate. DXGI
                 // accumulates dirty rects across the frames skipped meanwhile.
+                let frame_budget = Duration::from_millis(1000 / if crate::win32::os::eco() { ECO_MAX_FPS } else { MAX_FPS });
                 let spent = started.elapsed();
                 if spent < frame_budget {
                     std::thread::sleep(frame_budget - spent);

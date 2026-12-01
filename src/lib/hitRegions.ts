@@ -49,7 +49,8 @@ function ensureStarted(): void {
   if (started) return;
   started = true;
   // Catch CSS transitions / layout shifts that no observer reports.
-  window.setInterval(scheduleHitFlush, 250);
+  // Not while the dock is slid away (DataHub sets data-hidden): nothing is interactive then.
+  window.setInterval(() => document.documentElement.dataset.hidden !== "true" && scheduleHitFlush(), 250);
   window.addEventListener("resize", scheduleHitFlush);
   window.addEventListener("focusin", scheduleHitFlush);
   window.addEventListener("focusout", scheduleHitFlush);

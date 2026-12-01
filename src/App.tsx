@@ -1,14 +1,8 @@
 // Window router: ?window=dock | toast | picker | settings | setup
-// `dock` and `toast` live for the whole session; `picker`, `settings` and `setup` are created on demand
+// `dock` lives for the whole session; `toast` (first toast .. last fade), `picker`, `settings` and `setup` are created on demand
 // by the backend and destroyed when closed (see window_manager::open_modal).
 
-import { useEffect } from "react";
-import { DockContainer } from "./components/DockContainer";
-import { MotionVideoStudio } from "./components/MotionVideoStudio";
-import { SettingsModal } from "./components/SettingsModal";
-import { SetupWizard } from "./components/SetupWizard";
-import { ToastOverlay } from "./components/ToastOverlay";
-import { WidgetPickerModal } from "./components/WidgetPickerModal";
+import { lazy, Suspense, useEffect } from "react";
 import { AutomationEngine } from "./engine/AutomationEngine";
 import { startHub } from "./engine/DataHub";
 import { applyTheme } from "./engine/ThemeEngine";
@@ -16,6 +10,15 @@ import { I18nProvider, normalizeLang } from "./i18n";
 import { isMiniPlayerDetached, MiniPlayer } from "./widgets/MediaController";
 import { useSettings } from "./lib/hooks";
 import { broadcast, ipc, subscribe } from "./lib/ipc";
+
+// One chunk per window: each WebView2 renderer parses and keeps only the code it shows (the toast
+// window no longer carries Settings, the widget registry or the motion studio).
+const DockContainer = lazy(() => import("./components/DockContainer").then((m) => ({ default: m.DockContainer })));
+const MotionVideoStudio = lazy(() => import("./components/MotionVideoStudio").then((m) => ({ default: m.MotionVideoStudio })));
+const SettingsModal = lazy(() => import("./components/SettingsModal").then((m) => ({ default: m.SettingsModal })));
+const SetupWizard = lazy(() => import("./components/SetupWizard").then((m) => ({ default: m.SetupWizard })));
+const ToastOverlay = lazy(() => import("./components/ToastOverlay").then((m) => ({ default: m.ToastOverlay })));
+const WidgetPickerModal = lazy(() => import("./components/WidgetPickerModal").then((m) => ({ default: m.WidgetPickerModal })));
 
 export type WindowKind = "dock" | "toast" | "picker" | "settings" | "setup" | "mini-player" | "motion";
 
@@ -32,6 +35,8 @@ function useThemeSync(): void {
   const settings = useSettings();
   useEffect(() => {
     if (settings) applyTheme(settings.theme, settings.size, settings.accent);
+    // « Mode économie »: CSS holds looping decorations still (index.css `html[data-eco]`).
+    if (settings) document.documentElement.dataset.eco = String(settings.ecoMode);
   }, [settings]);
 }
 
@@ -127,7 +132,9 @@ export default function App() {
   // French until settings arrive (it is the first-launch default); switches live afterwards.
   return (
     <I18nProvider lang={normalizeLang(settings?.language)}>
-      <WindowContent kind={kind} />
+      <Suspense fallback={null}>
+        <WindowContent kind={kind} />
+      </Suspense>
     </I18nProvider>
   );
 }

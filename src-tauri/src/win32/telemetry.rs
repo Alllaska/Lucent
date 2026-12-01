@@ -455,6 +455,30 @@ static DOCK_HIDDEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBoo
 static THREAD: once_cell::sync::OnceCell<std::thread::Thread> = once_cell::sync::OnceCell::new();
 const VISIBLE_EVERY: Duration = Duration::from_secs(1);
 const HIDDEN_EVERY: Duration = Duration::from_secs(5);
+/// « Mode économie »: one sample every 2 s while the dock is shown.
+const ECO_EVERY: Duration = Duration::from_secs(2);
+
+/// Windows whose page shows live telemetry right now (`set_demand`). Nobody: the thread sleeps.
+static DEMAND: Lazy<Mutex<Vec<String>>> = Lazy::new(|| Mutex::new(Vec::new()));
+
+/// A window started or stopped showing telemetry (hardware tile, Quick Toggles, Windows menu,
+/// system monitor). With no window left the telemetry thread parks: no PDH, WMI or radio queries.
+pub fn set_demand(label: &str, wanted: bool) {
+    let wake = {
+        let mut demand = DEMAND.lock();
+        let was_idle = demand.is_empty();
+        demand.retain(|l| l != label);
+        if wanted {
+            demand.push(label.to_string());
+        }
+        was_idle && wanted
+    };
+    if wake {
+        if let Some(thread) = THREAD.get() {
+            thread.unpark();
+        }
+    }
+}
 
 /// One sample every 5 s instead of every second while the dock is away, and a fresh one the moment
 /// it comes back (the PDH GPU query, WMI and the radios are the costly parts of a sample).
@@ -532,7 +556,11 @@ pub fn start(app: AppHandle) {
                 let _ = app.emit("telemetry:sample", &sample);
                 tick += 1;
                 let hidden = DOCK_HIDDEN.load(std::sync::atomic::Ordering::SeqCst);
-                std::thread::park_timeout(if hidden { HIDDEN_EVERY } else { VISIBLE_EVERY });
+                std::thread::park_timeout(if hidden { HIDDEN_EVERY } else if super::os::eco() { ECO_EVERY } else { VISIBLE_EVERY });
+                // No tile shows telemetry: sleep until one does (`set_demand` unparks).
+                while DEMAND.lock().is_empty() {
+                    std::thread::park();
+                }
             }
         })
         .expect("spawn telemetry thread");

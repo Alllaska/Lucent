@@ -26,7 +26,7 @@ import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 
 import { Popover, openSettings } from "./ui";
 import { useI18n } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { broadcast, errorMessage, ipc } from "../lib/ipc";
+import { errorMessage, ipc } from "../lib/ipc";
 import { useRadios } from "../widgets/SystemWidgets";
 
 /** Icons share one stroke weight across the button and the menu. */
@@ -259,7 +259,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
   const winx = (id: string, label: string) => {
     onClose();
     ipc.openWinxItem(id).catch((err) => {
-      void broadcast("toast:push", { id: `winx-${id}`, kind: "system", title: t("sysmenu.failed", { action: label }), subtitle: errorMessage(err) });
+      void ipc.pushToast({ id: `winx-${id}`, kind: "system", title: t("sysmenu.failed", { action: label }), subtitle: errorMessage(err) });
     });
   };
 
@@ -271,7 +271,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
   const power = (kind: PowerKind) => {
     onClose();
     ipc.powerAction(kind).catch((err) => {
-      void broadcast("toast:push", { id: `power-${kind}`, kind: "system", title: t("sysmenu.failed", { action: t(`sysmenu.${kind}`) }), subtitle: errorMessage(err) });
+      void ipc.pushToast({ id: `power-${kind}`, kind: "system", title: t("sysmenu.failed", { action: t(`sysmenu.${kind}`) }), subtitle: errorMessage(err) });
     });
   };
 

@@ -86,9 +86,19 @@ export function useProvider<T>(id: ProviderId): ProviderView<T> {
 
 const SAMPLE_TELEMETRY = sampleTelemetry();
 
+/** Mounted live telemetry readers in this window; the backend samples only while some window has one. */
+let telemetryReaders = 0;
+
 export function useTelemetry(): TelemetrySample[] {
   const preview = usePreview();
   const live = useHub((s) => s.telemetry);
+  useEffect(() => {
+    if (preview) return;
+    if (telemetryReaders++ === 0) void ipc.setTelemetryDemand(true).catch(() => undefined);
+    return () => {
+      if (--telemetryReaders === 0) void ipc.setTelemetryDemand(false).catch(() => undefined);
+    };
+  }, [preview]);
   return preview && live.length < 2 ? SAMPLE_TELEMETRY : live;
 }
 

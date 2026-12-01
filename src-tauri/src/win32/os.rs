@@ -93,9 +93,56 @@ pub fn dpi_for_window(hwnd: HWND) -> u32 {
     96
 }
 
+// ---------------------------------------------------------------------------------------------
+// Eco mode (« Mode économie »)
+// ---------------------------------------------------------------------------------------------
+
+/// The « Mode économie » setting, mirrored here so worker threads read it without the settings lock.
+static ECO_SETTING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn set_eco_setting(on: bool) {
+    ECO_SETTING.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// Eco paths on: the setting, or Windows' battery saver (re-read on every call, a cheap syscall).
+pub fn eco() -> bool {
+    ECO_SETTING.load(std::sync::atomic::Ordering::Relaxed) || battery_saver_on()
+}
+
+fn battery_saver_on() -> bool {
+    let mut status = windows::Win32::System::Power::SYSTEM_POWER_STATUS::default();
+    unsafe { windows::Win32::System::Power::GetSystemPowerStatus(&mut status) }.is_ok() && status.SystemStatusFlag == 1
+}
+
+/// A PC that gets « Mode économie » on by default: 8 GB of RAM or less, or 4 logical processors or fewer.
+pub fn low_end_pc() -> bool {
+    let mut memory = windows::Win32::System::SystemInformation::MEMORYSTATUSEX {
+        dwLength: std::mem::size_of::<windows::Win32::System::SystemInformation::MEMORYSTATUSEX>() as u32,
+        ..Default::default()
+    };
+    let ram = unsafe { windows::Win32::System::SystemInformation::GlobalMemoryStatusEx(&mut memory) }.map(|_| memory.ullTotalPhys).unwrap_or(u64::MAX);
+    let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(usize::MAX);
+    is_low_end(ram, threads)
+}
+
+/// Firmware and the iGPU reserve part of the RAM: an "8 GB" PC reports about 7.3..7.9 GiB.
+fn is_low_end(total_ram: u64, logical_processors: usize) -> bool {
+    total_ram < (8 << 30) + (512 << 20) || logical_processors <= 4
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn low_end_is_eight_gigabytes_or_four_threads() {
+        const GIB: u64 = 1 << 30;
+        assert!(is_low_end(4 * GIB, 8));
+        assert!(is_low_end(7 * GIB + GIB / 2, 8), "an 8 GB PC minus hardware reserve");
+        assert!(is_low_end(16 * GIB, 4), "dual core with Hyper-Threading");
+        assert!(!is_low_end(16 * GIB, 8));
+        assert!(!is_low_end(12 * GIB, 6));
+    }
 
     #[test]
     fn capture_exclusion_needs_windows_10_2004() {

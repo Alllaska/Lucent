@@ -84,6 +84,7 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "general", label: "settings.hideFullscreen", hint: "settings.hideFullscreenHint" },
   { tab: "general", label: "settings.macosWindowAnimation", hint: "settings.macosWindowAnimationHint" },
   { tab: "general", label: "settings.launchAtLogin" },
+  { tab: "general", label: "settings.ecoMode", hint: "settings.ecoModeHint" },
   { tab: "general", label: "settings.language" },
   { tab: "general", label: "settings.supportLabel", hint: "settings.supportHint" },
   { tab: "appearance", label: "settings.glassStyle" },
@@ -354,6 +355,11 @@ function GeneralTab({ s }: { s: Settings }) {
         <Row label={t("settings.hideFullscreen")} hint={t("settings.hideFullscreenHint")}>
           <Toggle label={t("settings.hideFullscreen")} checked={s.hideOnFullscreen} onChange={(v) => update((x) => ({ ...x, hideOnFullscreen: v }))} />
         </Row>
+        {s.hideOnFullscreen && (
+          <Row label={t("settings.fullscreenDwell")} hint={t("settings.fullscreenDwellHint")}>
+            <Toggle label={t("settings.fullscreenDwell")} checked={s.fullscreenDwellReveal} onChange={(v) => update((x) => ({ ...x, fullscreenDwellReveal: v }))} />
+          </Row>
+        )}
         <Row label={t("settings.macosWindowAnimation")} hint={t("settings.macosWindowAnimationHint")}>
           <Toggle label={t("settings.macosWindowAnimation")} checked={s.macosWindowAnimation} onChange={(v) => update((x) => ({ ...x, macosWindowAnimation: v }))} />
         </Row>
@@ -362,6 +368,9 @@ function GeneralTab({ s }: { s: Settings }) {
         </div>
         <Row label={t("settings.launchAtLogin")}>
           <Toggle label={t("settings.launchAtLogin")} checked={s.launchAtLogin} onChange={(v) => update((x) => ({ ...x, launchAtLogin: v }))} />
+        </Row>
+        <Row label={t("settings.ecoMode")} hint={t("settings.ecoModeHint")}>
+          <Toggle label={t("settings.ecoMode")} checked={s.ecoMode} onChange={(v) => update((x) => ({ ...x, ecoMode: v }))} />
         </Row>
       </Section>
       <Section span={1} title={t("settings.taskbar")} description={t("settings.taskbarDesc")}>
@@ -1285,7 +1294,7 @@ export function SettingsModal() {
         <nav
           data-tauri-drag-region
           aria-label={t("settings.title")}
-          className="lgs-glass relative m-3 flex w-[228px] shrink-0 flex-col gap-3 rounded-[20px] p-3"
+          className="lgs-glass lgs-side relative m-3 flex w-[228px] shrink-0 flex-col gap-3 rounded-[20px] p-3"
         >
           <div data-tauri-drag-region className="flex items-center gap-2 px-1 pt-0.5">
             <img src="/favicon.svg" alt="" width={26} height={26} className="rounded-[7px]" draggable={false} />
@@ -1384,7 +1393,7 @@ export function SettingsModal() {
         </nav>
 
         {/* ------------------------------------------------ bento canvas */}
-        <div className="relative flex min-w-0 flex-1 flex-col">
+        <div className="lgs-main relative flex min-w-0 flex-1 flex-col">
           <div data-tauri-drag-region className="flex items-center gap-3 pb-3 pl-2 pr-4 pt-5">
             <h2 data-tauri-drag-region className="m-0 min-w-0 flex-1 truncate text-[20px] font-bold tracking-tight" style={{ textShadow: "var(--g-title-shadow)" }}>
               {t(current?.label ?? "settings.title")}

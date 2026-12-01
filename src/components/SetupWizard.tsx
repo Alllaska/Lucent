@@ -1,24 +1,26 @@
 // First-launch Setup Wizard (`?window=setup`, created on demand like Settings, destroyed on close).
-// One floating glass card, three slides: language, dock tint + adaptive colour sync, window motion.
+// One floating glass card, four slides: language, dock tint + adaptive colour sync, dock size +
+// fullscreen auto-hide, window motion.
 // Every pick is saved at once, so the real dock behind the card previews it live. The copy is English
 // until a language is picked, then follows it (French fully; the other languages fall back to English
 // for these strings). « Get Started » saves `hasCompletedSetup`; closing early brings it back next launch.
 
-import { AppWindow, Droplet, Music } from "lucide-react";
+import { AppWindow, Droplet, Gamepad2, Music } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { LiquidGlassToggle } from "./LiquidGlassToggle";
-import { GLASS_TINTS, GLASS_TINT_ORDER } from "../engine/ThemeEngine";
+import { GLASS_TINTS, GLASS_TINT_ORDER, SIZES, SIZE_ORDER } from "../engine/ThemeEngine";
 import { I18nProvider, LANGUAGES, useI18n, type TranslationKey } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { ipc } from "../lib/ipc";
 import type { Language, Settings, WindowAnimationStyle } from "../types/winglass";
 
-const STEPS = 3;
+const STEPS = 4;
 const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "pt", "de", "it", "ru", "tr", "ar", "ja", "ko", "zh"];
 const MOTIONS: Exclude<WindowAnimationStyle, "none">[] = ["genie", "warp", "pop", "glide"];
 const HEADS: Array<[TranslationKey, TranslationKey]> = [
   ["setup.lang.title", "setup.lang.subtitle"],
   ["setup.style.title", "setup.style.subtitle"],
+  ["setup.dock.title", "setup.dock.subtitle"],
   ["setup.motion.title", "setup.motion.subtitle"],
 ];
 
@@ -95,7 +97,7 @@ function Wizard({ s, onLanguage }: { s: Settings; onLanguage: (id: Language) => 
           <h1 className="m-0 text-[26px] font-bold tracking-tight">{t(HEADS[step][0])}</h1>
           <p className="m-0 mt-1 text-[13.5px] lb-muted">{t(HEADS[step][1])}</p>
           <div className="mt-5 min-h-0 flex-1">
-            {step === 0 ? <LanguageSlide current={s.language} onPick={onLanguage} /> : step === 1 ? <StyleSlide s={s} /> : <MotionSlide s={s} />}
+            {step === 0 ? <LanguageSlide current={s.language} onPick={onLanguage} /> : step === 1 ? <StyleSlide s={s} /> : step === 2 ? <DockSlide s={s} /> : <MotionSlide s={s} />}
           </div>
         </section>
 
@@ -190,6 +192,45 @@ function StyleSlide({ s }: { s: Settings }) {
           iconOff={<Droplet strokeWidth={2.6} />}
           iconOn={<Music strokeWidth={2.6} />}
           onChange={(v) => save((x) => ({ ...x, musicAmbiance: v }))}
+        />
+      </div>
+    </>
+  );
+}
+
+/** Dock size (4 presets, synced with Settings › Apparence) and the fullscreen auto-hide card. */
+function DockSlide({ s }: { s: Settings }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <div role="radiogroup" aria-label={t("settings.dockHeight")} className="grid grid-cols-4 gap-2.5">
+        {SIZE_ORDER.map((id) => (
+          <button
+            key={id}
+            role="radio"
+            aria-checked={s.size === id}
+            className="lgw-choice lb-focus flex min-w-0 flex-col items-center gap-2.5 rounded-[18px] px-2 pb-2.5 pt-3.5"
+            onClick={() => save((x) => ({ ...x, size: id }))}
+          >
+            {/* The capsule drawn at half its real height, so the four sizes compare at a glance. */}
+            <span aria-hidden="true" className="block w-[86%] rounded-full" style={{ height: SIZES[id].height / 2, background: "rgb(255 255 255 / 0.16)", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.22)" }} />
+            <span className="block w-full truncate text-center text-[13px] font-semibold">{t(`size.${id}`)}</span>
+            <span className="block text-[11px] tabular-nums lb-muted">{SIZES[id].height}px</span>
+          </button>
+        ))}
+      </div>
+      <div className="lgw-choice mt-5 flex items-center gap-4 rounded-[20px] px-4 py-3.5">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13.5px] font-semibold">{t("setup.fullscreen.label")}</div>
+          <div className="mt-0.5 text-[11.5px] lb-muted">{t("setup.fullscreen.hint")}</div>
+        </div>
+        <LiquidGlassToggle
+          size={34}
+          label={t("setup.fullscreen.label")}
+          checked={s.hideOnFullscreen}
+          iconOff={<Gamepad2 strokeWidth={2.6} />}
+          iconOn={<Gamepad2 strokeWidth={2.6} />}
+          onChange={(v) => save((x) => ({ ...x, hideOnFullscreen: v }))}
         />
       </div>
     </>

@@ -7,11 +7,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
 import { useHitRegion } from "../lib/hitRegions";
-import { ipc, subscribe } from "../lib/ipc";
+import { ipc, on } from "../lib/ipc";
 import type { ToastSpec } from "../types/winglass";
 
 const MAX_VISIBLE = 3;
 const DEFAULT_DURATION = 8000;
+/** Empty this long (fade done, no toast arriving) -> the window closes. */
+const IDLE_CLOSE_MS = 3000;
 
 const KIND: Record<NonNullable<ToastSpec["kind"]>, { icon: LucideIcon; color: string }> = {
   calendar: { icon: CalendarDays, color: "var(--lb-red)" },
@@ -135,18 +137,33 @@ export function ToastOverlay() {
     window.setTimeout(() => setToasts((list) => list.filter((t) => t.key !== key)), 220);
   }, []);
 
-  useEffect(
-    () =>
-      subscribe("toast:push", (spec) => {
-        setToasts((list) => {
-          // Replace an existing toast with the same id instead of stacking duplicates.
-          const rest = list.filter((t) => t.id !== spec.id);
-          const next = [...rest, { ...spec, key: `${spec.id}-${Date.now()}`, leaving: false }];
-          return next.slice(-MAX_VISIBLE);
-        });
-      }),
-    [],
-  );
+  useEffect(() => {
+    let alive = true;
+    const add = (spec: ToastSpec) =>
+      setToasts((list) => {
+        // Replace an existing toast with the same id instead of stacking duplicates.
+        const rest = list.filter((t) => t.id !== spec.id);
+        const next = [...rest, { ...spec, key: `${spec.id}-${Date.now()}`, leaving: false }];
+        return next.slice(-MAX_VISIBLE);
+      });
+    // This window is created by the first toast: take the ones pushed before the listener existed.
+    const unlisten = on("toast:push", add);
+    void unlisten
+      .then(() => ipc.toastTakePending())
+      .then((pending) => alive && pending.forEach(add))
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+      void unlisten.then((off) => off());
+    };
+  }, []);
+
+  // Nothing left on screen: the window (a whole WebView2 renderer) is destroyed until the next toast.
+  useEffect(() => {
+    if (toasts.length > 0) return;
+    const timer = window.setTimeout(() => void ipc.toastIdle().catch(() => undefined), IDLE_CLOSE_MS);
+    return () => window.clearTimeout(timer);
+  }, [toasts.length]);
 
   // Bottom and side docks: the toast window sits low on the screen, cards stack upward.
   const fromBelow = position !== "top";

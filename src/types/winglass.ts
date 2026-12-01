@@ -6,7 +6,8 @@ import type { LucideIcon } from "lucide-react";
 // ---------------------------------------------------------------- themes & sizes
 
 export type ThemeId = "liquid-glass" | "matte-glass" | "midnight" | "white" | "black";
-export type SizePreset = "compact" | "medium" | "large";
+/** Extra small · Small (`compact`, its historic id) · Medium · Large. */
+export type SizePreset = "xs" | "compact" | "medium" | "large";
 export type DockPosition = "bottom" | "top" | "left" | "right";
 export type TaskbarMode = "native" | "auto_hide" | "completely_hidden";
 export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh";
@@ -36,7 +37,10 @@ export interface ThemeTokens {
 export interface SizeTokens {
   id: SizePreset;
   height: number;
+  /** Vertical capsule padding (card height = height − 2 × padding). */
   padding: number;
+  /** Horizontal capsule padding (along the bar). */
+  padX: number;
   gap: number;
   unit: number;
   radius: number;
@@ -90,6 +94,8 @@ export interface Settings {
   monitor: string | null;
   taskbarMode: TaskbarMode;
   hideOnFullscreen: boolean;
+  /** Over a fullscreen app, a still cursor resting 650 ms at the docked edge peeks the dock (off by default). */
+  fullscreenDwellReveal: boolean;
   /** « Masquer automatiquement le dock »: slides away when the cursor leaves, back at the screen edge. */
   autoHideDock: boolean;
   /** macOS genie when a dock window minimizes / restores; off = Windows' own animation. */
@@ -102,6 +108,8 @@ export interface Settings {
   simulation: boolean;
   doNotDisturb: boolean;
   launchAtLogin: boolean;
+  /** « Mode économie (PC peu puissant) »: glass at 15 fps, slower hardware sampling. On by default on a low-end PC. */
+  ecoMode: boolean;
   accent: string;
   language: Language;
   /** « Clair ↔ Givré »: 0 ultra-clear optical glass .. 1 deep matte frost (liquid-glass themes). */

@@ -28,25 +28,7 @@
         "minimizable": false,
         "focus": false,
         "visible": false,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,AutofillServerCommunication --disable-background-networking --disable-default-apps --disable-extensions --disable-sync --disable-component-update --js-flags=\"--max-old-space-size=48\""
-      },
-      {
-        "label": "toast",
-        "title": "WinGlass notifications",
-        "url": "index.html?window=toast",
-        "width": 440,
-        "height": 380,
-        "decorations": false,
-        "transparent": true,
-        "alwaysOnTop": true,
-        "skipTaskbar": true,
-        "shadow": false,
-        "resizable": false,
-        "maximizable": false,
-        "minimizable": false,
-        "focus": false,
-        "visible": false,
-        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,AutofillServerCommunication --disable-background-networking --disable-default-apps --disable-extensions --disable-sync --disable-component-update --js-flags=\"--max-old-space-size=48\""
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,Translate,AutofillServerCommunication --disable-background-networking --disable-default-apps --disable-extensions --disable-sync --disable-component-update --js-flags=\"--max-old-space-size=48\" --enable-features=NetworkServiceInProcess2"
       }
     ],
     "security": {

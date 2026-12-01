@@ -340,8 +340,9 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
           onClick={() => !preview && state.available && setOpen((o) => !o)}
           onWheel={onCardWheel}
           className="cursor-pointer gap-2"
+          fit="icon"
         >
-          <div data-testid="volume-widget" className={`flex w-full min-w-0 items-center gap-2 ${wide ? "" : "justify-center"}`}>
+          <div data-testid="volume-widget" className={`flex min-w-0 items-center gap-2 ${wide ? "w-full" : "justify-center"}`}>
             <VolumeGlyph level={state.available ? level : "muted"} size={wide ? 18 : 17} />
             {wide ? (
               <div className="min-w-0 flex-1 leading-tight">
