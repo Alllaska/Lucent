@@ -1,7 +1,8 @@
-// The Windows button at the far left of the dock, right against the app icons, and its system
-// menu: connectivity tiles (Wi-Fi, Ethernet, Bluetooth), Mode Clear / Ambiance Musique / Do not
-// disturb switches, winglass and Windows settings, and power (lock, sleep, restart and shut down,
-// the last two behind an in-menu confirmation). Closes on an outside click or Escape.
+// The Windows button at the far left of the dock, right against the app icons, and its menu laid out
+// like the Windows 11 Start menu in glass: app search on top, the WinGlass pins as an « Épinglé » grid,
+// a row of quick buttons (network, Bluetooth, Mode Clear, Ambiance Musique, Do not disturb, Windows
+// settings), and the user + power footer (lock, sleep, restart and shut down, the last two behind an
+// in-menu confirmation). Closes on an outside click or Escape.
 
 import {
   ArrowLeft,
@@ -16,32 +17,42 @@ import {
   PanelsTopLeft,
   Power,
   RotateCcw,
+  Search,
   Settings,
   SlidersHorizontal,
+  User,
   Wifi,
   WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { AppIcon } from "./AppIcon";
+import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { Popover, openSettings } from "./ui";
 import { useI18n } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { errorMessage, ipc } from "../lib/ipc";
 import { useRadios } from "../widgets/SystemWidgets";
+import { THEMES } from "../engine/ThemeEngine";
+import type { AppHit } from "../types/winglass";
 
 /** Icons share one stroke weight across the button and the menu. */
 const STROKE = 1.75;
-/** Menu surface: radius 20, padding 10 -> inner tiles and rows use 20 - 10 = 10. */
-const RADIUS = 20;
-const PAD = 10;
+/** Start-menu surface: radius 24, padding 14 -> inner tiles and rows use 24 - 14 = 10. */
+const RADIUS = 24;
+const PAD = 14;
 const INNER = RADIUS - PAD;
+/** Width of the Start-style menu (the native-options list keeps the same card). */
+const MENU_WIDTH = 540;
+/** Pinned grid: 6 columns x 2 rows, like the Windows 11 Start menu. */
+const PINNED_MAX = 12;
 
 const SURFACE: CSSProperties = {
   borderRadius: RADIUS,
   padding: PAD,
   background: "var(--lb-menu)",
-  border: "1px solid rgb(255 255 255 / 0.12)",
-  boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.08), var(--lb-shadow)",
+  border: "1px solid rgb(255 255 255 / 0.14)",
+  boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.16), inset 0 0 0 1px rgb(255 255 255 / 0.03), var(--lb-shadow)",
   backdropFilter: "blur(30px) saturate(170%)",
   WebkitBackdropFilter: "blur(30px) saturate(170%)",
 };
@@ -102,105 +113,55 @@ export function WindowsGlyph({ size }: { size: number }) {
   );
 }
 
-function SectionLabel({ children }: { children: ReactNode }) {
-  return <div className="px-1.5 pb-1.5 pt-2 text-[10.5px] font-semibold uppercase tracking-[0.06em] lb-muted">{children}</div>;
-}
-
-function Tile(props: {
-  icon: LucideIcon;
-  label: string;
-  status: string;
-  on: boolean | null;
-  busy?: boolean;
-  onClick: () => void;
-  settingsLabel: string;
-  onSettings: () => void;
-  testId: string;
-}) {
-  const { icon: Icon, label, status, on, busy, onClick, settingsLabel, onSettings, testId } = props;
-  const active = on === true;
-  return (
-    <div
-      className="relative min-w-0"
-      style={{
-        borderRadius: INNER,
-        background: active ? "var(--lb-accent)" : "var(--lb-card)",
-        color: active ? "#fff" : on === null ? "var(--lb-faint)" : "var(--lb-text)",
-        boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.06)",
-        transition: "background-color 160ms ease",
-        opacity: busy ? 0.65 : 1,
-      }}
-    >
-      <button
-        data-testid={testId}
-        className="lb-focus flex w-full min-w-0 flex-col items-start gap-1.5 border-none bg-transparent p-2.5 pr-7 text-left"
-        style={{ borderRadius: INNER, color: "inherit" }}
-        aria-pressed={on === null ? undefined : active}
-        aria-label={`${label} · ${status}`}
-        disabled={busy}
-        onClick={onClick}
-      >
-        <Icon size={17} strokeWidth={STROKE} />
-        <span className="w-full min-w-0 leading-tight">
-          <span className="block truncate text-[12px] font-semibold">{label}</span>
-          <span className="block truncate text-[10.5px]" style={{ opacity: 0.78 }}>{status}</span>
-        </span>
-      </button>
-      <button
-        className="lb-icon-btn lb-focus absolute right-1 top-1 h-6 w-6"
-        style={{ borderRadius: INNER - 4, color: "inherit" }}
-        title={settingsLabel}
-        aria-label={settingsLabel}
-        onClick={onSettings}
-      >
-        <ChevronRight size={14} strokeWidth={STROKE} />
-      </button>
-    </div>
-  );
-}
-
-function SwitchRow(props: { icon: LucideIcon; label: string; hint: string; checked: boolean; onChange: (v: boolean) => void; testId: string }) {
-  const { icon: Icon, label, hint, checked, onChange, testId } = props;
+/** One app in the « Épinglé » grid / search results: icon over a two-line-max name, like Start. */
+function AppCell({ name, iconKey, onClick, active, testId }: { name: string; iconKey: string; onClick: () => void; active?: boolean; testId: string }) {
   return (
     <button
-      role="switch"
-      aria-checked={checked}
       data-testid={testId}
-      className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-1.5 text-left"
-      style={{ borderRadius: INNER }}
-      onClick={() => onChange(!checked)}
+      data-active={active || undefined}
+      title={name}
+      className="lb-row lb-focus flex min-w-0 flex-col items-center gap-1.5 border-none bg-transparent px-1 pb-1.5 pt-2.5"
+      style={{ borderRadius: INNER, color: "var(--lb-text)" }}
+      onClick={onClick}
     >
-      <Icon size={16} strokeWidth={STROKE} className="shrink-0" style={{ color: checked ? "var(--lb-accent)" : "var(--lb-muted)" }} />
-      <span className="min-w-0 flex-1 leading-tight">
-        <span className="block truncate text-[12px] font-medium">{label}</span>
-        <span className="block truncate text-[10.5px] lb-muted">{hint}</span>
-      </span>
-      <span
-        aria-hidden
-        className="relative h-[18px] w-[30px] shrink-0 rounded-full"
-        style={{ background: checked ? "var(--lb-accent)" : "var(--lb-track)", transition: "background-color 160ms ease" }}
-      >
-        <span
-          className="absolute top-[2px] h-[14px] w-[14px] rounded-full bg-white"
-          style={{ left: checked ? 14 : 2, transition: "left 180ms cubic-bezier(0.3, 0.9, 0.3, 1.2)" }}
-        />
-      </span>
+      <AppIcon iconKey={iconKey} size={30} />
+      <span className="line-clamp-2 w-full text-center text-[11px] leading-tight">{name}</span>
     </button>
   );
 }
 
-function LinkRow(props: { icon: LucideIcon; label: string; onClick: () => void; testId: string }) {
-  const { icon: Icon, label, onClick, testId } = props;
+/** Round glass quick button (network, Bluetooth, the WinGlass switches): lit with the accent when on. */
+function QuickButton(props: { icon: LucideIcon; label: string; on: boolean | null; busy?: boolean; onClick: () => void; testId: string }) {
+  const { icon: Icon, label, on, busy, onClick, testId } = props;
+  const active = on === true;
   return (
     <button
       data-testid={testId}
-      className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-1.5 text-left"
-      style={{ borderRadius: INNER }}
+      title={label}
+      aria-label={label}
+      aria-pressed={on === null ? undefined : active}
+      disabled={busy}
+      className="lb-focus flex h-9 min-w-0 flex-1 items-center justify-center border-none"
+      style={{
+        borderRadius: 999,
+        background: active ? "var(--lb-accent)" : "var(--lb-card)",
+        color: active ? "#fff" : on === null ? "var(--lb-faint)" : "var(--lb-text)",
+        boxShadow: active ? "inset 0 1px 0 rgb(255 255 255 / 0.3)" : "inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.1)",
+        opacity: busy ? 0.6 : 1,
+        transition: "background-color 160ms ease",
+      }}
       onClick={onClick}
     >
-      <Icon size={16} strokeWidth={STROKE} className="shrink-0 lb-muted" />
-      <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{label}</span>
-      <ChevronRight size={14} strokeWidth={STROKE} className="shrink-0 lb-faint" />
+      <Icon size={16} strokeWidth={STROKE} />
+    </button>
+  );
+}
+
+/** Footer icon button (WinGlass settings, native options, power). */
+function FooterButton({ icon: Icon, label, onClick, testId, expanded }: { icon: LucideIcon; label: string; onClick: () => void; testId: string; expanded?: boolean }) {
+  return (
+    <button data-testid={testId} title={label} aria-label={label} aria-expanded={expanded} className="lb-icon-btn lb-focus h-9 w-9" style={{ borderRadius: INNER }} onClick={onClick}>
+      <Icon size={17} strokeWidth={STROKE} />
     </button>
   );
 }
@@ -250,11 +211,45 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
   const [confirm, setConfirm] = useState<"restart" | "shutdown" | null>(null);
   const [view, setView] = useState<"main" | "winx">("main");
   const [powerOpen, setPowerOpen] = useState(false);
+  const [powerMenu, setPowerMenu] = useState(false);
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<AppHit[]>([]);
+  const [pinned, setPinned] = useState<{ name: string; path: string; iconKey: string }[]>([]);
+  const [userName, setUserName] = useState("");
   const firstRef = useRef<HTMLDivElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    firstRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    // Start opens with the caret in the search box; the native-options list focuses its first row.
+    if (view === "main") searchRef.current?.focus({ preventScroll: true });
+    else firstRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
   }, [view]);
+
+  useEffect(() => {
+    // Pins in their saved order (the dock lists them first), at most two rows.
+    void ipc
+      .listApps()
+      .then((apps) => setPinned(apps.flatMap((a) => (a.pinnedPath ? [{ name: a.name, path: a.pinnedPath, iconKey: a.iconKey }] : [])).slice(0, PINNED_MAX)))
+      .catch(() => undefined);
+    void ipc.userDisplayName().then(setUserName).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) return;
+    let alive = true;
+    // Short debounce: the index answers fast, this only spares a call per keystroke.
+    const timer = window.setTimeout(() => {
+      void ipc
+        .searchInstalledApps(q)
+        .then((r) => alive && setResults(r))
+        .catch(() => alive && setResults([]));
+    }, 90);
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [query]);
 
   const winx = (id: string, label: string) => {
     onClose();
@@ -337,121 +332,173 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
     );
   }
 
+  const launch = (path: string) => {
+    onClose();
+    ipc.launchApp(path).catch((err) => void ipc.pushToast({ id: `launch-${path}`, kind: "system", title: t("sysmenu.failed", { action: path }), subtitle: errorMessage(err) }));
+  };
+  const hits = query.trim() ? results : null;
+
   return (
-    <div role="dialog" aria-label={t("sysmenu.title")} data-testid="system-menu">
-      <div ref={firstRef}>
-        <SectionLabel>{t("sysmenu.connectivity")}</SectionLabel>
-        <div className="grid grid-cols-3 gap-1.5">
-          <Tile
-            testId="sysmenu-wifi"
-            icon={wifi === false ? WifiOff : Wifi}
-            label={t("sysmenu.wifi")}
-            status={wifiStatus}
-            on={wifi}
-            busy={busy === "wifi"}
-            onClick={() => void toggle("wifi")}
-            settingsLabel={t("sysmenu.openSettings", { label: t("sysmenu.wifi") })}
-            onSettings={() => settingsPage("ms-settings:network-wifi")}
-          />
-          <Tile
-            testId="sysmenu-ethernet"
-            icon={EthernetPort}
-            label={t("sysmenu.ethernet")}
-            status={ethernet ? t("sysmenu.connected") : t("sysmenu.disconnected")}
-            on={ethernet}
-            onClick={() => settingsPage("ms-settings:network-ethernet")}
-            settingsLabel={t("sysmenu.openSettings", { label: t("sysmenu.ethernet") })}
-            onSettings={() => settingsPage("ms-settings:network-ethernet")}
-          />
-          <Tile
-            testId="sysmenu-bluetooth"
-            icon={Bluetooth}
-            label={t("sysmenu.bluetooth")}
-            status={bluetooth === null ? t("sysmenu.unavailable") : bluetooth ? t("sysmenu.on") : t("sysmenu.off")}
-            on={bluetooth}
-            busy={busy === "bluetooth"}
-            onClick={() => void toggle("bluetooth")}
-            settingsLabel={t("sysmenu.openSettings", { label: t("sysmenu.bluetooth") })}
-            onSettings={() => settingsPage("ms-settings:bluetooth")}
-          />
-        </div>
+    <div role="dialog" aria-label={t("sysmenu.title")} data-testid="system-menu" className="relative">
+      {/* Search, as on Start: typing switches the grid to matching apps; Enter opens the first. */}
+      <label className="flex h-10 items-center gap-2.5 rounded-full px-4" style={{ background: "rgb(0 0 0 / 0.22)", boxShadow: "inset 0 1px 2px rgb(0 0 0 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.1)" }}>
+        <Search size={16} strokeWidth={2.2} className="shrink-0" style={{ color: "var(--lb-accent)" }} />
+        <input
+          ref={searchRef}
+          data-testid="sysmenu-search"
+          value={query}
+          spellCheck={false}
+          placeholder={t("sysmenu.searchPlaceholder")}
+          aria-label={t("sysmenu.searchPlaceholder")}
+          className="min-w-0 flex-1 border-none bg-transparent text-[13px] outline-none placeholder:text-[var(--lb-muted)]"
+          style={{ color: "var(--lb-text)" }}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && hits?.[0]) launch(hits[0].path);
+            if (e.key === "Escape" && query) {
+              e.preventDefault();
+              e.stopPropagation();
+              setQuery("");
+            }
+          }}
+        />
+      </label>
+
+      <div className="flex items-baseline px-2 pb-1 pt-4">
+        <span className="flex-1 text-[13px] font-semibold">{hits ? t("sysmenu.results") : t("sysmenu.pinned")}</span>
+      </div>
+      <div className="grid min-h-[176px] grid-cols-6 content-start gap-1" role="list">
+        {hits
+          ? hits.slice(0, PINNED_MAX).map((hit, i) => <AppCell key={hit.path} testId="sysmenu-hit" name={hit.name} iconKey={hit.path} active={i === 0} onClick={() => launch(hit.path)} />)
+          : pinned.map((app) => <AppCell key={app.path} testId="sysmenu-pin" name={app.name} iconKey={app.iconKey} onClick={() => launch(app.path)} />)}
+        {(hits ? hits.length === 0 : pinned.length === 0) && (
+          <div className="col-span-6 px-2 py-6 text-center text-[12px] lb-muted">{hits ? t("search.noResults") : t("sysmenu.noPins")}</div>
+        )}
       </div>
 
-      <SectionLabel>{t("sysmenu.appearance")}</SectionLabel>
-      <SwitchRow
-        testId="sysmenu-clear"
-        icon={PanelsTopLeft}
-        label={t("sysmenu.clear")}
-        hint={t("sysmenu.clearHint")}
-        checked={settings?.clearMode ?? false}
-        onChange={(v) => void patchSettings((s) => ({ ...s, clearMode: v }))}
-      />
-      <SwitchRow
-        testId="sysmenu-ambiance"
-        icon={Music2}
-        label={t("sysmenu.ambiance")}
-        hint={t("sysmenu.ambianceHint")}
-        checked={settings?.musicAmbiance ?? false}
-        onChange={(v) => void patchSettings((s) => ({ ...s, musicAmbiance: v }))}
-      />
-      <SwitchRow
-        testId="sysmenu-dnd"
-        icon={Moon}
-        label={t("sysmenu.dnd")}
-        hint={t("sysmenu.dndHint")}
-        checked={settings?.doNotDisturb ?? false}
-        onChange={(v) => void patchSettings((s) => ({ ...s, doNotDisturb: v }))}
-      />
+      {/* WinGlass quick buttons: one glass row instead of the old tiles and switches. */}
+      <div className="mt-2 flex gap-1.5 px-1" role="group" aria-label={t("sysmenu.connectivity")}>
+        {ethernet ? (
+          <QuickButton testId="sysmenu-ethernet" icon={EthernetPort} label={`${t("sysmenu.ethernet")} · ${t("sysmenu.connected")}`} on onClick={() => settingsPage("ms-settings:network-ethernet")} />
+        ) : (
+          <QuickButton testId="sysmenu-wifi" icon={wifi === false ? WifiOff : Wifi} label={`${t("sysmenu.wifi")} · ${wifiStatus}`} on={wifi} busy={busy === "wifi"} onClick={() => void toggle("wifi")} />
+        )}
+        <QuickButton
+          testId="sysmenu-bluetooth"
+          icon={Bluetooth}
+          label={`${t("sysmenu.bluetooth")} · ${bluetooth === null ? t("sysmenu.unavailable") : bluetooth ? t("sysmenu.on") : t("sysmenu.off")}`}
+          on={bluetooth}
+          busy={busy === "bluetooth"}
+          onClick={() => void toggle("bluetooth")}
+        />
+        <QuickButton testId="sysmenu-clear" icon={PanelsTopLeft} label={`${t("sysmenu.clear")} · ${t("sysmenu.clearHint")}`} on={settings?.clearMode ?? false} onClick={() => void patchSettings((x) => ({ ...x, clearMode: !x.clearMode }))} />
+        <QuickButton testId="sysmenu-ambiance" icon={Music2} label={`${t("sysmenu.ambiance")} · ${t("sysmenu.ambianceHint")}`} on={settings?.musicAmbiance ?? false} onClick={() => void patchSettings((x) => ({ ...x, musicAmbiance: !x.musicAmbiance }))} />
+        <QuickButton testId="sysmenu-dnd" icon={Moon} label={`${t("sysmenu.dnd")} · ${t("sysmenu.dndHint")}`} on={settings?.doNotDisturb ?? false} onClick={() => void patchSettings((x) => ({ ...x, doNotDisturb: !x.doNotDisturb }))} />
+        <QuickButton testId="sysmenu-windows-settings" icon={Settings} label={t("sysmenu.windowsSettings")} on={false} onClick={() => settingsPage("ms-settings:")} />
+      </div>
 
-      <SectionLabel>{t("sysmenu.settings")}</SectionLabel>
-      <LinkRow
-        testId="sysmenu-winglass-settings"
-        icon={SlidersHorizontal}
-        label={t("sysmenu.winglassSettings")}
-        onClick={() => {
-          onClose();
-          openSettings("general");
-        }}
-      />
-      <LinkRow testId="sysmenu-windows-settings" icon={Settings} label={t("sysmenu.windowsSettings")} onClick={() => settingsPage("ms-settings:")} />
-      <LinkRow testId="sysmenu-winx" icon={LayoutGrid} label={t("sysmenu.winx")} onClick={() => setView("winx")} />
+      {/* Footer band, as on Start: the user on the left, settings and power on the right. */}
+      <div className="-mx-[14px] -mb-[14px] mt-3 flex items-center gap-1 px-4 py-2.5" style={{ background: "rgb(0 0 0 / 0.2)", borderTop: "1px solid rgb(255 255 255 / 0.08)", borderRadius: `0 0 ${RADIUS}px ${RADIUS}px` }}>
+        <button
+          data-testid="sysmenu-account"
+          className="lb-row lb-focus flex min-w-0 items-center gap-2.5 border-none bg-transparent py-1 pl-1 pr-3"
+          style={{ borderRadius: 999, color: "var(--lb-text)" }}
+          title={t("sysmenu.account")}
+          onClick={() => settingsPage("ms-settings:yourinfo")}
+        >
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: "rgb(255 255 255 / 0.85)", color: "#3a3a40" }}>
+            <User size={17} strokeWidth={2.2} />
+          </span>
+          <span className="truncate text-[12.5px] font-medium">{userName}</span>
+        </button>
+        <span className="flex-1" />
+        <FooterButton testId="sysmenu-winglass-settings" icon={SlidersHorizontal} label={t("sysmenu.winglassSettings")} onClick={() => { onClose(); openSettings("general"); }} />
+        <FooterButton testId="sysmenu-winx" icon={LayoutGrid} label={t("sysmenu.winx")} onClick={() => setView("winx")} />
+        <FooterButton testId="sysmenu-power" icon={Power} label={t("sysmenu.power")} expanded={powerMenu} onClick={() => { setPowerMenu((o) => !o); setConfirm(null); }} />
+      </div>
 
-      <div className="mx-1.5 mb-1 mt-2 h-px" style={{ background: "var(--lb-track)" }} />
-      {confirm ? (
-        <div data-testid="sysmenu-confirm" className="px-1.5 pb-1 pt-1.5" role="alertdialog" aria-label={t(`sysmenu.${confirm}`)}>
-          <div className="pb-2.5 text-[12px] leading-snug">{confirm === "restart" ? t("sysmenu.confirmRestart") : t("sysmenu.confirmShutdown")}</div>
-          <div className="flex items-center justify-end gap-3">
-            <button data-testid="sysmenu-confirm-cancel" className="lb-focus border-none bg-transparent px-1 py-1 text-[12px] lb-muted" onClick={() => setConfirm(null)} autoFocus>
-              {t("sysmenu.cancel")}
-            </button>
-            <button
-              data-testid="sysmenu-confirm-ok"
-              className="lb-focus border-none px-3 py-1.5 text-[12px] font-semibold"
-              style={{ borderRadius: INNER - 2, background: "var(--lb-red)", color: "#fff" }}
-              onClick={() => power(confirm)}
-            >
-              {t(`sysmenu.${confirm}`)}
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="grid grid-cols-4 gap-1" aria-label={t("sysmenu.power")} role="group">
-          {powerItems.map(({ kind, icon: Icon }) => (
-            <button
-              key={kind}
-              data-testid={`sysmenu-${kind}`}
-              title={kind === "sleep" ? t("sysmenu.sleepFull") : undefined}
-              aria-label={kind === "sleep" ? t("sysmenu.sleepFull") : undefined}
-              className="lb-row lb-focus flex min-w-0 flex-col items-center gap-1 border-none bg-transparent px-1 py-2"
-              style={{ borderRadius: INNER, color: kind === "shutdown" ? "var(--lb-red)" : "var(--lb-text)" }}
-              onClick={() => (kind === "restart" || kind === "shutdown" ? setConfirm(kind) : power(kind))}
-            >
-              <Icon size={17} strokeWidth={STROKE} />
-              <span className="w-full truncate text-center text-[10.5px]">{t(`sysmenu.${kind}`)}</span>
-            </button>
-          ))}
+      {/* Power flyout above the power button, as on Start. */}
+      {powerMenu && (
+        <div data-testid="sysmenu-power-menu" role="menu" aria-label={t("sysmenu.power")} className="absolute bottom-[46px] right-0 z-10 w-[220px] p-1.5" style={{ ...SURFACE, padding: 6, borderRadius: 14 }}>
+          {confirm ? (
+            <div data-testid="sysmenu-confirm" className="px-1.5 pb-1 pt-1.5" role="alertdialog" aria-label={t(`sysmenu.${confirm}`)}>
+              <div className="pb-2.5 text-[12px] leading-snug">{confirm === "restart" ? t("sysmenu.confirmRestart") : t("sysmenu.confirmShutdown")}</div>
+              <div className="flex items-center justify-end gap-3">
+                <button data-testid="sysmenu-confirm-cancel" className="lb-focus border-none bg-transparent px-1 py-1 text-[12px] lb-muted" onClick={() => setConfirm(null)} autoFocus>
+                  {t("sysmenu.cancel")}
+                </button>
+                <button
+                  data-testid="sysmenu-confirm-ok"
+                  className="lb-focus border-none px-3 py-1.5 text-[12px] font-semibold"
+                  style={{ borderRadius: 8, background: "var(--lb-red)", color: "#fff" }}
+                  onClick={() => power(confirm)}
+                >
+                  {t(`sysmenu.${confirm}`)}
+                </button>
+              </div>
+            </div>
+          ) : (
+            powerItems.map(({ kind, icon: Icon }) => (
+              <button
+                key={kind}
+                role="menuitem"
+                data-testid={`sysmenu-${kind}`}
+                className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2.5 py-2 text-left"
+                style={{ borderRadius: 8, color: kind === "shutdown" ? "var(--lb-red)" : "var(--lb-text)" }}
+                onClick={() => (kind === "restart" || kind === "shutdown" ? setConfirm(kind) : power(kind))}
+              >
+                <Icon size={16} strokeWidth={STROKE} />
+                <span className="text-[12.5px]">{kind === "sleep" ? t("sysmenu.sleepFull") : t(`sysmenu.${kind}`)}</span>
+              </button>
+            ))
+          )}
         </div>
       )}
+    </div>
+  );
+}
+
+/**
+ * Real glass under the Start menu (glass themes): the backend captures the desktop behind the card (the
+ * panel region Settings uses; Settings keeps it while open) and this paints it blurred, saturated and
+ * dimmed by its luminance, under a light sheen and the specular rim. Until a frame lands (or without
+ * capture) the card keeps its frosted `--lb-menu` surface.
+ */
+function MenuGlass() {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [state, setState] = useState<BackdropState>("pending");
+  useEffect(() => {
+    const card = ref.current?.parentElement;
+    if (!card) return;
+    let timer = 0;
+    const send = () => {
+      window.clearTimeout(timer);
+      // After the liquid opening (440 ms): the card is scaled while it plays.
+      timer = window.setTimeout(() => {
+        const r = card.getBoundingClientRect();
+        void ipc.setMenuBackdrop([r.left, r.top, r.width, r.height]).catch(() => undefined);
+      }, 480);
+    };
+    const observer = new ResizeObserver(send);
+    observer.observe(card);
+    send();
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+      void ipc.setMenuBackdrop(null).catch(() => undefined);
+    };
+  }, []);
+  return (
+    <div
+      ref={ref}
+      aria-hidden
+      data-state={state}
+      className="lb-menu-glass lb-glass-rim pointer-events-none overflow-hidden"
+      // Inline: `.lb-glass-rim` sets `position: relative`, which would collapse the layer to 0 px.
+      style={{ position: "absolute", inset: 0, borderRadius: RADIUS }}
+    >
+      <PanelBackdrop onState={setState} />
+      <div className="lb-menu-glass-veil absolute inset-0" />
     </div>
   );
 }
@@ -460,6 +507,8 @@ export function WindowsButton() {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
+  const settings = useSettings();
+  const glass = settings ? (THEMES[settings.theme]?.usesGlassShader ?? false) && !settings.clearMode : false;
   return (
     <>
       <button
@@ -475,8 +524,11 @@ export function WindowsButton() {
       >
         <WindowsGlyph size={18} />
       </button>
-      <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={330} surface={SURFACE} testId="system-menu-popover">
-        <SystemMenuBody onClose={() => setOpen(false)} />
+      <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={MENU_WIDTH} surface={SURFACE} testId="system-menu-popover">
+        {glass && <MenuGlass />}
+        <div className="relative">
+          <SystemMenuBody onClose={() => setOpen(false)} />
+        </div>
       </Popover>
     </>
   );

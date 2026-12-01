@@ -184,6 +184,8 @@ pub fn run() {
             commands::set_telemetry_demand,
             commands::set_glass_rect,
             commands::get_glass_status,
+            commands::user_display_name,
+            commands::set_menu_backdrop,
             commands::list_apps,
             commands::pin_app,
             commands::unpin_app,

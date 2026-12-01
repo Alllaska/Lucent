@@ -201,6 +201,8 @@ const en = {
 
   // ------------------------------------------------------------ dock & context menu
   "menu.addWidgets": "Add Widgets…",
+  "settings.addWidgets": "Add widgets",
+  "settings.addWidgetsDesc": "Pick widgets from the gallery and drop them on the dock.",
   "menu.style": "Style",
   "menu.size": "Size",
   "menu.position": "Position",
@@ -685,6 +687,11 @@ const en = {
 
   "sysmenu.button": "Start and system",
   "sysmenu.title": "System",
+  "sysmenu.searchPlaceholder": "Search for apps",
+  "sysmenu.pinned": "Pinned",
+  "sysmenu.results": "Apps",
+  "sysmenu.noPins": "Right-click an app in the dock and pin it to WinGlass to see it here.",
+  "sysmenu.account": "Your account",
   "sysmenu.winx": "Native Windows options",
   "sysmenu.connectivity": "Connectivity",
   "sysmenu.wifi": "Wi-Fi",
@@ -1001,6 +1008,8 @@ const fr: Dictionary = {
 
   // ------------------------------------------------------------ dock & context menu
   "menu.addWidgets": "Ajouter des widgets...",
+  "settings.addWidgets": "Ajouter des widgets",
+  "settings.addWidgetsDesc": "Choisissez des widgets dans la galerie et ajoutez-les au dock.",
   "menu.style": "Style",
   "menu.size": "Taille",
   "menu.position": "Position",
@@ -1485,6 +1494,11 @@ const fr: Dictionary = {
 
   "sysmenu.button": "Démarrer et système",
   "sysmenu.title": "Système",
+  "sysmenu.searchPlaceholder": "Rechercher des applications",
+  "sysmenu.pinned": "Épinglé",
+  "sysmenu.results": "Applications",
+  "sysmenu.noPins": "Faites un clic droit sur une app du dock et épinglez-la à WinGlass pour la voir ici.",
+  "sysmenu.account": "Votre compte",
   "sysmenu.winx": "Options Windows natives",
   "sysmenu.connectivity": "Connectivité",
   "sysmenu.wifi": "Wi-Fi",

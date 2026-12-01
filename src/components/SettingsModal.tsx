@@ -85,6 +85,7 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "general", label: "settings.macosWindowAnimation", hint: "settings.macosWindowAnimationHint" },
   { tab: "general", label: "settings.launchAtLogin" },
   { tab: "general", label: "settings.ecoMode", hint: "settings.ecoModeHint" },
+  { tab: "widgets", label: "settings.addWidgets", hint: "settings.addWidgetsDesc" },
   { tab: "general", label: "settings.language" },
   { tab: "general", label: "settings.supportLabel", hint: "settings.supportHint" },
   { tab: "appearance", label: "settings.glassStyle" },
@@ -562,6 +563,17 @@ function WidgetsTab({ s }: { s: Settings }) {
   const methodLabel = PRAYER_METHODS.find((m) => m.id === s.prayer.method)?.label ?? String(s.prayer.method);
   return (
     <Bento>
+      <Section
+        title={t("settings.addWidgets")}
+        description={t("settings.addWidgetsDesc")}
+        aside={
+          <button data-testid="settings-add-widgets" className="lgs-primary lb-focus flex shrink-0 items-center gap-1.5 rounded-full border-none px-3.5 py-1.5 text-[12px] font-semibold" onClick={() => void ipc.openWindow("picker").catch(() => undefined)}>
+            <LayoutGrid size={13} strokeWidth={2.4} /> {t("menu.addWidgets")}
+          </button>
+        }
+      >
+        <span />
+      </Section>
       <Section
         span={1}
         title={t("settings.weather")}

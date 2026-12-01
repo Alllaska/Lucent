@@ -205,6 +205,26 @@ pub fn get_glass_status() -> String {
     graphics::status()
 }
 
+/// The Start menu's card rect (CSS px, `[x, y, w, h]`) while it is open, `None` once closed: the desktop
+/// behind it is captured so the menu is real glass.
+#[tauri::command]
+pub fn set_menu_backdrop(app: AppHandle, rect: Option<[f64; 4]>, css_width: f64) {
+    crate::win32::window_manager::set_menu_backdrop(&app, rect, css_width);
+}
+
+/// The signed-in user's display name, as the Start menu shows it ("Ayoub A"), else the account name.
+#[tauri::command]
+pub fn user_display_name() -> String {
+    use windows::Win32::Security::Authentication::Identity::{GetUserNameExW, NameDisplay};
+    let mut buf = [0u16; 256];
+    let mut len = buf.len() as u32;
+    let ok = unsafe { GetUserNameExW(NameDisplay, Some(windows::core::PWSTR(buf.as_mut_ptr())), &mut len) };
+    if ok && len > 0 {
+        return String::from_utf16_lossy(&buf[..len as usize]);
+    }
+    std::env::var("USERNAME").unwrap_or_default()
+}
+
 // ---------------------------------------------------------------------------------------------
 // Apps
 // ---------------------------------------------------------------------------------------------

@@ -76,6 +76,10 @@ export const ipc = {
   /** This window shows live telemetry (a hardware tile, Quick Toggles, the Windows menu) or no longer does. */
   setTelemetryDemand: (wanted: boolean) => invoke<void>("set_telemetry_demand", { wanted }),
   getGlassStatus: () => invoke<string>("get_glass_status"),
+  /** The signed-in user's display name, as the Windows Start menu shows it. */
+  userDisplayName: () => invoke<string>("user_display_name"),
+  /** The Start menu card's rect (CSS px) while open, null once closed: the desktop behind it is captured. */
+  setMenuBackdrop: (rect: [number, number, number, number] | null) => invoke<void>("set_menu_backdrop", { rect, cssWidth: window.innerWidth }),
 
   listApps: () => invoke<AppEntry[]>("list_apps"),
   getAppIcon: (key: string) => invoke<string | null>("get_app_icon", { key }),

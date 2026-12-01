@@ -56,6 +56,8 @@ type Drag =
 
 /** How far the music tile must be pulled out of the bar to detach. */
 const TEAR_DISTANCE = 50;
+/** A left / right dock is this much thicker than the size preset's horizontal bar. */
+const SIDE_SCALE = 1.25;
 
 /** Preview of the floating player under the cursor while the music tile is pulled out (fixed: never clipped). */
 function TearGhost(props: { x: number; y: number; out: boolean }) {
@@ -507,6 +509,9 @@ export function DockContainer() {
     ...ambientVars,
     ["--lb-radius" as string]: `${dockRadius}px`,
     ["--lb-card-radius" as string]: `${concentric(dockRadius, size.padding)}px`,
+    // Side dock: 25 % thicker than the preset (square tiles and icons grow with it; Large = 72.5 px, inside
+    // the backend's 80 px VERTICAL_THICKNESS column).
+    ...(vertical && { ["--lb-height" as string]: `${size.height * SIDE_SCALE}px`, ["--lb-icon" as string]: `${Math.round(size.icon * SIDE_SCALE)}px` }),
     height: vertical ? undefined : "var(--lb-height)",
     width: vertical ? "var(--lb-height)" : undefined,
     padding: vertical ? "var(--lb-padding-x) var(--lb-padding)" : "var(--lb-padding) var(--lb-padding-x)",

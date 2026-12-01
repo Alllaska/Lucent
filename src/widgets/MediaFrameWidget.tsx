@@ -157,11 +157,14 @@ export function MediaFrameWidget({ instance, preview }: WidgetProps) {
     if (!tile) return;
     const handle = e.currentTarget;
     handle.setPointerCapture(e.pointerId);
+    // Side dock: the tile runs down the column, so the bottom edge resizes it (same ratio: length / thickness).
+    const vertical = tile.closest('[data-orient="vertical"]') !== null;
     const { width, height } = tile.getBoundingClientRect();
-    const startX = e.clientX;
-    let next = width / height;
+    const [length, thickness] = vertical ? [height, width] : [width, height];
+    const start = vertical ? e.clientY : e.clientX;
+    let next = length / thickness;
     const move = (ev: PointerEvent) => {
-      next = Math.min(MAX_RATIO, Math.max(MIN_RATIO, (width + ev.clientX - startX) / height));
+      next = Math.min(MAX_RATIO, Math.max(MIN_RATIO, (length + (vertical ? ev.clientY : ev.clientX) - start) / thickness));
       setLiveRatio(next);
     };
     const up = () => {
@@ -186,7 +189,7 @@ export function MediaFrameWidget({ instance, preview }: WidgetProps) {
         aria-label={t("widget.media-frame.name")}
         title={t("widget.media-frame.name")}
         className="lb-card lb-frame lb-focus relative flex shrink-0 cursor-pointer items-center justify-center overflow-hidden"
-        style={{ width: side, height: "calc(var(--lb-height) - 2 * var(--lb-padding))" }}
+        style={{ width: side, height: "calc(var(--lb-height) - 2 * var(--lb-padding))", ["--frame-ratio" as string]: ratio }}
         onClick={() => !preview && setOpen((o) => !o)}
         onPointerEnter={() => setHover(true)}
         onPointerLeave={() => setHover(false)}

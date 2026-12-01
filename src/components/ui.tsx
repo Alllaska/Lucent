@@ -180,8 +180,8 @@ export function ProviderState(props: {
   );
 }
 
-const LIQUID_IN_MS = 780;
-const LIQUID_OUT_MS = 540;
+const LIQUID_IN_MS = 440;
+const LIQUID_OUT_MS = 300;
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -199,10 +199,10 @@ const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
 
 /**
  * « Verre liquide »: the tile swells, a glob of glass pulls away on a sticky neck that stretches and
- * snaps, three drops spray ahead and rain back in, and the glob spreads into the card with a jelly
- * wobble; on close it all pours back into the tile. Head + neck + drops sit in a short-lived fixed
- * layer under one SVG goo filter (blur + alpha threshold = liquid bridges), driven by the Web
- * Animations API: no React render per frame, the layer is gone once the motion ends.
+ * snaps, and the glob spreads into the card in one continuous motion (no droplets, no wobble); on close
+ * it pours back into the tile. Head + neck sit in a short-lived fixed layer under one SVG goo filter
+ * (blur + alpha threshold = liquid bridges), driven by the Web Animations API: no React render per
+ * frame, the layer is gone once the motion ends.
  */
 function LiquidFlow(props: {
   anchor: RefObject<HTMLElement | null>;
@@ -227,8 +227,8 @@ function LiquidFlow(props: {
       onDone.current();
       return;
     }
-    // Layer = both rects plus room for the blur and the drops thrown past the card.
-    const pad = 72;
+    // Layer = both rects plus room for the goo blur.
+    const pad = 32;
     const ox = Math.min(a.left, p.left) - pad;
     const oy = Math.min(a.top, p.top) - pad;
     Object.assign(el.style, {
@@ -265,81 +265,53 @@ function LiquidFlow(props: {
     const span = (cx: number, y0: number, y1: number, w: number, offset: number) =>
       rect(cx, (y0 + y1) / 2, w, Math.abs(y1 - y0), w / 2, offset);
 
-    // Head: the tile swells (anticipation), a glob pulls away stretched along its path, lands and
-    // spreads into the card, then wobbles like jelly (squash, stretch, settle).
-    const globW = Math.min(box.w * 0.42, box.h * 0.55);
-    const globH = globW * 1.22;
+    // Head: the tile swells a little, a glob pulls away along its path and spreads into the card.
+    // Sizes only grow (the glob sits between tile and card, never pinched narrower than the tile), and
+    // each pose's time is proportional to the distance it covers, so the speed carries through every
+    // pose instead of creeping then jumping (measured: 1 px then 34 px per 20 ms with fixed offsets).
+    const globW = lerp(tile.w, box.w * 0.9, 0.35);
+    const globH = lerp(tile.h, box.h * 0.8, 0.45);
     const globCy = lerp(tileEdge, into(0.32), 0.7);
-    const headFrames: Keyframe[] = [
-      rect(tileCx, tileCy, tile.w, tile.h, tileR, 0),
-      rect(tileCx, tileCy + dir * tile.h * 0.16, tile.w * 1.07, tile.h * 1.3, tile.h * 0.62, 0.12),
-      rect(lerp(tileCx, cardCx, 0.55), globCy, globW, globH, globW / 2, 0.34),
-      rect(cardCx, into(0.4), box.w * 0.86, box.h * 0.68, cardR * 1.8, 0.52),
-      rect(cardCx, cardCy + dir * box.h * 0.02, box.w * 1.045, box.h * 0.935, cardR, 0.66),
-      rect(cardCx, cardCy - dir * box.h * 0.01, box.w * 0.982, box.h * 1.03, cardR, 0.79),
-      rect(cardCx, cardCy, box.w * 1.01, box.h * 0.992, cardR, 0.9),
-      rect(cardCx, cardCy, box.w, box.h, cardR, 1),
+    type Pose = [cx: number, cy: number, w: number, h: number, r: number];
+    const poses: Pose[] = [
+      [tileCx, tileCy, tile.w, tile.h, tileR],
+      [tileCx, tileCy + dir * tile.h * 0.08, tile.w * 1.04, tile.h * 1.14, tile.h * 0.55],
+      [lerp(tileCx, cardCx, 0.55), globCy, globW, globH, Math.min(globW, globH) / 2],
+      [cardCx, into(0.42), box.w * 0.9, box.h * 0.8, cardR * 1.4],
+      [cardCx, cardCy, box.w, box.h, cardR],
     ];
+    const cost = (a: Pose, b: Pose) => Math.hypot(b[0] - a[0], b[1] - a[1]) + (Math.abs(b[2] - a[2]) + Math.abs(b[3] - a[3])) / 4;
+    const lengths = poses.slice(1).map((p, i) => cost(poses[i], p));
+    const total = lengths.reduce((s, l) => s + l, 0) || 1;
+    const at = poses.map((_, i) => lengths.slice(0, i).reduce((s, l) => s + l, 0) / total);
+    const headFrames: Keyframe[] = poses.map(([cx, cy, w, h, r], i) => rect(cx, cy, w, h, r, at[i]));
 
     // Neck: rooted in the tile, it stretches thin behind the glob, lets go of the tile and is
-    // swallowed by the card.
+    // swallowed by the card (timed on the head's poses).
     const neckCx = lerp(tileCx, cardCx, 0.3);
     const neckFrames: Keyframe[] = [
       span(tileCx, tileEdge, tileEdge, tile.w * 0.6, 0),
-      span(tileCx, tileEdge + dir * 4, tileEdge - dir * 16, tile.w * 0.52, 0.12),
-      span(neckCx, tileEdge + dir * 4, globCy, 20, 0.34),
-      span(neckCx, lerp(tileEdge, cardEdge, 0.55), into(0.3), 9, 0.5),
-      span(cardCx, into(0.05), into(0.2), 5, 0.6),
-      span(cardCx, into(0.18), into(0.2), 0, 0.68),
-      span(cardCx, into(0.18), into(0.2), 0, 1),
+      span(tileCx, tileEdge + dir * 4, tileEdge - dir * 12, tile.w * 0.5, at[1]),
+      span(neckCx, tileEdge + dir * 4, globCy, 18, at[2]),
+      span(cardCx, into(0.05), into(0.25), 6, lerp(at[2], at[3], 0.7)),
+      span(cardCx, into(0.2), into(0.22), 0, Math.min(0.98, at[3] + 0.04)),
+      span(cardCx, into(0.2), into(0.22), 0, 1),
     ];
-
-    // Drops: sprayed off the glob's leading edge (a few past the card), they rain back and merge.
-    const drops = [...el.querySelectorAll<HTMLElement>(".lb-liquid-drop")];
-    // Sprayed while the glob is still small so they fly clear of it, then they rain back as it spreads.
-    const dropSpecs = [
-      { dx: -0.32, size: 24, peak: 0.86, start: 0.14 },
-      { dx: 0.04, size: 20, peak: 1.04, start: 0.17 },
-      { dx: 0.34, size: 22, peak: 0.8, start: 0.2 },
-    ];
-    const dropFrames = dropSpecs.map(({ dx, size, peak, start }) => {
-      const at = (x: number, y: number, sx: number, sy: number) => `translate(${x - size / 2}px, ${y - size / 2}px) scale(${sx}, ${sy})`;
-      const x0 = lerp(tileCx, cardCx, 0.55) + dx * globW * 0.5;
-      const y0 = globCy + dir * globH * 0.3;
-      const x1 = cardCx + dx * box.w;
-      const yPeak = into(peak);
-      const yLand = into(peak * 0.6);
-      const land = start + 0.36;
-      return [
-        { transform: at(x0, y0, 0.2, 0.2), opacity: 1, offset: 0 },
-        { transform: at(x0, y0, 0.2, 0.2), opacity: 1, offset: start },
-        // Stretched along the flight, round at the top of the arc, squashed as it lands.
-        { transform: at(lerp(x0, x1, 0.55), lerp(y0, yPeak, 0.7), 0.8, 1.3), opacity: 1, offset: start + 0.1 },
-        { transform: at(x1, yPeak, 1, 1), opacity: 1, offset: start + 0.2 },
-        { transform: at(x1, yLand, 1.2, 0.78), opacity: 1, offset: land },
-        // Swallowed by the spreading glob: gone, so no speck is left inside the liquid.
-        { transform: at(x1, yLand, 0.2, 0.2), opacity: 0, offset: land + 0.08 },
-        { transform: at(x1, yLand, 0.2, 0.2), opacity: 0, offset: 1 },
-      ] as Keyframe[];
-    });
 
     // Layer opacity (after the goo filter): the liquid hands over to the real, translucent card.
-    const layerIn: Keyframe[] = [{ opacity: 0 }, { opacity: 0.95, offset: 0.08 }, { opacity: 0.95, offset: 0.72 }, { opacity: 0 }];
+    const layerIn: Keyframe[] = [{ opacity: 0 }, { opacity: 0.95, offset: 0.1 }, { opacity: 0.95, offset: 0.7 }, { opacity: 0 }];
     const cardIn: Keyframe[] = [
       { opacity: 0, transform: "scale(0.985)" },
-      { opacity: 0, transform: "scale(0.985)", offset: 0.62 },
+      { opacity: 0, transform: "scale(0.985)", offset: 0.55 },
       { opacity: 1, transform: "none" },
     ];
 
-    // Linear overall, eased per segment: an overall ease-out would squeeze the whole flow into its first 150 ms.
+    // One smooth curve over the whole flow, linear between poses: easing each segment made the motion
+    // stop and restart at every pose.
     const duration = closing ? LIQUID_OUT_MS : LIQUID_IN_MS;
-    // Viscous: slow out of each pose, slow into the next.
-    const segment = closing ? "cubic-bezier(0.5, 0, 0.5, 1)" : "cubic-bezier(0.37, 0, 0.25, 1)";
+    const curve = closing ? "cubic-bezier(0.4, 0, 0.7, 0.2)" : "cubic-bezier(0.25, 0.1, 0.25, 1)";
     const play = (target: Element, frames: Keyframe[], extra?: KeyframeAnimationOptions) =>
-      target.animate(
-        (closing ? backwards(frames) : frames).map((f) => ({ easing: segment, ...f })),
-        { duration, easing: "linear", fill: "both", ...extra },
-      );
+      target.animate(closing ? backwards(frames) : frames, { duration, easing: curve, fill: "both", ...extra });
 
     const head = el.querySelector<HTMLElement>(".lb-liquid-blob");
     const neck = el.querySelector<HTMLElement>(".lb-liquid-neck");
@@ -347,7 +319,6 @@ function LiquidFlow(props: {
       play(el, layerIn, { easing: "linear" }),
       ...(head ? [play(head, headFrames)] : []),
       ...(neck ? [play(neck, neckFrames)] : []),
-      ...drops.map((d, i) => play(d, dropFrames[i])),
       // Opening: the card only appears once the liquid has filled it. Closing: it leaves first.
       play(cardEl, cardIn, { fill: closing ? "forwards" : "backwards" }),
     ];
@@ -364,7 +335,6 @@ function LiquidFlow(props: {
     <div ref={layer} aria-hidden className="lb-liquid" style={{ filter: `url(#${filterId})` }}>
       <svg width="0" height="0" className="absolute">
         <filter id={filterId} x="-10%" y="-10%" width="120%" height="120%" colorInterpolationFilters="sRGB">
-          {/* Tight enough that a 14 px drop survives the threshold on its own. */}
           <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
           <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" result="goo" />
           <feComposite in="SourceGraphic" in2="goo" operator="atop" />
@@ -372,10 +342,6 @@ function LiquidFlow(props: {
       </svg>
       <div className="lb-liquid-neck" style={{ background: fill }} />
       <div className="lb-liquid-blob" style={{ background: fill }} />
-      {/* Same sizes and order as `dropSpecs`. */}
-      {[24, 20, 22].map((size, i) => (
-        <span key={i} className="lb-liquid-drop" style={{ width: size, height: size, background: fill }} />
-      ))}
     </div>
   );
 }

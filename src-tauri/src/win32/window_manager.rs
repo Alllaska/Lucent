@@ -442,6 +442,30 @@ pub fn track_panel(window: &tauri::Window) {
     graphics::set_panel(raw.0 as isize, Some(rect));
 }
 
+/// The dock's Start menu is glass too: while it is open, the desktop behind its card (`rect`, CSS px in a
+/// page `css_width` wide) is captured as the panel region. Settings owns that region while it exists, so
+/// the menu neither takes nor frees it then (it keeps its frosted fallback). `None` = the menu closed.
+pub fn set_menu_backdrop(app: &AppHandle, rect: Option<[f64; 4]>, css_width: f64) {
+    if app.get_webview_window("settings").is_some() {
+        return;
+    }
+    let Some(r) = rect else {
+        graphics::set_panel(0, None);
+        return;
+    };
+    let Some(hwnd) = app.get_webview_window("dock").and_then(|d| d.hwnd().ok()).map(|h| h.0 as isize) else { return };
+    let Some((origin, scale)) = client_mapping(hwnd, css_width) else { return };
+    let screen = RECT {
+        left: (origin.x as f64 + r[0] * scale).round() as i32,
+        top: (origin.y as f64 + r[1] * scale).round() as i32,
+        right: (origin.x as f64 + (r[0] + r[2]) * scale).round() as i32,
+        bottom: (origin.y as f64 + (r[1] + r[3]) * scale).round() as i32,
+    };
+    if screen.right > screen.left && screen.bottom > screen.top {
+        graphics::set_panel(hwnd, Some(screen));
+    }
+}
+
 /// Bookkeeping once a modal window is gone: forget its hit regions and return its memory.
 pub fn on_modal_destroyed(label: &str) {
     if label == "settings" {
