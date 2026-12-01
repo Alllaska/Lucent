@@ -1,7 +1,7 @@
 // The Windows button at the far left of the dock, right against the app icons, and its menu laid out
 // like the Windows 11 Start menu in glass: app search on top, the WinGlass pins as an « Épinglé » grid,
-// a row of quick buttons (network, Bluetooth, Mode Clear, Ambiance Musique, Do not disturb, Windows
-// settings), and the user + power footer (lock, sleep, restart and shut down, the last two behind an
+// option rows with liquid glass switches (network, Bluetooth, Mode Clear, Ambiance Musique, Do not
+// disturb) and Windows settings, and the user + power footer (lock, sleep, restart and shut down, the last two behind an
 // in-menu confirmation). Closes on an outside click or Escape.
 
 import {
@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppIcon } from "./AppIcon";
+import { LiquidGlassToggle } from "./LiquidGlassToggle";
 import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { Popover, openSettings } from "./ui";
 import { useI18n } from "../i18n";
@@ -130,30 +131,28 @@ function AppCell({ name, iconKey, onClick, active, testId }: { name: string; ico
   );
 }
 
-/** Round glass quick button (network, Bluetooth, the WinGlass switches): lit with the accent when on. */
-function QuickButton(props: { icon: LucideIcon; label: string; on: boolean | null; busy?: boolean; onClick: () => void; testId: string }) {
-  const { icon: Icon, label, on, busy, onClick, testId } = props;
-  const active = on === true;
+/** One option at the bottom of the Start menu: icon, name and the liquid glass switch (or a chevron for
+ *  links such as Ethernet / Windows settings). The whole row toggles; the switch mirrors it. */
+function OptionRow(props: { icon: LucideIcon; label: string; title: string; checked?: boolean | null; busy?: boolean; onClick: () => void; testId: string }) {
+  const { icon: Icon, label, title, checked, busy, onClick, testId } = props;
+  const isSwitch = checked !== undefined;
   return (
-    <button
+    <div
       data-testid={testId}
-      title={label}
-      aria-label={label}
-      aria-pressed={on === null ? undefined : active}
-      disabled={busy}
-      className="lb-focus flex h-9 min-w-0 flex-1 items-center justify-center border-none"
-      style={{
-        borderRadius: 999,
-        background: active ? "var(--lb-accent)" : "var(--lb-card)",
-        color: active ? "#fff" : on === null ? "var(--lb-faint)" : "var(--lb-text)",
-        boxShadow: active ? "inset 0 1px 0 rgb(255 255 255 / 0.3)" : "inset 0 0 0 1px rgb(255 255 255 / 0.08), inset 0 1px 0 rgb(255 255 255 / 0.1)",
-        opacity: busy ? 0.6 : 1,
-        transition: "background-color 160ms ease",
-      }}
-      onClick={onClick}
+      title={title}
+      className="lb-row flex min-w-0 items-center gap-2.5 py-1.5 pl-2.5 pr-2"
+      style={{ borderRadius: INNER, background: "rgb(255 255 255 / 0.05)", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.07)", opacity: busy ? 0.6 : 1 }}
     >
-      <Icon size={16} strokeWidth={STROKE} />
-    </button>
+      <Icon size={16} strokeWidth={STROKE} className="shrink-0" style={{ color: checked ? "var(--lb-accent)" : "var(--lb-muted)" }} />
+      <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{label}</span>
+      {isSwitch ? (
+        <LiquidGlassToggle size={20} label={label} onText="" offText="" checked={checked === true} disabled={busy || checked === null} onChange={onClick} />
+      ) : (
+        <button className="lb-icon-btn lb-focus h-7 w-7 shrink-0" style={{ borderRadius: INNER - 3 }} aria-label={title} onClick={onClick}>
+          <ChevronRight size={15} strokeWidth={STROKE} />
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -367,7 +366,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
       <div className="flex items-baseline px-2 pb-1 pt-4">
         <span className="flex-1 text-[13px] font-semibold">{hits ? t("sysmenu.results") : t("sysmenu.pinned")}</span>
       </div>
-      <div className="grid min-h-[176px] grid-cols-6 content-start gap-1" role="list">
+      <div className="grid min-h-[150px] grid-cols-6 content-start gap-1" role="list">
         {hits
           ? hits.slice(0, PINNED_MAX).map((hit, i) => <AppCell key={hit.path} testId="sysmenu-hit" name={hit.name} iconKey={hit.path} active={i === 0} onClick={() => launch(hit.path)} />)
           : pinned.map((app) => <AppCell key={app.path} testId="sysmenu-pin" name={app.name} iconKey={app.iconKey} onClick={() => launch(app.path)} />)}
@@ -376,25 +375,26 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
         )}
       </div>
 
-      {/* WinGlass quick buttons: one glass row instead of the old tiles and switches. */}
-      <div className="mt-2 flex gap-1.5 px-1" role="group" aria-label={t("sysmenu.connectivity")}>
+      {/* Options, each with the liquid glass switch (two columns, so the menu still fits above the dock). */}
+      <div className="mt-2 grid grid-cols-2 gap-1.5" role="group" aria-label={t("sysmenu.appearance")}>
         {ethernet ? (
-          <QuickButton testId="sysmenu-ethernet" icon={EthernetPort} label={`${t("sysmenu.ethernet")} · ${t("sysmenu.connected")}`} on onClick={() => settingsPage("ms-settings:network-ethernet")} />
+          <OptionRow testId="sysmenu-ethernet" icon={EthernetPort} label={t("sysmenu.ethernet")} title={`${t("sysmenu.ethernet")} · ${t("sysmenu.connected")}`} onClick={() => settingsPage("ms-settings:network-ethernet")} />
         ) : (
-          <QuickButton testId="sysmenu-wifi" icon={wifi === false ? WifiOff : Wifi} label={`${t("sysmenu.wifi")} · ${wifiStatus}`} on={wifi} busy={busy === "wifi"} onClick={() => void toggle("wifi")} />
+          <OptionRow testId="sysmenu-wifi" icon={wifi === false ? WifiOff : Wifi} label={t("sysmenu.wifi")} title={`${t("sysmenu.wifi")} · ${wifiStatus}`} checked={wifi} busy={busy === "wifi"} onClick={() => void toggle("wifi")} />
         )}
-        <QuickButton
+        <OptionRow
           testId="sysmenu-bluetooth"
           icon={Bluetooth}
-          label={`${t("sysmenu.bluetooth")} · ${bluetooth === null ? t("sysmenu.unavailable") : bluetooth ? t("sysmenu.on") : t("sysmenu.off")}`}
-          on={bluetooth}
+          label={t("sysmenu.bluetooth")}
+          title={`${t("sysmenu.bluetooth")} · ${bluetooth === null ? t("sysmenu.unavailable") : bluetooth ? t("sysmenu.on") : t("sysmenu.off")}`}
+          checked={bluetooth}
           busy={busy === "bluetooth"}
           onClick={() => void toggle("bluetooth")}
         />
-        <QuickButton testId="sysmenu-clear" icon={PanelsTopLeft} label={`${t("sysmenu.clear")} · ${t("sysmenu.clearHint")}`} on={settings?.clearMode ?? false} onClick={() => void patchSettings((x) => ({ ...x, clearMode: !x.clearMode }))} />
-        <QuickButton testId="sysmenu-ambiance" icon={Music2} label={`${t("sysmenu.ambiance")} · ${t("sysmenu.ambianceHint")}`} on={settings?.musicAmbiance ?? false} onClick={() => void patchSettings((x) => ({ ...x, musicAmbiance: !x.musicAmbiance }))} />
-        <QuickButton testId="sysmenu-dnd" icon={Moon} label={`${t("sysmenu.dnd")} · ${t("sysmenu.dndHint")}`} on={settings?.doNotDisturb ?? false} onClick={() => void patchSettings((x) => ({ ...x, doNotDisturb: !x.doNotDisturb }))} />
-        <QuickButton testId="sysmenu-windows-settings" icon={Settings} label={t("sysmenu.windowsSettings")} on={false} onClick={() => settingsPage("ms-settings:")} />
+        <OptionRow testId="sysmenu-clear" icon={PanelsTopLeft} label={t("sysmenu.clear")} title={t("sysmenu.clearHint")} checked={settings?.clearMode ?? false} onClick={() => void patchSettings((x) => ({ ...x, clearMode: !x.clearMode }))} />
+        <OptionRow testId="sysmenu-ambiance" icon={Music2} label={t("sysmenu.ambiance")} title={t("sysmenu.ambianceHint")} checked={settings?.musicAmbiance ?? false} onClick={() => void patchSettings((x) => ({ ...x, musicAmbiance: !x.musicAmbiance }))} />
+        <OptionRow testId="sysmenu-dnd" icon={Moon} label={t("sysmenu.dnd")} title={t("sysmenu.dndHint")} checked={settings?.doNotDisturb ?? false} onClick={() => void patchSettings((x) => ({ ...x, doNotDisturb: !x.doNotDisturb }))} />
+        <OptionRow testId="sysmenu-windows-settings" icon={Settings} label={t("sysmenu.windowsSettings")} title={t("sysmenu.windowsSettings")} onClick={() => settingsPage("ms-settings:")} />
       </div>
 
       {/* Footer band, as on Start: the user on the left, settings and power on the right. */}
