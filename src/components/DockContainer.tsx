@@ -130,6 +130,7 @@ export function DockContainer() {
   const [glassActive, setGlassActive] = useState(false);
 
   const pillRef = useRef<HTMLDivElement | null>(null);
+
   // The floating music player was dropped: any overlap with the bar (generous margin) takes it back, and so
   // does a drop anywhere along the docked screen edge (the bar may be slid away by auto-hide).
   useEffect(

@@ -24,7 +24,7 @@ interface FrameConfig {
 }
 
 const MIN_RATIO = 1;
-const MAX_RATIO = 6;
+const MAX_RATIO = 12;
 
 const DEFAULT: FrameConfig = { source: { kind: "preset", id: "aurora" }, fit: "cover", shape: "square" };
 const PRESETS: Array<{ id: PresetId; label: TranslationKey }> = [
@@ -110,7 +110,7 @@ export function MediaFrameWidget({ instance, preview }: WidgetProps) {
   const ratio = liveRatio ?? config.ratio ?? (config.shape === "banner" ? 5 / 2 : config.shape === "wide" ? 16 / 9 : 1);
   const side = `calc((var(--lb-height) - 2 * var(--lb-padding)) * ${ratio})`;
 
-  /** Right-edge handle: the tile follows the pointer (1:1 .. 6:1), saved on release. */
+  /** Right-edge handle: the tile follows the pointer (1:1 .. 12:1), saved on release. */
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
     if (preview || e.button !== 0) return;
     e.stopPropagation(); // not a dock reorder drag, not a click on the tile

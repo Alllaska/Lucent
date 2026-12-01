@@ -27,7 +27,10 @@ function flush(): void {
   }
   const capture = captureCount > 0;
   const active = document.activeElement;
-  const typing = document.hasFocus() && (active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement);
+  // Only fields you type in hold the dock: a file / checkbox / colour input keeps focus after use (the image
+  // frame's file picker did) and would keep an auto-hiding dock shown forever.
+  const textInput = active instanceof HTMLInputElement && !["file", "checkbox", "radio", "button", "submit", "range", "color"].includes(active.type);
+  const typing = document.hasFocus() && (textInput || active instanceof HTMLTextAreaElement);
   const hold = capture || typing || [...holdElements].some((el) => el.isConnected);
   const cssWidth = window.innerWidth;
   const key = JSON.stringify([rects, capture, hold, cssWidth]);
