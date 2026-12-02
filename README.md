@@ -2,6 +2,12 @@
 
 Floating widget dock that replaces the Windows 10/11 taskbar (x64).
 
+### [Download the latest WinGlass for Windows](https://github.com/Ayoub-Yone/WinGlass/releases/latest)
+
+1. On that page, under **Assets**, click `WinGlass_<version>_x64-setup.exe`.
+2. Run it. If SmartScreen warns you (the app is not signed), click **More info**, then **Run anyway**.
+3. The bar appears at the bottom of the screen. Press **Ctrl + Alt + Shift + R** at any time to get the Windows taskbar back.
+
 [Support the project on Ko-fi](https://ko-fi.com/ayoubyone)
 
 ![The WinGlass bar at the bottom of the screen](docs/winglass-dock.png)
@@ -10,17 +16,12 @@ Pinned and open apps, built-in search, music, calendar, AI usage, system stats, 
 
 ![Widgets: search, music, calendar, AI usage, CPU, volume, clock](docs/winglass-widgets.png)
 
-## Install
-
-Download `WinGlass_<version>_x64-setup.exe` from the latest [release](https://github.com/Ayoub-Yone/WinGlass/releases/latest).
-The app is not signed: when SmartScreen warns you, click **More info**, then **Run anyway**.
-
-Supported systems (x64):
+## Supported systems (x64)
 
 - **Windows 11** and **Windows 10**: every feature. Live liquid glass needs Windows 10 version 2004 or later; on older builds the dock keeps a frosted surface.
 - **Windows 8.1**: experimental, not yet tested on a real PC. The dock starts with the frosted surface. It needs the WebView2 runtime (version 109, the last one for Windows 8.1) and the Universal C Runtime update (KB2999226).
 
-### Verify the download
+## Verify the download
 
 Each release's notes give the SHA-256 hash of the installers. To compare:
 
