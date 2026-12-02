@@ -397,8 +397,9 @@ export function Popover(props: {
       const next: CSSProperties = side
         ? { ...placeBeside(r, width, ref.current?.offsetHeight ?? 0, side), width }
         : position === "bottom"
-          ? { left, bottom: window.innerHeight - r.top + 10, width }
-          : { left, top: r.bottom + 10, width };
+          // Cap to the room left on screen; the card scrolls instead of running off the top / bottom edge.
+          ? { left, bottom: window.innerHeight - r.top + 10, width, maxHeight: r.top - 18, overflowY: "auto" }
+          : { left, top: r.bottom + 10, width, maxHeight: window.innerHeight - r.bottom - 18, overflowY: "auto" };
       // Scrolling inside the card lands here too: re-render only when the card really has to move.
       const key = JSON.stringify(next);
       if (key === placed) return;
