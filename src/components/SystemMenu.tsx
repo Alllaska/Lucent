@@ -166,25 +166,12 @@ function FooterButton({ icon: Icon, label, onClick, testId, expanded }: { icon: 
 }
 
 // shortcut: labels are the requested French strings, not i18n keys; move them to translations.ts if the menu must follow the UI language.
-const WINX: (readonly [string, string] | null)[] = [
-  ["apps", "Applications installées"],
-  ["power-options", "Options d'alimentation"],
-  ["eventvwr", "Observateur d'événements"],
-  ["system", "Système"],
-  ["devmgmt", "Gestionnaire de périphériques"],
-  ["network", "Connexions réseau"],
-  ["diskmgmt", "Gestion des disques"],
-  ["compmgmt", "Gestion de l'ordinateur"],
-  ["terminal", "Terminal"],
-  ["terminal-admin", "Terminal (administrateur)"],
+const WINX = [
+  "apps", "power-options", "eventvwr", "system", "devmgmt", "network", "diskmgmt", "compmgmt", "terminal", "terminal-admin",
   null,
-  ["taskmgr", "Gestionnaire des tâches"],
-  ["settings", "Paramètres"],
-  ["explorer", "Explorateur de fichiers"],
-  ["search", "Rechercher"],
-  ["run", "Exécuter"],
+  "taskmgr", "settings", "explorer", "search", "run",
   null,
-];
+] as const;
 
 function WinxRow({ label, onClick, testId, chevron, expanded }: { label: string; onClick: () => void; testId: string; chevron?: boolean; expanded?: boolean }) {
   return (
@@ -295,10 +282,10 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
           <span className="text-[12px] font-semibold">{t("sysmenu.winx")}</span>
         </button>
         <Separator />
-        {WINX.map((item, i) => (item ? <WinxRow key={item[0]} testId={`winx-${item[0]}`} label={item[1]} onClick={() => winx(item[0], item[1])} /> : <Separator key={`sep-${i}`} />))}
-        <WinxRow testId="winx-power" label="Arrêter ou se déconnecter" chevron expanded={powerOpen} onClick={() => setPowerOpen((o) => !o)} />
+        {WINX.map((id, i) => (id ? <WinxRow key={id} testId={`winx-${id}`} label={t(`winx.${id}`)} onClick={() => winx(id, t(`winx.${id}`))} /> : <Separator key={`sep-${i}`} />))}
+        <WinxRow testId="winx-power" label={t("winx.power")} chevron expanded={powerOpen} onClick={() => setPowerOpen((o) => !o)} />
         {powerOpen && (
-          <div className="pl-3" role="group" aria-label="Arrêter ou se déconnecter">
+          <div className="pl-3" role="group" aria-label={t("winx.power")}>
             {confirm ? (
               <div data-testid="sysmenu-confirm" className="px-1.5 pb-1 pt-1.5" role="alertdialog" aria-label={t(`sysmenu.${confirm}`)}>
                 <div className="pb-2.5 text-[12px] leading-snug">{confirm === "restart" ? t("sysmenu.confirmRestart") : t("sysmenu.confirmShutdown")}</div>
@@ -318,10 +305,10 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
               </div>
             ) : (
               <>
-                <WinxRow testId="winx-signout" label="Se déconnecter" onClick={() => winx("signout", "Se déconnecter")} />
+                <WinxRow testId="winx-signout" label={t("winx.signout")} onClick={() => winx("signout", t("winx.signout"))} />
                 <WinxRow testId="winx-sleep" label="Veille" onClick={() => power("sleep")} />
-                <WinxRow testId="winx-shutdown" label="Arrêter" onClick={() => setConfirm("shutdown")} />
-                <WinxRow testId="winx-restart" label="Redémarrer" onClick={() => setConfirm("restart")} />
+                <WinxRow testId="winx-shutdown" label={t("sysmenu.shutdown")} onClick={() => setConfirm("shutdown")} />
+                <WinxRow testId="winx-restart" label={t("sysmenu.restart")} onClick={() => setConfirm("restart")} />
               </>
             )}
           </div>
