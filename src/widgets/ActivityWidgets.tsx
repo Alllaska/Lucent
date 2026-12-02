@@ -72,7 +72,7 @@ export function MicrophoneWidget({ span, preview }: WidgetProps) {
         <span className="relative shrink-0">
           <Icon size={17} strokeWidth={2.4} style={{ color }} />
           {/* Recording dot: some app is listening and the mic is live. */}
-          {capturing && !mic?.muted && <span className="lb-mic-dot absolute -right-0.5 -top-0.5 h-[6px] w-[6px] rounded-full" style={{ background: "var(--lb-red)" }} />}
+          {capturing && !mic?.muted && <span className="lb-mic-dot absolute -end-0.5 -top-0.5 h-[6px] w-[6px] rounded-full" style={{ background: "var(--lb-red)" }} />}
         </span>
         {span !== "1x1" && (
           <div className="min-w-0 flex-1 leading-tight">
@@ -168,7 +168,7 @@ export function RecentFilesWidget({ span, preview }: WidgetProps) {
               return (
                 <button
                   key={item.path}
-                  className="lb-row lb-focus flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-left"
+                  className="lb-row lb-focus flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-start"
                   style={{ color: "var(--lb-text)" }}
                   title={item.path}
                   onClick={() => openItem(item)}

@@ -56,7 +56,7 @@ function RevenueWidget(props: WidgetProps & { providerId: ProviderId; name: stri
         <div className="flex w-full items-center gap-2">
           {glyph}
           {total}
-          <div className="ml-auto flex shrink-0 flex-col items-end gap-0.5" style={{ fontSize: "var(--lb-small)" }}>
+          <div className="ms-auto flex shrink-0 flex-col items-end gap-0.5" style={{ fontSize: "var(--lb-small)" }}>
             <Sparkline values={d.daily} width={58} height={16} color={color} />
             <Delta value={d.deltaPercent} />
           </div>
@@ -79,7 +79,7 @@ function RevenueWidget(props: WidgetProps & { providerId: ProviderId; name: stri
             <div className="truncate lb-muted">{t("revenue.goal", { percent: Math.round(goalPct) })}</div>
           </div>
         </div>
-        <div className="ml-auto flex shrink-0 flex-col items-end gap-0.5" style={{ fontSize: "var(--lb-small)" }}>
+        <div className="ms-auto flex shrink-0 flex-col items-end gap-0.5" style={{ fontSize: "var(--lb-small)" }}>
           <Sparkline values={d.daily} width={56} height={15} color={color} />
           <span className="tabular-nums">
             {formatMoney(d.net30d, d.currency, true)} <Delta value={d.deltaPercent} />

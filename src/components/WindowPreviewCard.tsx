@@ -170,12 +170,12 @@ export function WindowPreviewCard(props: {
           <div key={w.hwnd} className="lb-preview-item relative shrink-0" style={{ borderRadius: ITEM_RADIUS, padding: ITEM_PAD }} data-active={w.isActive}>
             <button
               data-testid="window-preview-item"
-              className="lb-focus flex w-full flex-col gap-1.5 border-none bg-transparent p-0 text-left"
+              className="lb-focus flex w-full flex-col gap-1.5 border-none bg-transparent p-0 text-start"
               style={{ width: THUMB_W }}
               title={w.title}
               onClick={() => focus(w.hwnd)}
             >
-              <span className="flex w-full min-w-0 items-center gap-1.5 pr-[66px]">
+              <span className="flex w-full min-w-0 items-center gap-1.5 pe-[66px]">
                 <AppIcon iconKey={app.iconKey} size={14} />
                 <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium">{w.title || app.name}</span>
               </span>
@@ -197,7 +197,7 @@ export function WindowPreviewCard(props: {
                 )}
               </span>
             </button>
-            <span className="absolute right-1.5 top-1.5 flex gap-0.5">
+            <span className="absolute end-1.5 top-1.5 flex gap-0.5">
               {(["minimize", "maximize"] as const).map((action) => {
                 const Icon = action === "minimize" ? Minus : Maximize2;
                 const label = t(action === "minimize" ? "preview.minimize" : "preview.maximize", { title: w.title || app.name });

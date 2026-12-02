@@ -191,6 +191,8 @@ pub fn run() {
             commands::unpin_app,
             commands::get_app_icon,
             commands::activate_window,
+            commands::genie_prepare,
+            commands::preview_window_animation,
             commands::launch_app,
             commands::open_files_with,
             commands::set_dock_icon_rects,
@@ -343,7 +345,7 @@ pub fn run() {
                 }
             }));
 
-            win32::genie::set_style(&settings.window_animation_style);
+            win32::genie::set_style(&settings.window_animation_style, &settings.window_animation_speed);
             win32::genie::set_title_bar_hook(settings.macos_window_animation);
             win32::os::set_eco_setting(settings.eco_mode);
             window_manager::start_hit_testing();

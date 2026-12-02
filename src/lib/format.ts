@@ -75,11 +75,11 @@ export function formatClock(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 }
 
-/** "16:00" (fr) / "4:00 PM" (en) */
+/** "16:00" (fr) / "4:00 PM" (en) / "16:00" (de) / "4:00 م" (ar): each language's own clock. */
 export function formatTime(date: Date, timeZone?: string): string {
   return getLang() === "fr"
     ? date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone })
-    : date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone });
+    : date.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit", timeZone });
 }
 
 /** "16:04:09": 24 h with seconds in every locale (clock flyout). */

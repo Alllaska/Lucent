@@ -16,7 +16,7 @@ import type { Language, Settings, WindowAnimationStyle } from "../types/winglass
 
 const STEPS = 4;
 const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "pt", "de", "it", "ru", "tr", "ar", "ja", "ko", "zh"];
-const MOTIONS: Exclude<WindowAnimationStyle, "none">[] = ["genie", "warp", "pop", "glide"];
+const MOTIONS: Exclude<WindowAnimationStyle, "none">[] = ["genie", "pop", "glide"];
 const HEADS: Array<[TranslationKey, TranslationKey]> = [
   ["setup.lang.title", "setup.lang.subtitle"],
   ["setup.style.title", "setup.style.subtitle"],
@@ -131,7 +131,7 @@ function LanguageSlide({ current, onPick }: { current: Language; onPick: (id: La
           const l = LANGUAGES.find((x) => x.id === id);
           if (!l) return null;
           return (
-            <button key={id} role="radio" aria-checked={current === id} className="lgw-choice lb-focus flex min-w-0 flex-col items-start gap-1 rounded-[16px] px-3.5 py-3 text-left" onClick={() => onPick(id)}>
+            <button key={id} role="radio" aria-checked={current === id} className="lgw-choice lb-focus flex min-w-0 flex-col items-start gap-1 rounded-[16px] px-3.5 py-3 text-start" onClick={() => onPick(id)}>
               <span lang={id} dir="auto" className="text-[16px] font-semibold">
                 {l.label}
               </span>
@@ -172,7 +172,7 @@ function StyleSlide({ s }: { s: Settings }) {
             key={id}
             role="radio"
             aria-checked={s.glassTint === id}
-            className="lgw-choice lb-focus flex min-w-0 items-center gap-3 rounded-full py-2 pl-2 pr-4 text-left"
+            className="lgw-choice lb-focus flex min-w-0 items-center gap-3 rounded-full py-2 ps-2 pe-4 text-start"
             onClick={() => save((x) => ({ ...x, glassTint: id }))}
           >
             <TintDrop colors={GLASS_TINTS[id]} />
@@ -248,11 +248,11 @@ export function MotionPresets({ s, withNone = false }: { s: Settings; withNone?:
     save((x) => ({ ...x, macosWindowAnimation: true, windowAnimationStyle: id }));
   };
   return (
-    <div role="radiogroup" aria-label={t("settings.windowAnimationStyle")} className={`grid gap-2.5 ${withNone ? "grid-cols-5" : "grid-cols-2"}`} style={{ opacity: s.macosWindowAnimation ? 1 : 0.55 }}>
+    <div role="radiogroup" aria-label={t("settings.windowAnimationStyle")} className={`grid gap-2.5 ${withNone ? "grid-cols-4" : "grid-cols-3"}`} style={{ opacity: s.macosWindowAnimation ? 1 : 0.55 }}>
       {ids.map((id) => {
         const active = s.macosWindowAnimation && s.windowAnimationStyle === id;
         return (
-          <button key={id} role="radio" aria-checked={active} title={t(`anim.${id}.desc`)} className="lgw-choice lb-focus flex min-w-0 flex-col gap-2 rounded-[18px] p-2 text-left" onClick={() => pick(id)}>
+          <button key={id} role="radio" aria-checked={active} title={t(`anim.${id}.desc`)} className="lgw-choice lb-focus flex min-w-0 flex-col gap-2 rounded-[18px] p-2 text-start" onClick={() => pick(id)}>
             {/* Remounted per click so the preview replays from the start. */}
             <span key={active ? play : 0} className="lgw-stage block w-full" data-play={active && play > 0 ? id : undefined}>
               <span className="lgw-win" />

@@ -22,7 +22,11 @@ export function normalizeLang(value: unknown): Lang {
 
 export function setActiveLang(lang: Lang): void {
   activeLang = lang;
-  if (typeof document !== "undefined") document.documentElement.lang = lang;
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = lang;
+    // Arabic reads right to left: the whole UI mirrors (flex rows, text, logical CSS properties).
+    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+  }
 }
 
 export function getLang(): Lang {

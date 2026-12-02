@@ -61,7 +61,7 @@ function WidgetTile(props: { def: WidgetDefinition; count: number; onAdd: (span:
             </button>
           ))}
         <button
-          className="lb-focus ml-auto flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-none px-3 py-1 text-[12px] font-semibold"
+          className="lb-focus ms-auto flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full border-none px-3 py-1 text-[12px] font-semibold"
           style={{ background: state === "added" ? "var(--lb-green)" : "var(--lb-accent)", color: "#fff" }}
           disabled={state === "adding"}
           onClick={async () => {

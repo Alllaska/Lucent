@@ -871,6 +871,15 @@ pub fn icon_data_url(key: &str) -> Option<String> {
 // Actions
 // ---------------------------------------------------------------------------------------------
 
+/// Pointer down on a dock icon: when the click will minimize (the window is the foreground one),
+/// the genie snapshot starts now instead of on release.
+pub fn genie_prepare(hwnd_raw: i64) {
+    let hwnd = HWND(hwnd_raw as isize as *mut core::ffi::c_void);
+    if sentinel::last_external_foreground() == hwnd.0 as isize && unsafe { !IsIconic(hwnd).as_bool() } {
+        super::genie::prepare(hwnd);
+    }
+}
+
 /// Taskbar semantics: focused -> minimize, minimized -> restore + focus, background -> focus.
 /// With `icon` (the dock icon's screen rect), minimize / restore run the genie animation.
 pub fn activate_window(hwnd_raw: i64, icon: Option<[i32; 4]>) -> Result<(), String> {

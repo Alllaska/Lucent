@@ -38,6 +38,7 @@ import { clamp } from "../lib/format";
 import { useAmbientColors } from "../lib/useAmbient";
 import { getWidget, sanitizeLayout, widgetName } from "../widgets/WidgetRegistry";
 import type { LayoutItem, Span } from "../types/winglass";
+import { isRtl } from "../lib/rtl";
 
 const SPRING = "transform 280ms cubic-bezier(0.2, 0.9, 0.3, 1.15)";
 
@@ -66,7 +67,7 @@ function TearGhost(props: { x: number; y: number; out: boolean }) {
   return createPortal(
     <div
       aria-hidden
-      className="pointer-events-none fixed z-[200] flex items-center gap-2.5 overflow-hidden rounded-[14px] pl-2.5 pr-3"
+      className="pointer-events-none fixed z-[200] flex items-center gap-2.5 overflow-hidden rounded-[14px] ps-2.5 pe-3"
       style={{
         left: props.x - 165,
         top: props.y - 30,
@@ -326,9 +327,12 @@ export function DockContainer() {
       if (d.settling) return d;
       const dragged = d.rects[d.from];
       const center = dragged.left + dragged.width / 2 + dx;
+      // Items before the dragged one in layout order: left of it in LTR, right of it in RTL.
+      const rtl = isRtl();
       let to = 0;
       d.rects.forEach((r, i) => {
-        if (i !== d.from && r.left + r.width / 2 < center) to += 1;
+        const mid = r.left + r.width / 2;
+        if (i !== d.from && (rtl ? mid > center : mid < center)) to += 1;
       });
       return { ...d, dx, to };
     });
@@ -366,7 +370,9 @@ export function DockContainer() {
     if (current?.kind === "reorder" && layout) {
       const { from, to, rects } = current;
       const width = rects[from].width;
-      const finalLeft = to > from ? rects[to].right - width : to < from ? rects[to].left : rects[from].left;
+      // Moving toward the screen's right: the item ends flush with the target's right edge.
+      const rightward = isRtl() ? to < from : to > from;
+      const finalLeft = to === from ? rects[from].left : rightward ? rects[to].right - width : rects[to].left;
       setDrag({ ...current, dx: finalLeft - rects[from].left, settling: true });
       window.setTimeout(() => {
         const next = [...layout];
@@ -396,7 +402,8 @@ export function DockContainer() {
         filter: drag.settling ? undefined : "drop-shadow(0 6px 14px rgba(0,0,0,0.35))",
       };
     }
-    const shift = drag.rects[drag.from].width + size.gap;
+    // Neighbours make room toward the dragged item's old slot: leftward in LTR, rightward in RTL.
+    const shift = (drag.rects[drag.from].width + size.gap) * (isRtl() ? -1 : 1);
     let offset = 0;
     if (drag.from < drag.to && index > drag.from && index <= drag.to) offset = -shift;
     if (drag.from > drag.to && index >= drag.to && index < drag.from) offset = shift;

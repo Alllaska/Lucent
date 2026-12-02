@@ -129,7 +129,7 @@ export function LiveIsland({ position }: { position: DockPosition }) {
           <span className="flex h-full shrink-0 items-center justify-center" style={{ aspectRatio: "1", borderRadius: HEIGHT / 2 - PAD, background: event.added ? "color-mix(in oklch, var(--lb-accent) 30%, transparent)" : "rgb(255 255 255 / 0.1)" }}>
             <Usb size={14} strokeWidth={2.4} />
           </span>
-          <span className="lb-island-text min-w-0 flex-1 truncate pr-2 text-[12px] font-semibold">{event.added ? t("island.usbAdded", { name: event.label }) : t("island.usbRemoved")}</span>
+          <span className="lb-island-text min-w-0 flex-1 truncate pe-2 text-[12px] font-semibold">{event.added ? t("island.usbAdded", { name: event.label }) : t("island.usbRemoved")}</span>
         </>
       ) : null}
     </div>

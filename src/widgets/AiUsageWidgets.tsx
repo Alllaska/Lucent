@@ -124,7 +124,7 @@ function BurnChart({ id, tier, now }: { id: ProviderId; tier: UsageTier; now: nu
       </svg>
       <div className="flex items-baseline gap-2 text-[11px]">
         <span className="shrink-0 tabular-nums lb-faint">{when(p.start)}</span>
-        <span className="min-w-0 flex-1 truncate text-right" style={{ color: p.outAt ? CORAL : "var(--lb-muted)" }}>{summary}</span>
+        <span className="min-w-0 flex-1 truncate text-end" style={{ color: p.outAt ? CORAL : "var(--lb-muted)" }}>{summary}</span>
       </div>
     </div>
   );
@@ -149,7 +149,7 @@ function TierRow(props: { tier: UsageTier; now: number; long: boolean; balance?:
         </span>
       )}
       {reset && <span className="shrink-0 tabular-nums lb-faint">{reset}</span>}
-      <span className="w-[32px] shrink-0 whitespace-nowrap text-right font-bold tabular-nums">{formatPercent(tier.percent)}</span>
+      <span className="w-[32px] shrink-0 whitespace-nowrap text-end font-bold tabular-nums">{formatPercent(tier.percent)}</span>
     </div>
   );
 }
@@ -191,10 +191,10 @@ function UsageDetail({ id, name, data, now, onClose }: { id: ProviderId; name: s
             <div key={tier.key} className="flex flex-col gap-1">
               <div className="flex items-baseline gap-2 text-[12.5px]">
                 <span className="font-semibold">{td(`tier.${tier.key}`, tier.label)}</span>
-                <span className="min-w-0 flex-1 truncate text-right text-[11.5px]" style={{ color: p?.outAt ? "var(--lb-amber)" : "var(--lb-muted)" }}>
+                <span className="min-w-0 flex-1 truncate text-end text-[11.5px]" style={{ color: p?.outAt ? "var(--lb-amber)" : "var(--lb-muted)" }}>
                   {note}
                 </span>
-                <span className="w-[38px] shrink-0 text-right font-bold tabular-nums">{formatPercent(tier.percent)}</span>
+                <span className="w-[38px] shrink-0 text-end font-bold tabular-nums">{formatPercent(tier.percent)}</span>
               </div>
               <ProgressBar value={tier.percent} color={usageColor(tier.percent, GREEN)} height={6} />
             </div>

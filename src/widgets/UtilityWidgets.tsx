@@ -184,7 +184,7 @@ export function TodosWidget({ span, instance, preview }: WidgetProps) {
             <div className="truncate font-semibold">{pending.length === 0 ? t("todos.allDone") : t("todos.count", { count: pending.length })}</div>
             {span !== "1x1" && first && (
               <button
-                className="flex max-w-full items-center gap-1 border-none bg-transparent p-0 text-left lb-muted"
+                className="flex max-w-full items-center gap-1 border-none bg-transparent p-0 text-start lb-muted"
                 style={{ fontSize: "var(--lb-small)" }}
                 onClick={(e) => {
                   e.stopPropagation();

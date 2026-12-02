@@ -1,6 +1,6 @@
 // Shared visual primitives for widgets.
 
-import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Settings2 } from "lucide-react";
 import { useHitRegion } from "../lib/hitRegions";
@@ -180,175 +180,53 @@ export function ProviderState(props: {
   );
 }
 
-const LIQUID_IN_MS = 440;
-const LIQUID_OUT_MS = 300;
+const OPEN_MS = 180;
+const CLOSE_MS = 120;
 
 function prefersReducedMotion(): boolean {
   return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
-/** The same keyframes played backwards (offsets mirrored). */
-function backwards(frames: Keyframe[]): Keyframe[] {
-  return frames
-    .slice()
-    .reverse()
-    .map((f) => (typeof f.offset === "number" ? { ...f, offset: 1 - f.offset } : f));
-}
-
-const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-
 /**
- * « Verre liquide »: the tile swells, a glob of glass pulls away on a sticky neck that stretches and
- * snaps, and the glob spreads into the card in one continuous motion (no droplets, no wobble); on close
- * it pours back into the tile. Head + neck sit in a short-lived fixed layer under one SVG goo filter
- * (blur + alpha threshold = liquid bridges), driven by the Web Animations API: no React render per
- * frame, the layer is gone once the motion ends.
+ * Sober open / close: the card fades in while it rises 6 px out of its tile and settles from 97 %
+ * (transform + opacity only); closing plays it back faster. Web Animations API, no React render per frame.
  */
-function LiquidFlow(props: {
-  anchor: RefObject<HTMLElement | null>;
-  card: RefObject<HTMLDivElement | null>;
-  surface?: CSSProperties;
-  closing: boolean;
-  onDone: () => void;
-}) {
-  const { anchor, card, surface, closing } = props;
-  const layer = useRef<HTMLDivElement | null>(null);
+function CardFlow(props: { anchor: RefObject<HTMLElement | null>; card: RefObject<HTMLDivElement | null>; closing: boolean; onDone: () => void }) {
+  const { anchor, card, closing } = props;
   const onDone = useRef(props.onDone);
   onDone.current = props.onDone;
-  const filterId = `lb-goo-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
 
   useLayoutEffect(() => {
-    const anchorEl = anchor.current;
     const cardEl = card.current;
-    const el = layer.current;
-    const a = anchorEl?.getBoundingClientRect();
+    const a = anchor.current?.getBoundingClientRect();
     const p = cardEl?.getBoundingClientRect();
-    if (!anchorEl || !cardEl || !el || !a || !p || p.width === 0 || a.width === 0) {
+    if (!cardEl || !a || !p || p.width === 0) {
       onDone.current();
       return;
     }
-    // Layer = both rects plus room for the goo blur.
-    const pad = 32;
-    const ox = Math.min(a.left, p.left) - pad;
-    const oy = Math.min(a.top, p.top) - pad;
-    Object.assign(el.style, {
-      left: `${ox}px`,
-      top: `${oy}px`,
-      width: `${Math.max(a.right, p.right) + pad - ox}px`,
-      height: `${Math.max(a.bottom, p.bottom) + pad - oy}px`,
+    // Start nudged toward the tile (above it: down; below it: up).
+    const dy = p.top + p.height / 2 < a.top + a.height / 2 ? 6 : -6;
+    const hidden: Keyframe = { opacity: 0, transform: `translateY(${dy}px) scale(0.97)` };
+    const shown: Keyframe = { opacity: 1, transform: "none" };
+    const duration = closing ? CLOSE_MS : OPEN_MS;
+    const anim = cardEl.animate(closing ? [shown, hidden] : [hidden, shown], {
+      duration,
+      easing: closing ? "cubic-bezier(0.4, 0, 1, 1)" : "cubic-bezier(0.2, 0, 0, 1)",
+      fill: closing ? "forwards" : "backwards",
     });
-    const tile = { x: a.left - ox, y: a.top - oy, w: a.width, h: a.height };
-    const box = { x: p.left - ox, y: p.top - oy, w: p.width, h: p.height };
-    const up = box.y + box.h / 2 < tile.y + tile.h / 2;
-    const dir = up ? -1 : 1;
-    const tileEdge = up ? tile.y : tile.y + tile.h;
-    const cardEdge = up ? box.y + box.h : box.y;
-    const tileR = parseFloat(getComputedStyle(anchorEl).borderTopLeftRadius) || 12;
-    const cardR = parseFloat(getComputedStyle(cardEl).borderTopLeftRadius) || 20;
-    const tileCx = tile.x + tile.w / 2;
-    const tileCy = tile.y + tile.h / 2;
-    const cardCx = box.x + box.w / 2;
-    const cardCy = box.y + box.h / 2;
-    /** A point `depth` of the card's height in from its edge facing the tile (1 = its far edge). */
-    const into = (depth: number) => cardEdge + dir * box.h * depth;
-
-    // Rect keyframe from a centre and a size.
-    const rect = (cx: number, cy: number, w: number, h: number, r: number, offset: number): Keyframe => ({
-      left: `${cx - w / 2}px`,
-      top: `${cy - h / 2}px`,
-      width: `${Math.max(0, w)}px`,
-      height: `${Math.max(0, h)}px`,
-      borderRadius: `${Math.max(0, r)}px`,
-      offset,
-    });
-    // Vertical segment between two y values (the neck).
-    const span = (cx: number, y0: number, y1: number, w: number, offset: number) =>
-      rect(cx, (y0 + y1) / 2, w, Math.abs(y1 - y0), w / 2, offset);
-
-    // Head: the tile swells a little, a glob pulls away along its path and spreads into the card.
-    // Sizes only grow (the glob sits between tile and card, never pinched narrower than the tile), and
-    // each pose's time is proportional to the distance it covers, so the speed carries through every
-    // pose instead of creeping then jumping (measured: 1 px then 34 px per 20 ms with fixed offsets).
-    const globW = lerp(tile.w, box.w * 0.9, 0.35);
-    const globH = lerp(tile.h, box.h * 0.8, 0.45);
-    const globCy = lerp(tileEdge, into(0.32), 0.7);
-    type Pose = [cx: number, cy: number, w: number, h: number, r: number];
-    const poses: Pose[] = [
-      [tileCx, tileCy, tile.w, tile.h, tileR],
-      [tileCx, tileCy + dir * tile.h * 0.08, tile.w * 1.04, tile.h * 1.14, tile.h * 0.55],
-      [lerp(tileCx, cardCx, 0.55), globCy, globW, globH, Math.min(globW, globH) / 2],
-      [cardCx, into(0.42), box.w * 0.9, box.h * 0.8, cardR * 1.4],
-      [cardCx, cardCy, box.w, box.h, cardR],
-    ];
-    const cost = (a: Pose, b: Pose) => Math.hypot(b[0] - a[0], b[1] - a[1]) + (Math.abs(b[2] - a[2]) + Math.abs(b[3] - a[3])) / 4;
-    const lengths = poses.slice(1).map((p, i) => cost(poses[i], p));
-    const total = lengths.reduce((s, l) => s + l, 0) || 1;
-    const at = poses.map((_, i) => lengths.slice(0, i).reduce((s, l) => s + l, 0) / total);
-    const headFrames: Keyframe[] = poses.map(([cx, cy, w, h, r], i) => rect(cx, cy, w, h, r, at[i]));
-
-    // Neck: rooted in the tile, it stretches thin behind the glob, lets go of the tile and is
-    // swallowed by the card (timed on the head's poses).
-    const neckCx = lerp(tileCx, cardCx, 0.3);
-    const neckFrames: Keyframe[] = [
-      span(tileCx, tileEdge, tileEdge, tile.w * 0.6, 0),
-      span(tileCx, tileEdge + dir * 4, tileEdge - dir * 12, tile.w * 0.5, at[1]),
-      span(neckCx, tileEdge + dir * 4, globCy, 18, at[2]),
-      span(cardCx, into(0.05), into(0.25), 6, lerp(at[2], at[3], 0.7)),
-      span(cardCx, into(0.2), into(0.22), 0, Math.min(0.98, at[3] + 0.04)),
-      span(cardCx, into(0.2), into(0.22), 0, 1),
-    ];
-
-    // Layer opacity (after the goo filter): the liquid hands over to the real, translucent card.
-    const layerIn: Keyframe[] = [{ opacity: 0 }, { opacity: 0.95, offset: 0.1 }, { opacity: 0.95, offset: 0.7 }, { opacity: 0 }];
-    const cardIn: Keyframe[] = [
-      { opacity: 0, transform: "scale(0.985)" },
-      { opacity: 0, transform: "scale(0.985)", offset: 0.55 },
-      { opacity: 1, transform: "none" },
-    ];
-
-    // One smooth curve over the whole flow, linear between poses: easing each segment made the motion
-    // stop and restart at every pose.
-    const duration = closing ? LIQUID_OUT_MS : LIQUID_IN_MS;
-    const curve = closing ? "cubic-bezier(0.4, 0, 0.7, 0.2)" : "cubic-bezier(0.25, 0.1, 0.25, 1)";
-    const play = (target: Element, frames: Keyframe[], extra?: KeyframeAnimationOptions) =>
-      target.animate(closing ? backwards(frames) : frames, { duration, easing: curve, fill: "both", ...extra });
-
-    const head = el.querySelector<HTMLElement>(".lb-liquid-blob");
-    const neck = el.querySelector<HTMLElement>(".lb-liquid-neck");
-    const animations = [
-      play(el, layerIn, { easing: "linear" }),
-      ...(head ? [play(head, headFrames)] : []),
-      ...(neck ? [play(neck, neckFrames)] : []),
-      // Opening: the card only appears once the liquid has filled it. Closing: it leaves first.
-      play(cardEl, cardIn, { fill: closing ? "forwards" : "backwards" }),
-    ];
-    // A timer, not `finished`: a paused or replaced animation must never leave the layer stuck on screen.
+    // A timer, not `finished`: a paused or replaced animation must never leave the card stuck.
     const timer = window.setTimeout(() => onDone.current(), duration + 20);
     return () => {
       window.clearTimeout(timer);
-      animations.forEach((anim) => anim.cancel());
+      anim.cancel();
     };
   }, [anchor, card, closing]);
-
-  const fill = surface?.background ?? "var(--lb-menu)";
-  return (
-    <div ref={layer} aria-hidden className="lb-liquid" style={{ filter: `url(#${filterId})` }}>
-      <svg width="0" height="0" className="absolute">
-        <filter id={filterId} x="-10%" y="-10%" width="120%" height="120%" colorInterpolationFilters="sRGB">
-          <feGaussianBlur in="SourceGraphic" stdDeviation="6" result="blur" />
-          <feColorMatrix in="blur" mode="matrix" values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -9" result="goo" />
-          <feComposite in="SourceGraphic" in2="goo" operator="atop" />
-        </filter>
-      </svg>
-      <div className="lb-liquid-neck" style={{ background: fill }} />
-      <div className="lb-liquid-blob" style={{ background: fill }} />
-    </div>
-  );
+  return null;
 }
 
 /**
  * Popover rendered above (bottom dock) or below (top dock) its anchor, inside the dock window.
- * Opens and closes with the « verre liquide » flow (`LiquidFlow`); reduced motion skips it.
+ * Opens and closes with a short fade + rise (`CardFlow`); reduced motion skips it.
  */
 export function Popover(props: {
   anchor: RefObject<HTMLElement | null>;
@@ -364,7 +242,7 @@ export function Popover(props: {
   const position = useHub((s) => s.position);
   const ref = useRef<HTMLDivElement | null>(null);
   const [style, setStyle] = useState<CSSProperties>({ visibility: "hidden" });
-  // Stays mounted through the closing flow; `flow` (re)starts the liquid layer on each open / close.
+  // Stays mounted through the closing flow; `flow` (re)starts the card motion on each open / close.
   const [mounted, setMounted] = useState(open);
   const [flow, setFlow] = useState<"in" | "out" | null>(null);
   const wasOpen = useRef(open);
@@ -374,7 +252,7 @@ export function Popover(props: {
   useLayoutEffect(() => {
     if (open === wasOpen.current) return;
     wasOpen.current = open;
-    // The liquid glob travels between a tile and a card above / below it: side docks only pop.
+    // Side docks only pop (CSS).
     const motion = !prefersReducedMotion() && (position === "bottom" || position === "top");
     if (open) {
       setMounted(true);
@@ -470,11 +348,10 @@ export function Popover(props: {
         {children}
       </div>
       {positioned && flow && (
-        <LiquidFlow
+        <CardFlow
           key={flow}
           anchor={anchor}
           card={ref}
-          surface={surface}
           closing={flow === "out"}
           onDone={() => (flow === "out" ? setMounted(false) : setFlow(null))}
         />

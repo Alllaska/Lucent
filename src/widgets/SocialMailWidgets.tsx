@@ -21,7 +21,7 @@ export function GmailWidget({ span }: WidgetProps) {
           {glyph}
           {d.unread > 0 && span === "1x1" && (
             <span
-              className="absolute -right-1.5 -top-1.5 min-w-[15px] rounded-full px-1 text-center font-bold text-white"
+              className="absolute -end-1.5 -top-1.5 min-w-[15px] rounded-full px-1 text-center font-bold text-white"
               style={{ background: "var(--lb-red)", fontSize: 9, lineHeight: "15px" }}
             >
               {d.unread > 99 ? "99+" : d.unread}

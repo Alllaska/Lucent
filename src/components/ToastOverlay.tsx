@@ -72,7 +72,7 @@ function ToastCard(props: { toast: LiveToast; fromBelow: boolean; onDismiss: (ke
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
       data-toast={toast.id}
-      className="lb-menu relative flex w-full items-center gap-3 rounded-[18px] py-3 pl-3.5 pr-9"
+      className="lb-menu relative flex w-full items-center gap-3 rounded-[18px] py-3 ps-3.5 pe-9"
       style={{
         color: "var(--lb-text)",
         animation: `${fromBelow ? "lb-toast-in-up" : "lb-toast-in-down"} 260ms cubic-bezier(0.2, 0.9, 0.3, 1.1)`,
@@ -121,7 +121,7 @@ function ToastCard(props: { toast: LiveToast; fromBelow: boolean; onDismiss: (ke
           {toast.actionLabel}
         </button>
       )}
-      <button className="lb-icon-btn absolute right-2 top-2 h-5 w-5" onClick={() => onDismiss(toast.key)} aria-label={t("common.dismiss")}>
+      <button className="lb-icon-btn absolute end-2 top-2 h-5 w-5" onClick={() => onDismiss(toast.key)} aria-label={t("common.dismiss")}>
         <X size={12} />
       </button>
     </div>

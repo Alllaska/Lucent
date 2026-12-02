@@ -154,7 +154,7 @@ function OptionRow(props: { icon: LucideIcon; label: string; title: string; chec
     <div
       data-testid={testId}
       title={title}
-      className="lb-row flex min-w-0 items-center gap-2.5 py-1.5 pl-2.5 pr-2"
+      className="lb-row flex min-w-0 items-center gap-2.5 py-1.5 ps-2.5 pe-2"
       style={{ borderRadius: INNER, background: "rgb(255 255 255 / 0.05)", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.07)", opacity: busy ? 0.6 : 1 }}
     >
       <Icon size={16} strokeWidth={STROKE} className="shrink-0" style={{ color: checked ? "var(--lb-accent)" : "var(--lb-muted)" }} />
@@ -168,7 +168,7 @@ function OptionRow(props: { icon: LucideIcon; label: string; title: string; chec
         <LiquidGlassToggle size={20} label={label} onText="" offText="" checked={checked === true} disabled={busy || checked === null} onChange={onClick} />
       ) : (
         <button className="lb-icon-btn lb-focus h-7 w-7 shrink-0" style={{ borderRadius: INNER - 3 }} aria-label={title} onClick={onClick}>
-          <ChevronRight size={15} strokeWidth={STROKE} />
+          <ChevronRight className="rtl-flip" size={15} strokeWidth={STROKE} />
         </button>
       )}
     </div>
@@ -197,12 +197,12 @@ function WinxRow({ label, onClick, testId, chevron, expanded }: { label: string;
     <button
       data-testid={testId}
       aria-expanded={expanded}
-      className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-[5px] text-left"
+      className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-[5px] text-start"
       style={{ borderRadius: INNER }}
       onClick={onClick}
     >
       <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{label}</span>
-      {chevron && <ChevronRight size={14} strokeWidth={STROKE} className="shrink-0 lb-faint" style={{ transform: expanded ? "rotate(90deg)" : undefined, transition: "transform 160ms ease" }} />}
+      {chevron && <ChevronRight size={14} strokeWidth={STROKE} className="rtl-flip shrink-0 lb-faint" style={{ transform: expanded ? "rotate(90deg)" : undefined, transition: "transform 160ms ease" }} />}
     </button>
   );
 }
@@ -214,8 +214,8 @@ function SubHeader({ title, onBack, action }: { title: string; onBack: () => voi
   const Action = action?.icon;
   return (
     <div className="flex items-center gap-1">
-      <button data-testid="sub-back" className="lb-row lb-focus flex min-w-0 flex-1 items-center gap-2 border-none bg-transparent px-2 py-1.5 text-left" style={{ borderRadius: INNER }} onClick={onBack} autoFocus>
-        <ArrowLeft size={15} strokeWidth={STROKE} className="shrink-0 lb-muted" />
+      <button data-testid="sub-back" className="lb-row lb-focus flex min-w-0 flex-1 items-center gap-2 border-none bg-transparent px-2 py-1.5 text-start" style={{ borderRadius: INNER }} onClick={onBack} autoFocus>
+        <ArrowLeft size={15} strokeWidth={STROKE} className="rtl-flip shrink-0 lb-muted" />
         <span className="truncate text-[12px] font-semibold">{title}</span>
       </button>
       {action && Action && (
@@ -388,7 +388,7 @@ function BluetoothView({ radioOn, onBack, openPage }: { radioOn: boolean | null;
                 key={d.id}
                 role="listitem"
                 data-testid="bt-device"
-                className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-[5px] text-left"
+                className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-[5px] text-start"
                 style={{ borderRadius: INNER, color: "var(--lb-text)" }}
                 title={t("bt.manage")}
                 onClick={() => openPage("ms-settings:bluetooth")}
@@ -398,14 +398,14 @@ function BluetoothView({ radioOn, onBack, openPage }: { radioOn: boolean | null;
                   <span className="block truncate text-[12px] font-medium">{d.name}</span>
                   <span className="block text-[10.5px] lb-muted">{d.connected ? t("sysmenu.connected") : t("bt.paired")}</span>
                 </span>
-                <ChevronRight size={14} strokeWidth={STROKE} className="shrink-0 lb-faint" />
+                <ChevronRight size={14} strokeWidth={STROKE} className="rtl-flip shrink-0 lb-faint" />
               </button>
             );
           })}
         </div>
       )}
       <Separator />
-      <button className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-[5px] text-left" style={{ borderRadius: INNER, color: "var(--lb-text)" }} onClick={() => openPage("ms-settings:bluetooth")}>
+      <button className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-[5px] text-start" style={{ borderRadius: INNER, color: "var(--lb-text)" }} onClick={() => openPage("ms-settings:bluetooth")}>
         <Plus size={15} strokeWidth={STROKE} className="shrink-0 lb-muted" />
         <span className="text-[12px] font-medium">{t("bt.add")}</span>
       </button>
@@ -500,18 +500,18 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
       <div role="dialog" aria-label={t("sysmenu.winx")} data-testid="winx-menu" ref={firstRef}>
         <button
           data-testid="winx-back"
-          className="lb-row lb-focus flex w-full items-center gap-2 border-none bg-transparent px-2 py-1.5 text-left"
+          className="lb-row lb-focus flex w-full items-center gap-2 border-none bg-transparent px-2 py-1.5 text-start"
           style={{ borderRadius: INNER }}
           onClick={() => setView("main")}
         >
-          <ArrowLeft size={15} strokeWidth={STROKE} className="shrink-0 lb-muted" />
+          <ArrowLeft size={15} strokeWidth={STROKE} className="rtl-flip shrink-0 lb-muted" />
           <span className="text-[12px] font-semibold">{t("sysmenu.winx")}</span>
         </button>
         <Separator />
         {WINX.map((id, i) => (id ? <WinxRow key={id} testId={`winx-${id}`} label={t(`winx.${id}`)} onClick={() => winx(id, t(`winx.${id}`))} /> : <Separator key={`sep-${i}`} />))}
         <WinxRow testId="winx-power" label={t("winx.power")} chevron expanded={powerOpen} onClick={() => setPowerOpen((o) => !o)} />
         {powerOpen && (
-          <div className="pl-3" role="group" aria-label={t("winx.power")}>
+          <div className="ps-3" role="group" aria-label={t("winx.power")}>
             {confirm ? (
               <div data-testid="sysmenu-confirm" className="px-1.5 pb-1 pt-1.5" role="alertdialog" aria-label={t(`sysmenu.${confirm}`)}>
                 <div className="pb-2.5 text-[12px] leading-snug">{confirm === "restart" ? t("sysmenu.confirmRestart") : t("sysmenu.confirmShutdown")}</div>
@@ -532,14 +532,14 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
             ) : (
               <>
                 <WinxRow testId="winx-signout" label={t("winx.signout")} onClick={() => winx("signout", t("winx.signout"))} />
-                <WinxRow testId="winx-sleep" label="Veille" onClick={() => power("sleep")} />
+                <WinxRow testId="winx-sleep" label={t("sysmenu.sleep")} onClick={() => power("sleep")} />
                 <WinxRow testId="winx-shutdown" label={t("sysmenu.shutdown")} onClick={() => setConfirm("shutdown")} />
                 <WinxRow testId="winx-restart" label={t("sysmenu.restart")} onClick={() => setConfirm("restart")} />
               </>
             )}
           </div>
         )}
-        <WinxRow testId="winx-desktop" label="Bureau" onClick={() => winx("desktop", "Bureau")} />
+        <WinxRow testId="winx-desktop" label={t("winx.desktop")} onClick={() => winx("desktop", t("winx.desktop"))} />
       </div>
     );
   }
@@ -618,7 +618,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
       <div className="-mx-[14px] -mb-[14px] mt-3 flex items-center gap-1 px-4 py-2.5" style={{ background: "rgb(0 0 0 / 0.2)", borderTop: "1px solid rgb(255 255 255 / 0.08)", borderRadius: `0 0 ${RADIUS}px ${RADIUS}px` }}>
         <button
           data-testid="sysmenu-account"
-          className="lb-row lb-focus flex min-w-0 items-center gap-2.5 border-none bg-transparent py-1 pl-1 pr-3"
+          className="lb-row lb-focus flex min-w-0 items-center gap-2.5 border-none bg-transparent py-1 ps-1 pe-3"
           style={{ borderRadius: 999, color: "var(--lb-text)" }}
           title={t("sysmenu.account")}
           onClick={() => settingsPage("ms-settings:yourinfo")}
@@ -636,7 +636,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
 
       {/* Power flyout above the power button, as on Start. */}
       {powerMenu && (
-        <div data-testid="sysmenu-power-menu" role="menu" aria-label={t("sysmenu.power")} className="absolute bottom-[46px] right-0 z-10 w-[220px] p-1.5" style={{ ...SURFACE, padding: 6, borderRadius: 14 }}>
+        <div data-testid="sysmenu-power-menu" role="menu" aria-label={t("sysmenu.power")} className="absolute bottom-[46px] end-0 z-10 w-[220px] p-1.5" style={{ ...SURFACE, padding: 6, borderRadius: 14 }}>
           {confirm ? (
             <div data-testid="sysmenu-confirm" className="px-1.5 pb-1 pt-1.5" role="alertdialog" aria-label={t(`sysmenu.${confirm}`)}>
               <div className="pb-2.5 text-[12px] leading-snug">{confirm === "restart" ? t("sysmenu.confirmRestart") : t("sysmenu.confirmShutdown")}</div>
@@ -660,7 +660,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
                 key={kind}
                 role="menuitem"
                 data-testid={`sysmenu-${kind}`}
-                className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2.5 py-2 text-left"
+                className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2.5 py-2 text-start"
                 style={{ borderRadius: 8, color: kind === "shutdown" ? "var(--lb-red)" : "var(--lb-text)" }}
                 onClick={() => (kind === "restart" || kind === "shutdown" ? setConfirm(kind) : power(kind))}
               >

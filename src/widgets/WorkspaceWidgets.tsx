@@ -77,7 +77,7 @@ export function DesktopsWidget({ span, preview }: WidgetProps) {
                   }}
                 />
               ))}
-              <span className="min-w-0 flex-1 truncate text-right lb-muted" style={{ fontSize: "var(--lb-small)" }}>
+              <span className="min-w-0 flex-1 truncate text-end lb-muted" style={{ fontSize: "var(--lb-small)" }}>
                 {nameOf(current)}
               </span>
             </span>
@@ -92,7 +92,7 @@ export function DesktopsWidget({ span, preview }: WidgetProps) {
             <button
               key={i}
               role="listitem"
-              className="lb-row lb-focus flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-left"
+              className="lb-row lb-focus flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-start"
               style={{ color: "var(--lb-text)" }}
               aria-current={i === current}
               onClick={() => {
@@ -107,7 +107,7 @@ export function DesktopsWidget({ span, preview }: WidgetProps) {
           ))}
         </div>
         <button
-          className="lb-row lb-focus mt-1 flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-left"
+          className="lb-row lb-focus mt-1 flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-start"
           style={{ color: "var(--lb-text)" }}
           onClick={() => {
             setOpen(false);
@@ -191,7 +191,7 @@ export function ShelfWidget({ span, preview }: WidgetProps) {
           <span className="relative shrink-0">
             <Inbox size={17} strokeWidth={2.2} style={{ color: dropping ? "var(--lb-text)" : "var(--lb-accent)" }} />
             {span === "1x1" && items.length > 0 && (
-              <span className="absolute -right-2 -top-1.5 min-w-[14px] rounded-full px-1 text-center text-[9px] font-bold leading-[14px]" style={{ background: "var(--lb-accent)", color: "#fff" }}>
+              <span className="absolute -end-2 -top-1.5 min-w-[14px] rounded-full px-1 text-center text-[9px] font-bold leading-[14px]" style={{ background: "var(--lb-accent)", color: "#fff" }}>
                 {items.length}
               </span>
             )}

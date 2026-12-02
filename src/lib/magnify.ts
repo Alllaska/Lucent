@@ -233,6 +233,8 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
             scale,
           };
         });
+        // Screen order, not DOM order: in RTL the first DOM item is the rightmost.
+        items.sort((a, b) => a.left - b.left);
         const n = items.length;
         const left = n ? items[0].left : 0;
         const right = n ? items[n - 1].left + items[n - 1].width : 0;

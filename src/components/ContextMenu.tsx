@@ -5,6 +5,7 @@ import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import { useCapture } from "../lib/hitRegions";
+import { isRtl } from "../lib/rtl";
 
 export interface MenuItem {
   id: string;
@@ -36,7 +37,10 @@ function MenuList(props: { items: MenuItem[]; onClose: () => void; style: CSSPro
     const r = row.getBoundingClientRect();
     const width = menuWidth(item.submenu, 190);
     const height = item.submenu.length * 30 + 12;
-    const left = r.right + width + 4 > window.innerWidth ? r.left - width - 4 : r.right + 4;
+    // Opens toward the reading end (left in RTL), on the other side when it would leave the screen.
+    const after = isRtl() ? r.left - width - 4 : r.right + 4;
+    const before = isRtl() ? r.right + 4 : r.left - width - 4;
+    const left = after < 8 || after + width > window.innerWidth - 8 ? Math.max(8, Math.min(before, window.innerWidth - width - 8)) : after;
     const top = Math.min(Math.max(8, r.top - 6), window.innerHeight - height - 8);
     setSubStyle({ left, top, width });
     setOpenSub(item.id);
@@ -60,7 +64,7 @@ function MenuList(props: { items: MenuItem[]; onClose: () => void; style: CSSPro
               }}
               role="menuitem"
               disabled={item.disabled}
-              className="mx-1.5 flex h-[28px] w-[calc(100%-12px)] items-center gap-2 rounded-[calc(var(--lb-menu-radius)-6px)] border-none bg-transparent px-2 text-left"
+              className="mx-1.5 flex h-[28px] w-[calc(100%-12px)] items-center gap-2 rounded-[calc(var(--lb-menu-radius)-6px)] border-none bg-transparent px-2 text-start"
               style={{
                 color: item.danger ? "var(--lb-red)" : item.disabled ? "var(--lb-faint)" : "inherit",
                 background: openSub === item.id ? "var(--lb-card-hover)" : undefined,
@@ -83,7 +87,7 @@ function MenuList(props: { items: MenuItem[]; onClose: () => void; style: CSSPro
                 {item.checked ? <Check size={13} /> : item.icon ? <item.icon size={14} className="opacity-80" /> : null}
               </span>
               <span className="flex-1 truncate" title={item.label}>{item.label}</span>
-              {item.submenu && <ChevronRight size={13} className="opacity-60" />}
+              {item.submenu && <ChevronRight size={13} className="rtl-flip opacity-60" />}
             </button>
           </div>
         ))}

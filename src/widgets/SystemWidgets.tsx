@@ -251,7 +251,7 @@ function MonitorBlock(props: { icon: LucideIcon; color: string; title: string; v
       <header className="mb-1.5 flex items-center gap-1.5">
         <Icon size={13} strokeWidth={2.4} style={{ color }} className="shrink-0" />
         <span className="truncate text-[11.5px] font-semibold">{title}</span>
-        <span className="ml-auto shrink-0 text-[11.5px] font-semibold tabular-nums">{value}</span>
+        <span className="ms-auto shrink-0 text-[11.5px] font-semibold tabular-nums">{value}</span>
       </header>
       {children}
     </section>
@@ -279,7 +279,7 @@ function ClearRamButton() {
       data-testid="clear-ram"
       disabled={state === "busy"}
       onClick={run}
-      className="ml-auto shrink-0 rounded-[6px] px-2 py-0.5 text-[10.5px] font-semibold disabled:opacity-60"
+      className="ms-auto shrink-0 rounded-[6px] px-2 py-0.5 text-[10.5px] font-semibold disabled:opacity-60"
       style={{ background: "var(--lb-track)", color: "var(--lb-text)" }}
       aria-live="polite"
     >
@@ -356,7 +356,7 @@ function SystemMonitorPanel({ history, open }: { history: TelemetrySample[]; ope
                   <span className="h-[4px] min-w-0 flex-1 overflow-hidden rounded-full" style={{ background: "var(--lb-track)" }}>
                     <span className="block h-full rounded-full" style={{ width: `${(p.bytes / topMax) * 100}%`, background: "var(--lb-purple)" }} />
                   </span>
-                  <span className="w-[56px] shrink-0 text-right tabular-nums lb-muted">{formatGb(p.bytes / GIB)}</span>
+                  <span className="w-[56px] shrink-0 text-end tabular-nums lb-muted">{formatGb(p.bytes / GIB)}</span>
                 </li>
               ))}
             </ul>
@@ -443,7 +443,7 @@ function HardwareMetricWidget(props: WidgetProps & { metric: keyof typeof METRIC
           )}
         </div>
         {span !== "1x1" && (
-          <div className="ml-auto shrink-0">
+          <div className="ms-auto shrink-0">
             <Sparkline values={values.slice(-40)} width={span === "3x1" ? 170 : 72} height={22} color={spec.color} max={max} />
           </div>
         )}
@@ -509,7 +509,7 @@ function TopAppsWidget({ span, kind }: WidgetProps & { kind: "cpu" | "ram" }) {
             </div>
           )}
           {shown[2] && (
-            <div className="flex min-w-0 max-w-[40%] flex-col border-0 border-l border-solid pl-2 leading-tight lb-muted" style={{ borderColor: "rgb(255 255 255 / 0.12)", fontSize: "var(--lb-small)" }}>
+            <div className="flex min-w-0 max-w-[40%] flex-col border-0 border-l border-solid ps-2 leading-tight lb-muted" style={{ borderColor: "rgb(255 255 255 / 0.12)", fontSize: "var(--lb-small)" }}>
               <span className="truncate">{shown[2].name}</span>
               <span className="tabular-nums">{shown[2].value}</span>
             </div>

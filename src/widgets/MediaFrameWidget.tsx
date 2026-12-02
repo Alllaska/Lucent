@@ -12,6 +12,7 @@ import { useHub } from "../engine/DataHub";
 import { useI18n, type TranslationKey } from "../i18n";
 import { errorMessage, ipc } from "../lib/ipc";
 import type { WidgetProps } from "../types/winglass";
+import { isRtl } from "../lib/rtl";
 
 type Source = { kind: "file"; name: string } | { kind: "url"; url: string } | { kind: "preset"; id: PresetId } | null;
 type PresetId = "aurora" | "dusk" | "mono";
@@ -164,7 +165,9 @@ export function MediaFrameWidget({ instance, preview }: WidgetProps) {
     const start = vertical ? e.clientY : e.clientX;
     let next = length / thickness;
     const move = (ev: PointerEvent) => {
-      next = Math.min(MAX_RATIO, Math.max(MIN_RATIO, (length + (vertical ? ev.clientY : ev.clientX) - start) / thickness));
+      // The handle sits on the end edge: in RTL that is the left one, so dragging left grows the tile.
+      const delta = (vertical ? ev.clientY : ev.clientX) - start;
+      next = Math.min(MAX_RATIO, Math.max(MIN_RATIO, (length + (!vertical && isRtl() ? -delta : delta)) / thickness));
       setLiveRatio(next);
     };
     const up = () => {

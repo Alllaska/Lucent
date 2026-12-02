@@ -58,7 +58,7 @@ function ClipRow(props: { item: ClipItem; onPaste: () => void; onPin: () => void
   return (
     <div className="lb-row group flex items-start gap-1.5 rounded-lg px-1.5 py-1.5">
       <button
-        className="lb-focus min-w-0 flex-1 rounded-md border-none bg-transparent p-0.5 text-left"
+        className="lb-focus min-w-0 flex-1 rounded-md border-none bg-transparent p-0.5 text-start"
         style={{ color: "var(--lb-text)" }}
         title={t("clipboard.pasteHint")}
         onClick={onPaste}

@@ -151,7 +151,7 @@ export function BrightnessWidget({ span, preview: previewProp }: WidgetProps) {
                     className="min-w-0 flex-1"
                     style={{ accentColor: "var(--lb-amber)" }}
                   />
-                  <span className="w-[38px] shrink-0 text-right font-semibold tabular-nums">{formatPercent(main.percent)}</span>
+                  <span className="w-[38px] shrink-0 text-end font-semibold tabular-nums">{formatPercent(main.percent)}</span>
                 </>
               ) : (
                 <span className="truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>

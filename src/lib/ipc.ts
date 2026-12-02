@@ -93,6 +93,10 @@ export const ipc = {
   getAppIcon: (key: string) => invoke<string | null>("get_app_icon", { key }),
   /** `icon`: the dock icon's screen rect [l, t, r, b] in physical px, for the genie minimize / restore. */
   activateWindow: (hwnd: number, icon?: [number, number, number, number]) => invoke<void>("activate_window", { hwnd, icon: icon ?? null }),
+  /** Pointer down on a dock icon: the genie snapshot starts before the click lands. */
+  geniePrepare: (hwnd: number) => invoke<void>("genie_prepare", { hwnd }),
+  /** Settings preview: a stand-in window pours into the dock and back at the current speed. */
+  previewWindowAnimation: () => invoke<void>("preview_window_animation"),
   /** Each dock-listed window's icon rect (screen px): target of the title-bar minimize genie. */
   setDockIconRects: (icons: [number, [number, number, number, number]][]) => invoke<void>("set_dock_icon_rects", { icons }),
   getAppWindowPreviews: (appId: string) => invoke<WindowPreview[]>("get_app_window_previews", { appId }),

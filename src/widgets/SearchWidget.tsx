@@ -292,7 +292,7 @@ export function SearchWidget({ span, preview }: WidgetProps) {
               "data-active": active,
               onMouseEnter: () => setSelected(i),
               onClick: () => run(item),
-              className: "lb-row flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-left",
+              className: "lb-row flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-start",
               style: { color: "var(--lb-text)" },
             };
             if (item.kind === "path") {

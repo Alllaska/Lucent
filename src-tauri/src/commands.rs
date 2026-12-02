@@ -58,7 +58,7 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
     if previous.language != settings.language {
         crate::refresh_tray_language(&app, &settings.language);
     }
-    crate::win32::genie::set_style(&settings.window_animation_style);
+    crate::win32::genie::set_style(&settings.window_animation_style, &settings.window_animation_speed);
     crate::win32::genie::set_title_bar_hook(settings.macos_window_animation);
     crate::win32::os::set_eco_setting(settings.eco_mode);
     if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode || previous.capture_visible != settings.capture_visible {
@@ -302,6 +302,37 @@ pub fn set_dock_icon_rects(icons: Vec<(i64, [i32; 4])>) {
 #[tauri::command]
 pub fn activate_window(hwnd: i64, icon: Option<[i32; 4]>) -> Result<(), String> {
     apps_enum::activate_window(hwnd, icon)
+}
+
+/// Pointer pressed on a dock icon: start the genie snapshot now, in case the release minimizes.
+#[tauri::command]
+pub fn genie_prepare(hwnd: i64) {
+    apps_enum::genie_prepare(hwnd);
+}
+
+/// Settings › « Aperçu du génie »: a stand-in window pours from the Settings window into a dock icon
+/// and back at the current speed (nothing real is minimized).
+#[tauri::command]
+pub fn preview_window_animation(window: tauri::WebviewWindow, app: AppHandle) -> Result<(), String> {
+    use crate::win32::genie::Rf;
+    let rect = |w: &tauri::WebviewWindow| -> Option<Rf> {
+        let (p, s) = (w.outer_position().ok()?, w.outer_size().ok()?);
+        Some(Rf { l: p.x as f32, t: p.y as f32, r: (p.x + s.width as i32) as f32, b: (p.y + s.height as i32) as f32 })
+    };
+    let from = rect(&window).ok_or("no window")?;
+    let scale = window.scale_factor().unwrap_or(1.0) as f32;
+    // A stand-in a little smaller than the Settings window, centred on it.
+    let (cx, cy) = ((from.l + from.r) / 2.0, (from.t + from.b) / 2.0);
+    let (hw, hh) = (0.34 * (from.r - from.l), 0.34 * (from.b - from.t));
+    let area = Rf { l: (cx - hw).round(), t: (cy - hh).round(), r: (cx + hw).round(), b: (cy + hh).round() };
+    // A real dock icon when the dock reported some, else the middle of the dock.
+    let icon = crate::win32::genie::any_icon().map(Rf::from_rect).or_else(|| {
+        let dock = rect(&app.get_webview_window("dock")?)?;
+        let (x, y, half) = ((dock.l + dock.r) / 2.0, (dock.t + dock.b) / 2.0, 22.0 * scale);
+        Some(Rf { l: x - half, t: y - half, r: x + half, b: y + half })
+    });
+    crate::win32::genie_funnel::preview(area, icon.ok_or("no dock")?);
+    Ok(())
 }
 
 #[tauri::command]

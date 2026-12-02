@@ -89,6 +89,7 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "general", label: "settings.allMonitors", hint: "settings.allMonitorsHint" },
   { tab: "general", label: "settings.hideFullscreen", hint: "settings.hideFullscreenHint" },
   { tab: "general", label: "settings.macosWindowAnimation", hint: "settings.macosWindowAnimationHint" },
+  { tab: "general", label: "settings.animSpeed", hint: "settings.animSpeedHint" },
   { tab: "general", label: "settings.launchAtLogin" },
   { tab: "general", label: "settings.ecoMode", hint: "settings.ecoModeHint" },
   { tab: "widgets", label: "settings.addWidgets", hint: "settings.addWidgetsDesc" },
@@ -379,6 +380,20 @@ function GeneralTab({ s }: { s: Settings }) {
         <div className="pb-2.5">
           <MotionPresets s={s} withNone />
         </div>
+        {s.macosWindowAnimation && s.windowAnimationStyle !== "none" && (
+          <Row label={t("settings.animSpeed")} hint={t("settings.animSpeedHint")}>
+            <div className="flex items-center gap-2">
+              <Segmented
+                value={s.windowAnimationSpeed ?? "normal"}
+                options={(["fast", "normal", "smooth"] as const).map((v) => ({ value: v, label: t(`anim.speed.${v}`) }))}
+                onChange={(v) => update((x) => ({ ...x, windowAnimationSpeed: v }))}
+              />
+              <button className="lgs-btn lb-focus shrink-0 rounded-full border-none px-3 py-1 text-[12px] font-semibold" onClick={() => void ipc.previewWindowAnimation().catch(() => undefined)}>
+                {t("anim.preview")}
+              </button>
+            </div>
+          </Row>
+        )}
         <Row label={t("settings.launchAtLogin")}>
           <Toggle label={t("settings.launchAtLogin")} checked={s.launchAtLogin} onChange={(v) => update((x) => ({ ...x, launchAtLogin: v }))} />
         </Row>
@@ -441,7 +456,7 @@ function AppearanceTab({ s }: { s: Settings }) {
                 role="radio"
                 aria-checked={active}
                 data-testid={`glass-style-${id}`}
-                className="lb-focus flex items-center gap-2 rounded-full border-none py-1 pl-1 pr-3 text-[12px]"
+                className="lb-focus flex items-center gap-2 rounded-full border-none py-1 ps-1 pe-3 text-[12px]"
                 style={{
                   background: active ? "color-mix(in srgb, var(--set-accent) 26%, transparent)" : "rgb(255 255 255 / 0.06)",
                   boxShadow: active ? "inset 0 0 0 1px var(--set-accent)" : "inset 0 0 0 1px rgb(255 255 255 / 0.1)",
@@ -1142,7 +1157,7 @@ function CalendarTab() {
             {t("settings.removeFeeds")}
           </button>
         )}
-        <span className="ml-auto text-[12px] lb-muted">
+        <span className="ms-auto text-[12px] lb-muted">
           {result?.status === "ok" && t("settings.upcomingEvents", { count })}
           {result?.status === "simulated" && t("settings.simulationMode")}
           {result?.status === "error" && <span style={{ color: "var(--lb-amber)" }}>{result.error}</span>}
@@ -1501,14 +1516,6 @@ export function SettingsModal() {
               "linear-gradient(180deg in oklch, color-mix(in oklch, var(--lb-amb-1) 18%, transparent) 0%, color-mix(in oklch, var(--lb-amb-2) 8%, transparent) 38%, transparent 62%), rgb(6 8 12 / var(--g-veil))",
           }}
         />
-        {/* Glass distortion used by `.lgs-glass` (backdrop-filter: url(#lgs-distort)): a soft fractal noise
-            displaces the desktop seen through the panels, like molded glass. */}
-        <svg width="0" height="0" className="absolute" aria-hidden focusable="false">
-          <filter id="lgs-distort" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
-            <feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves={2} seed={7} result="noise" />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale={26} xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </svg>
         {/* ------------------------------------------------ floating glass sidebar */}
         <nav
           data-tauri-drag-region
@@ -1553,7 +1560,7 @@ export function SettingsModal() {
                 {settingHits.map((hit) => (
                   <button
                     key={`${hit.tab}-${hit.label}`}
-                    className="lb-focus flex flex-col items-start rounded-[12px] border-none px-3 py-1.5 text-left"
+                    className="lb-focus flex flex-col items-start rounded-[12px] border-none px-3 py-1.5 text-start"
                     style={{ background: "transparent", color: "var(--lb-text)" }}
                     onClick={() => jumpTo(hit)}
                   >
@@ -1569,7 +1576,7 @@ export function SettingsModal() {
                 {widgetHits.map((w) => (
                   <button
                     key={w.id}
-                    className="lb-focus flex flex-col items-start rounded-[12px] border-none px-3 py-1.5 text-left"
+                    className="lb-focus flex flex-col items-start rounded-[12px] border-none px-3 py-1.5 text-start"
                     style={{ background: "transparent", color: "var(--lb-text)" }}
                     onClick={() => void ipc.openWindow("picker").catch(() => undefined)}
                   >
@@ -1588,7 +1595,7 @@ export function SettingsModal() {
                     <button
                       key={id}
                       aria-current={active ? "page" : undefined}
-                      className={`lb-focus flex items-center gap-2.5 rounded-full border-none px-3 py-[7px] text-left text-[12.5px]${active ? " lb-glass-capsule" : ""}`}
+                      className={`lb-focus flex items-center gap-2.5 rounded-full border-none px-3 py-[7px] text-start text-[12.5px]${active ? " lb-glass-capsule" : ""}`}
                       style={active ? { color: "var(--lb-text)", fontWeight: 650 } : { background: "transparent", color: "var(--lb-text)", fontWeight: 450 }}
                       onClick={() => setTab(id)}
                     >
@@ -1613,7 +1620,7 @@ export function SettingsModal() {
 
         {/* ------------------------------------------------ bento canvas */}
         <div className="lgs-main relative flex min-w-0 flex-1 flex-col">
-          <div data-tauri-drag-region className="flex items-center gap-3 pb-3 pl-2 pr-4 pt-5">
+          <div data-tauri-drag-region className="flex items-center gap-3 pb-3 ps-2 pe-4 pt-5">
             <h2 data-tauri-drag-region className="m-0 min-w-0 flex-1 truncate text-[20px] font-bold tracking-tight" style={{ textShadow: "var(--g-title-shadow)" }}>
               {t(current?.label ?? "settings.title")}
             </h2>
@@ -1621,7 +1628,7 @@ export function SettingsModal() {
               <X size={16} />
             </button>
           </div>
-          <div className="lb-thin-scroll flex-1 overflow-y-auto pb-20 pl-2 pr-4">
+          <div className="lb-thin-scroll flex-1 overflow-y-auto pb-20 ps-2 pe-4">
             {!settings ? (
               <div className="py-10 text-center lb-muted">{t("common.loading")}</div>
             ) : tab === "general" ? (
@@ -1647,7 +1654,7 @@ export function SettingsModal() {
 
           {/* floating action / status bar */}
           <div
-            className="lgs-glass absolute bottom-3 left-2 right-4 flex items-center gap-3 rounded-full py-1.5 pl-1.5 pr-4"
+            className="lgs-glass absolute bottom-3 start-2 end-4 flex items-center gap-3 rounded-full py-1.5 ps-1.5 pe-4"
           >
             <button
               className={`${confirmReset ? "lgs-danger" : "lgs-btn"} lb-focus rounded-full border-none px-3 py-1.5 text-[12px] font-semibold`}

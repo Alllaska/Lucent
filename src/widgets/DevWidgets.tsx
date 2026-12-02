@@ -39,7 +39,7 @@ export function GithubWidget({ span }: WidgetProps) {
           {glyph}
           {d.notifications > 0 && (
             <span
-              className="absolute -right-1.5 -top-1.5 min-w-[15px] rounded-full px-1 text-center font-bold text-white"
+              className="absolute -end-1.5 -top-1.5 min-w-[15px] rounded-full px-1 text-center font-bold text-white"
               style={{ background: "var(--lb-accent)", fontSize: 9, lineHeight: "15px" }}
             >
               {d.notificationsMore ? "50+" : d.notifications}

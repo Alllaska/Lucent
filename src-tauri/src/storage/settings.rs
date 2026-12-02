@@ -189,8 +189,10 @@ pub struct Settings {
     pub dock_all_monitors: bool,
     /// macOS genie on dock minimize / restore; off = Windows' own window animation.
     pub macos_window_animation: bool,
-    /// Motion used while `macos_window_animation` is on: "genie" | "warp" | "pop" | "glide" | "none".
+    /// Motion used while `macos_window_animation` is on: "genie" | "pop" | "glide" | "none" (old "warp" = genie).
     pub window_animation_style: String,
+    /// Genie length preset: "fast" (190 ms) | "normal" (260 ms) | "smooth" (340 ms).
+    pub window_animation_speed: String,
     /// Dock glass tint swatch: "clear" | "azure" | "violet" | "mint" | "smoke" | "rose" | "amber" | "ocean".
     pub glass_tint: String,
     /// The first-launch Setup Wizard was finished (false only for a fresh install).
@@ -253,6 +255,7 @@ impl Default for Settings {
             dock_all_monitors: true,
             macos_window_animation: true,
             window_animation_style: "genie".into(),
+            window_animation_speed: "normal".into(),
             glass_tint: "clear".into(),
             has_completed_setup: false,
             simulation: false,

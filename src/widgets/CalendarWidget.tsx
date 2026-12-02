@@ -20,6 +20,7 @@ import {
 import { errorMessage, ipc } from "../lib/ipc";
 import { useNow, usePreview, useProvider } from "../lib/hooks";
 import type { CalendarData, CalendarEvent, WidgetProps } from "../types/winglass";
+import { isRtl } from "../lib/rtl";
 
 /** The backend loads feeds for this many days ahead (providers/ical_parser.rs). */
 const LOADED_DAYS = 14;
@@ -180,8 +181,8 @@ function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; no
   // Arrows move by day / week, PageUp / PageDown by month, Home returns to today.
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     const moves: Record<string, () => Date> = {
-      ArrowLeft: () => addDays(selected, -1),
-      ArrowRight: () => addDays(selected, 1),
+      ArrowLeft: () => addDays(selected, isRtl() ? 1 : -1), // the grid mirrors in RTL
+      ArrowRight: () => addDays(selected, isRtl() ? -1 : 1),
       ArrowUp: () => addDays(selected, -7),
       ArrowDown: () => addDays(selected, 7),
       PageUp: () => new Date(selected.getFullYear(), selected.getMonth() - 1, Math.min(selected.getDate(), 28)),
@@ -259,7 +260,7 @@ function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; no
                     </span>
                     {count > 0 && (
                       <>
-                        <span aria-hidden className="absolute right-[4px] top-[4px] h-[5px] w-[5px] rounded-full" style={{ background: list.some((e) => e.allDay) ? ALL_DAY_PURPLE : EVENT_BLUE }} />
+                        <span aria-hidden className="absolute end-[4px] top-[4px] h-[5px] w-[5px] rounded-full" style={{ background: list.some((e) => e.allDay) ? ALL_DAY_PURPLE : EVENT_BLUE }} />
                         <span aria-hidden className="flex items-center gap-[2px]">
                           {sources.map((c) => (
                             <span key={c ?? "-"} className="h-[6px] w-[6px] rounded-[2px]" style={{ background: calendarColor(c) }} />
@@ -292,7 +293,7 @@ function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; no
             </button>
           )}
           {filterOpen && (
-            <div className="lb-menu absolute left-0 top-8 z-10 flex w-[190px] flex-col gap-0.5 p-1.5" role="menu">
+            <div className="lb-menu absolute start-0 top-8 z-10 flex w-[190px] flex-col gap-0.5 p-1.5" role="menu">
               {calendars.map((c) => (
                 <label key={c} className="lb-row flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-[12px]">
                   <input
@@ -313,10 +314,10 @@ function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; no
             </button>
           )}
           <button className="lb-icon-btn h-7 w-7 shrink-0" onClick={() => shiftMonth(-1)} aria-label={t("calendar.prevMonth")} title={t("calendar.prevMonth")}>
-            <ChevronLeft size={15} strokeWidth={2.4} />
+            <ChevronLeft className="rtl-flip" size={15} strokeWidth={2.4} />
           </button>
           <button className="lb-icon-btn h-7 w-7 shrink-0" onClick={() => shiftMonth(1)} aria-label={t("calendar.nextMonth")} title={t("calendar.nextMonth")}>
-            <ChevronRight size={15} strokeWidth={2.4} />
+            <ChevronRight className="rtl-flip" size={15} strokeWidth={2.4} />
           </button>
           <button className="lb-icon-btn h-7 w-7 shrink-0" onClick={onClose} aria-label={t("common.close")}>
             <X size={15} strokeWidth={2.4} />
@@ -346,7 +347,7 @@ function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; no
                     <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md" style={{ background: color }}>
                       <CalendarDays size={12} strokeWidth={2.6} color="#fff" />
                     </span>
-                    <button className="min-w-0 flex-1 border-none bg-transparent p-0 text-left" onClick={() => openEvent(e)} title={e.location ?? e.title} style={{ color: "var(--lb-text)" }}>
+                    <button className="min-w-0 flex-1 border-none bg-transparent p-0 text-start" onClick={() => openEvent(e)} title={e.location ?? e.title} style={{ color: "var(--lb-text)" }}>
                       <span className="block truncate text-[12.5px] font-semibold">{e.title}</span>
                       {sub && <span className="block truncate text-[11px] lb-muted">{sub}</span>}
                     </button>
@@ -442,7 +443,7 @@ export function CalendarWidget({ span }: WidgetProps) {
         span={span}
         cardRef={ref}
         padded={false}
-        className="gap-2 pl-1 pr-2.5"
+        className="gap-2 ps-1 pe-2.5"
         title={next ? `${t("calendar.nextEvent")} · ${next.title}` : undefined}
         onClick={() => {
           if (!preview) setOpen((o) => !o);

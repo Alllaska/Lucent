@@ -365,7 +365,7 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
           </div>
         </WidgetCard>
       <Popover anchor={ref} open={open && !preview} onClose={() => setOpen(false)} width={320}>
-        <div data-testid="volume-popover" className="lb-thin-scroll -mr-1.5 flex max-h-[420px] flex-col gap-3 overflow-y-auto pr-1.5">
+        <div data-testid="volume-popover" className="lb-thin-scroll -me-1.5 flex max-h-[420px] flex-col gap-3 overflow-y-auto pe-1.5">
           <div className="flex items-center gap-2">
             <button
               data-testid="volume-mute"
@@ -383,7 +383,7 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
               onStep={stepMaster}
               label={t("volume.title")}
             />
-            <span className="w-10 shrink-0 text-right font-semibold tabular-nums">{state.muted ? "0%" : `${shown}%`}</span>
+            <span className="w-10 shrink-0 text-end font-semibold tabular-nums">{state.muted ? "0%" : `${shown}%`}</span>
           </div>
           <div className="flex flex-col gap-1">
             <div className="lb-faint uppercase tracking-wide" style={{ fontSize: "calc(var(--lb-small) - 1px)" }}>
@@ -394,7 +394,7 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
                 <button
                   key={d.id}
                   data-testid="volume-device"
-                  className="lb-row flex w-full items-center gap-2 rounded-lg border-none bg-transparent px-2 py-1.5 text-left"
+                  className="lb-row flex w-full items-center gap-2 rounded-lg border-none bg-transparent px-2 py-1.5 text-start"
                   data-active={d.isDefault}
                   style={{ color: "var(--lb-text)" }}
                   onClick={() => pickDevice(d.id)}

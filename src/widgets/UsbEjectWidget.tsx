@@ -98,7 +98,7 @@ export function UsbEjectWidget({ instance, preview }: WidgetProps) {
       >
         <Usb size={17} strokeWidth={2.2} className={count ? "" : "lb-muted"} />
         {count > 0 && (
-          <span className="absolute right-1 top-1 min-w-[15px] rounded-full px-1 text-center text-[9.5px] font-bold leading-[15px] text-white tabular-nums" style={{ background: "var(--lb-accent)" }}>
+          <span className="absolute end-1 top-1 min-w-[15px] rounded-full px-1 text-center text-[9.5px] font-bold leading-[15px] text-white tabular-nums" style={{ background: "var(--lb-accent)" }}>
             {count}
           </span>
         )}

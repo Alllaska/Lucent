@@ -86,7 +86,8 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     border: "1px solid transparent",
     card: "#000000",
     cardBorder: "transparent",
-    cardHover: "#000000",
+    // Hover is the one lit state: a faint white wash, everything at rest stays #000.
+    cardHover: "rgb(255 255 255 / 0.12)",
     text: "#F4F4F5",
     muted: "rgba(228, 228, 231, 0.6)",
     faint: "rgba(228, 228, 231, 0.32)",

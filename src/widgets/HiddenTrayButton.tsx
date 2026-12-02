@@ -138,7 +138,7 @@ function TrayMenu(props: { menu: MenuState; onAction: (icon: TrayIcon, action: T
           key={item.action}
           role="menuitem"
           data-testid={`tray-menu-${item.action}`}
-          className="lb-menu-row flex h-[30px] w-full items-center gap-2.5 rounded-[8px] border-none bg-transparent px-2.5 text-left"
+          className="lb-menu-row flex h-[30px] w-full items-center gap-2.5 rounded-[8px] border-none bg-transparent px-2.5 text-start"
           style={{ color: item.danger ? "var(--lb-red)" : "inherit" }}
           onClick={() => {
             onClose();
@@ -250,7 +250,7 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
         }}
       >
         <Chevron size={17} strokeWidth={2.2} className="lb-muted" />
-        {error && <span className="absolute right-[5px] top-[6px] h-1.5 w-1.5 rounded-full" style={{ background: "var(--lb-amber)" }} aria-hidden />}
+        {error && <span className="absolute end-[5px] top-[6px] h-1.5 w-1.5 rounded-full" style={{ background: "var(--lb-amber)" }} aria-hidden />}
       </button>
       <Popover anchor={anchor} open={open} onClose={closeCardUnlessQuitting} width={CARD_WIDTH} surface={CARD_SURFACE} testId="tray-card">
         <div data-testid="tray-panel" className="relative">

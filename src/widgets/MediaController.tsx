@@ -99,7 +99,7 @@ export function MiniPlayer() {
   const ctrl = "relative flex shrink-0 items-center justify-center rounded-full border-none bg-transparent p-0 text-white disabled:opacity-30";
   return (
     <div
-      className="group relative flex h-[100dvh] w-full items-center gap-2.5 overflow-hidden rounded-[14px] pl-2.5 pr-3"
+      className="group relative flex h-[100dvh] w-full items-center gap-2.5 overflow-hidden rounded-[14px] ps-2.5 pe-3"
       style={{
         background: "rgb(22 22 26 / 0.94)",
         border: `1px solid ${tint ? `color-mix(in oklch, ${tint} 55%, transparent)` : "rgb(255 255 255 / 0.08)"}`,
@@ -132,17 +132,20 @@ export function MiniPlayer() {
         <div className="truncate text-[13px] font-semibold">{media.title || t("media.notPlaying")}</div>
         <div className="truncate text-[11.5px]" style={{ color: "rgb(255 255 255 / 0.6)" }}>{media.artist}</div>
       </div>
-      <button className={`${ctrl} h-7 w-7`} disabled={!media.canPrevious} onClick={() => run("previous")} aria-label={t("common.previous")}>
-        <SkipBack size={15} fill="currentColor" />
-      </button>
-      <button className={`${ctrl} h-9 w-9`} style={{ background: "#fff", color: "#111" }} onClick={() => run("toggle")} aria-label={playing ? t("common.pause") : t("common.play")}>
-        {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="translate-x-[1px]" />}
-      </button>
-      <button className={`${ctrl} h-7 w-7`} disabled={!media.canNext} onClick={() => run("next")} aria-label={t("common.next")}>
-        <SkipForward size={15} fill="currentColor" />
-      </button>
+      {/* Transport keeps its left-to-right order in Arabic too (the icons are not mirrored). */}
+      <div dir="ltr" className="flex shrink-0 items-center gap-2.5">
+        <button className={`${ctrl} h-7 w-7`} disabled={!media.canPrevious} onClick={() => run("previous")} aria-label={t("common.previous")}>
+          <SkipBack size={15} fill="currentColor" />
+        </button>
+        <button className={`${ctrl} h-9 w-9`} style={{ background: "#fff", color: "#111" }} onClick={() => run("toggle")} aria-label={playing ? t("common.pause") : t("common.play")}>
+          {playing ? <Pause size={16} fill="currentColor" /> : <Play size={16} fill="currentColor" className="translate-x-[1px]" />}
+        </button>
+        <button className={`${ctrl} h-7 w-7`} disabled={!media.canNext} onClick={() => run("next")} aria-label={t("common.next")}>
+          <SkipForward size={15} fill="currentColor" />
+        </button>
+      </div>
       <button
-        className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full border-none p-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+        className="absolute end-1 top-1 flex h-4 w-4 items-center justify-center rounded-full border-none p-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
         style={{ background: "rgb(255 255 255 / 0.18)", color: "#fff" }}
         onClick={attach}
         aria-label={t("media.attach")}
@@ -204,17 +207,20 @@ function SeekBar({ media, onError }: { media: MediaState; onError: (message: str
       aria-valuetext={label}
       title={label}
       data-no-drag
+      dir="ltr"
       className="lb-seek lb-focus"
       onClick={(e) => {
         e.stopPropagation();
+        // Media progress runs left to right in every language, like the transport buttons.
         const r = e.currentTarget.getBoundingClientRect();
-        seek(((e.clientX - r.left) / r.width) * media.durationMs);
+        seek(clamp((e.clientX - r.left) / r.width, 0, 1) * media.durationMs);
       }}
       onKeyDown={(e) => {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+        if (!step) return;
         e.preventDefault();
         e.stopPropagation();
-        seek(position + (e.key === "ArrowRight" ? 5000 : -5000));
+        seek(position + step * 5000);
       }}
     >
       <div className="lb-seek-track">
@@ -371,7 +377,7 @@ export function MediaController({ span }: WidgetProps) {
 
   if (idle) {
     return (
-      <WidgetCard span={span} padded={false} className="pl-1 pr-2">
+      <WidgetCard span={span} padded={false} className="ps-1 pe-2">
         <div className="flex h-full w-full items-center gap-2">
           {art}
           <div className="min-w-0 flex-1 leading-tight">
@@ -403,8 +409,9 @@ export function MediaController({ span }: WidgetProps) {
 
   const secondLine = media.artist || sourceName(media.sourceApp);
   const state = playing ? t("media.playing") : t("media.paused");
+  // Transport keeps its left-to-right order in Arabic too (the icons are not mirrored).
   const transport = (
-    <>
+    <div dir="ltr" className="flex shrink-0 items-center gap-2">
       {span !== "1x1" && (
         <button
           className="lb-icon-btn pointer-events-auto h-6 w-6 shrink-0"
@@ -432,7 +439,7 @@ export function MediaController({ span }: WidgetProps) {
           <SkipForward size={13} fill="currentColor" />
         </button>
       )}
-    </>
+    </div>
   );
   const meta = (
     <div className="min-w-0 flex-1 leading-tight">
@@ -454,7 +461,7 @@ export function MediaController({ span }: WidgetProps) {
       </div>
       <div className="truncate font-semibold">{media.title}</div>
       <div className="mb-3 truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>{secondLine}</div>
-      <div className="flex items-center justify-center gap-4">
+      <div dir="ltr" className="flex items-center justify-center gap-4">
         <button className="lb-icon-btn lb-focus h-9 w-9" disabled={!media.canPrevious} onClick={() => run("previous")} aria-label={t("common.previous")}>
           <SkipBack size={18} fill="currentColor" />
         </button>
@@ -479,7 +486,7 @@ export function MediaController({ span }: WidgetProps) {
   if (media.thumbnail) {
     return (
       <>
-      <WidgetCard span={span} title={title} onWheel={onWheel} onClick={toggle} cardRef={cardRef} padded={false} className="lb-media-cover cursor-pointer pl-3 pr-2">
+      <WidgetCard span={span} title={title} onWheel={onWheel} onClick={toggle} cardRef={cardRef} padded={false} className="lb-media-cover cursor-pointer ps-3 pe-2">
         <CoverArt src={media.thumbnail} />
         <div aria-hidden className="lb-cover-scrim" />
         {artOpensLiner && (
@@ -508,7 +515,7 @@ export function MediaController({ span }: WidgetProps) {
 
   return (
     <>
-    <WidgetCard span={span} title={title} onWheel={onWheel} onClick={toggle} cardRef={cardRef} padded={false} className="cursor-pointer pl-1 pr-2">
+    <WidgetCard span={span} title={title} onWheel={onWheel} onClick={toggle} cardRef={cardRef} padded={false} className="cursor-pointer ps-1 pe-2">
       <div className="flex h-full w-full items-center gap-2">
         {art}
         {meta}

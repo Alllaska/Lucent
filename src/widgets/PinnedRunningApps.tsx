@@ -80,8 +80,17 @@ function useIcon(key: string): string | null {
 
 type ScreenRect = [number, number, number, number];
 /** A dock element's rect in physical screen px, given the dock window's inner position. */
-function toScreen(r: DOMRect, origin: { x: number; y: number }): ScreenRect {
-  const d = devicePixelRatio;
+/** The dock's client origin (physical px) and its real CSS -> physical scale: the client width over
+ *  `innerWidth`, never `devicePixelRatio` alone (stale or zoomed on mixed-DPI setups). Bounding rects are
+ *  viewport coordinates, so this holds in RTL too. */
+async function screenOrigin(): Promise<{ x: number; y: number; scale: number }> {
+  const win = getCurrentWindow();
+  const [o, s] = await Promise.all([win.innerPosition(), win.innerSize()]);
+  return { x: o.x, y: o.y, scale: window.innerWidth > 0 ? s.width / window.innerWidth : devicePixelRatio };
+}
+
+function toScreen(r: DOMRect, origin: { x: number; y: number; scale: number }): ScreenRect {
+  const d = origin.scale;
   return [origin.x + r.left * d, origin.y + r.top * d, origin.x + r.right * d, origin.y + r.bottom * d].map(Math.round) as ScreenRect;
 }
 
@@ -143,13 +152,20 @@ function AppButton(props: {
   /** The icon on screen (physical px): where the genie minimizes to and restores from. */
   const iconRect = async (): Promise<ScreenRect | undefined> => {
     const el = ref.current?.querySelector("[data-mag-icon]");
-    const origin = await getCurrentWindow().innerPosition().catch(() => null);
+    const origin = await screenOrigin().catch(() => null);
     return el && origin ? toScreen(el.getBoundingClientRect(), origin) : undefined;
   };
   const activate = (hwnd: number) =>
     void iconRect()
       .then((rect) => ipc.activateWindow(hwnd, getHub().settings?.macosWindowAnimation === false ? undefined : rect))
       .catch((e) => onError(errorMessage(e)));
+
+  // The click minimizes when this window is in front: its genie snapshot starts on the press.
+  const press = () => {
+    if (app.windows.length === 1 && !app.windows[0].isMinimized && getHub().settings?.macosWindowAnimation !== false) {
+      void ipc.geniePrepare(app.windows[0].hwnd).catch(() => undefined);
+    }
+  };
 
   const click = () => {
     onDismissPreview();
@@ -204,6 +220,7 @@ function AppButton(props: {
         className="lb-icon-btn lb-focus relative flex h-full shrink-0 flex-col items-center justify-center rounded-[12px]"
         style={{ width: "calc(var(--lb-icon) + 12px)" }}
         title={app.windows.length === 1 ? app.windows[0].title : app.name}
+        onPointerDown={(e) => e.button === 0 && press()}
         onClick={click}
         onPointerEnter={(e) => onHoverStart(app, e.currentTarget)}
         onPointerLeave={onHoverEnd}
@@ -254,7 +271,7 @@ function AppButton(props: {
         {app.windows.map((w) => (
           <button
             key={w.hwnd}
-            className="lb-card flex w-full items-center gap-2 rounded-lg border-none px-2 py-1.5 text-left"
+            className="lb-card flex w-full items-center gap-2 rounded-lg border-none px-2 py-1.5 text-start"
             onClick={() => {
               setMenu(false);
               activate(w.hwnd);
@@ -264,7 +281,7 @@ function AppButton(props: {
             <span className={`truncate ${w.isMinimized ? "lb-muted" : ""}`}>{w.title}</span>
           </button>
         ))}
-        <button className="lb-card mt-1 w-full rounded-lg border-none px-2 py-1.5 text-left lb-muted" onClick={() => { setMenu(false); launch(); }}>
+        <button className="lb-card mt-1 w-full rounded-lg border-none px-2 py-1.5 text-start lb-muted" onClick={() => { setMenu(false); launch(); }}>
           {t("apps.newWindow")}
         </button>
       </Popover>
@@ -324,8 +341,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   useEffect(() => {
     if (preview) return;
     let alive = true;
-    void getCurrentWindow()
-      .innerPosition()
+    void screenOrigin()
       .then((origin) => {
         if (!alive) return;
         const icons = getHub().fullscreen || !genie
