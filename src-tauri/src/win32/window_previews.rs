@@ -154,7 +154,7 @@ pub fn previews(app_id: &str) -> Vec<WindowPreview> {
 }
 
 /// Only windows the dock lists as app windows can be focused / closed from a preview.
-fn listed(hwnd: i64) -> bool {
+pub(crate) fn listed(hwnd: i64) -> bool {
     apps_enum::list_apps().iter().any(|a| a.windows.iter().any(|w| w.hwnd == hwnd))
 }
 
@@ -181,9 +181,105 @@ pub fn close(hwnd: i64) -> Result<(), String> {
     unsafe { PostMessageW(Some(hwnd_of(hwnd)), WM_CLOSE, WPARAM(0), LPARAM(0)) }.map_err(|e| e.to_string())
 }
 
+// ---------------------------------------------------------------------------------------------
+// Live previews: DWM thumbnails composited into the dock window over the PNG placeholders
+// ---------------------------------------------------------------------------------------------
+
+/// (source window, HTHUMBNAIL) currently registered on the dock window.
+static LIVE: once_cell::sync::Lazy<parking_lot::Mutex<Vec<(i64, isize)>>> = once_cell::sync::Lazy::new(|| parking_lot::Mutex::new(Vec::new()));
+
+/// Largest rect with the source's aspect ratio centred in `boxed` (never upscaled past 1:1).
+pub fn fit_in(boxed: RECT, src_w: i32, src_h: i32) -> RECT {
+    let (bw, bh) = (boxed.right - boxed.left, boxed.bottom - boxed.top);
+    let (w, h) = fit(src_w.max(0) as u32, src_h.max(0) as u32, bw.max(0) as u32, bh.max(0) as u32);
+    let (w, h) = (w as i32, h as i32);
+    let left = boxed.left + (bw - w) / 2;
+    let top = boxed.top + (bh - h) / 2;
+    RECT { left, top, right: left + w, bottom: top + h }
+}
+
+/// Show live thumbnails of `items` (listed app windows; rects in CSS px of a page `css_width` wide) inside
+/// the dock window `dest`; every other live thumbnail is removed. An empty list removes them all.
+pub fn set_live(dest: isize, css_width: f64, items: Vec<(i64, [f64; 4])>) -> Result<(), String> {
+    use windows::Win32::Graphics::Dwm::{
+        DWM_THUMBNAIL_PROPERTIES, DWM_TNP_OPACITY, DWM_TNP_RECTDESTINATION, DWM_TNP_RECTSOURCE, DWM_TNP_SOURCECLIENTAREAONLY, DWM_TNP_VISIBLE,
+        DwmRegisterThumbnail, DwmUnregisterThumbnail, DwmUpdateThumbnailProperties,
+    };
+    let mut live = LIVE.lock();
+    let listed_now: Vec<i64> = if items.is_empty() { Vec::new() } else { apps_enum::list_apps().iter().flat_map(|a| a.windows.iter().map(|w| w.hwnd)).collect() };
+    let wanted: Vec<(i64, [f64; 4])> = items.into_iter().filter(|(h, _)| listed_now.contains(h) && !unsafe { IsIconic(hwnd_of(*h)).as_bool() }).collect();
+    live.retain(|(h, thumb)| {
+        let keep = wanted.iter().any(|(w, _)| w == h);
+        if !keep {
+            unsafe {
+                let _ = DwmUnregisterThumbnail(*thumb);
+            }
+        }
+        keep
+    });
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let (_, scale) = super::window_manager::client_mapping(dest, css_width).ok_or("the dock window is gone")?;
+    let dest_hwnd = HWND(dest as *mut core::ffi::c_void);
+    for (hwnd, r) in wanted {
+        let source = hwnd_of(hwnd);
+        let thumb = match live.iter().find(|(h, _)| *h == hwnd) {
+            Some((_, t)) => *t,
+            None => match unsafe { DwmRegisterThumbnail(dest_hwnd, source) } {
+                Ok(t) => {
+                    live.push((hwnd, t));
+                    t
+                }
+                Err(_) => continue,
+            },
+        };
+        // Crop Windows 10/11's invisible resize borders, as the PNG capture does.
+        let mut outer = RECT::default();
+        let mut frame = RECT::default();
+        unsafe {
+            if GetWindowRect(source, &mut outer).is_err() {
+                continue;
+            }
+            if DwmGetWindowAttribute(source, DWMWA_EXTENDED_FRAME_BOUNDS, &mut frame as *mut RECT as *mut _, std::mem::size_of::<RECT>() as u32).is_err() {
+                frame = outer;
+            }
+        }
+        let src = RECT { left: frame.left - outer.left, top: frame.top - outer.top, right: frame.right - outer.left, bottom: frame.bottom - outer.top };
+        let boxed = RECT {
+            left: (r[0] * scale).round() as i32,
+            top: (r[1] * scale).round() as i32,
+            right: ((r[0] + r[2]) * scale).round() as i32,
+            bottom: ((r[1] + r[3]) * scale).round() as i32,
+        };
+        let props = DWM_THUMBNAIL_PROPERTIES {
+            dwFlags: DWM_TNP_RECTDESTINATION | DWM_TNP_RECTSOURCE | DWM_TNP_VISIBLE | DWM_TNP_OPACITY | DWM_TNP_SOURCECLIENTAREAONLY,
+            rcDestination: fit_in(boxed, src.right - src.left, src.bottom - src.top),
+            rcSource: src,
+            opacity: 255,
+            fVisible: true.into(),
+            fSourceClientAreaOnly: false.into(),
+        };
+        unsafe {
+            let _ = DwmUpdateThumbnailProperties(thumb, &props);
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{fit, is_blank};
+    use super::{fit, fit_in, is_blank};
+    use windows::Win32::Foundation::RECT;
+
+    #[test]
+    fn live_thumbnails_are_centred_in_their_box() {
+        let boxed = RECT { left: 100, top: 50, right: 500, bottom: 290 };
+        let r = fit_in(boxed, 1920, 1080);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (100, 57, 500, 282));
+        let tall = fit_in(boxed, 1080, 1920);
+        assert_eq!((tall.left, tall.top, tall.right - tall.left, tall.bottom - tall.top), (232, 50, 135, 240));
+    }
 
     #[test]
     fn thumbnails_keep_the_aspect_ratio_and_never_upscale() {

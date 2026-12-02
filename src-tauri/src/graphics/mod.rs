@@ -36,7 +36,8 @@ pub fn start(app: AppHandle) {
 }
 
 /// Enable the capture for the current theme / settings.
-pub fn configure(app: &AppHandle, liquid_glass: bool) {
+pub fn configure(app: &AppHandle, liquid_glass: bool, snapshot: bool) {
+    dxgi_capture::set_snapshot(snapshot);
     dxgi_capture::set_enabled(app, liquid_glass);
 }
 

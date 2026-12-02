@@ -1,7 +1,9 @@
 //! Display brightness (« Luminosité » tile).
 //!
 //! * Internal panels (laptops): WMI `root\WMI`, `WmiMonitorBrightness.CurrentBrightness` to read,
-//!   `WmiMonitorBrightnessMethods.WmiSetBrightness(Timeout, Brightness)` to write.
+//!   `WmiMonitorBrightnessMethods.WmiSetBrightness(Timeout, Brightness)` to write; without WMI, the display
+//!   driver's `\\.\LCD` brightness IOCTLs; a write both refuse goes to the active power plan.
+//!   Fn keys / Windows' slider are pushed back by the sentinel (`GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS`).
 //! * External monitors: DDC/CI through dxva2, `GetPhysicalMonitorsFromHMONITOR`, then
 //!   `GetMonitorBrightness` / `SetMonitorBrightness` (VCP 0x10) mapped onto 0–100 %.
 //!
@@ -264,13 +266,144 @@ fn internal_set(percent: u32) -> Result<Display, String> {
         let mut signature: Option<IWbemClassObject> = None;
         class.GetMethod(w!("WmiSetBrightness"), 0, &mut signature, std::ptr::null_mut()).map_err(|e| e.to_string())?;
         let input = signature.ok_or("WmiSetBrightness has no parameters")?.SpawnInstance(0).map_err(|e| e.to_string())?;
-        input.Put(w!("Timeout"), 0, &VARIANT::from(0u32), 0).map_err(|e| e.to_string())?;
+        // WMI carries CIM uint32 as VT_I4: a VT_UI4 Timeout is refused with WBEM_E_TYPE_MISMATCH, which is
+        // why the laptop panel never changed. uint8 stays VT_UI1.
+        input.Put(w!("Timeout"), 0, &VARIANT::from(1i32), 0).map_err(|e| e.to_string())?;
         input.Put(w!("Brightness"), 0, &VARIANT::from(percent.min(100) as u8), 0).map_err(|e| e.to_string())?;
         services
             .ExecMethod(&path, &BSTR::from("WmiSetBrightness"), WBEM_GENERIC_FLAG_TYPE(0), None, &input, None, None)
             .map_err(|e| format!("WmiSetBrightness failed: {e}"))?;
     }
     Ok(internal_display(&services).unwrap_or(Display { id: "internal".into(), name: String::new(), internal: true, percent: percent.min(100) }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// Internal panel fallbacks: the video port's `\\.\LCD` device, then the power plan
+// ---------------------------------------------------------------------------------------------
+
+/// The laptop panel through the display driver (`IOCTL_VIDEO_*_DISPLAY_BRIGHTNESS` on `\\.\LCD`): OEM
+/// drivers that do not publish `WmiMonitorBrightness` (some hybrid-graphics laptops) still answer here.
+struct Lcd(windows::Win32::Foundation::HANDLE);
+
+impl Lcd {
+    fn open() -> Option<Lcd> {
+        use windows::Win32::Foundation::{GENERIC_READ, GENERIC_WRITE};
+        use windows::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_SHARE_READ, FILE_SHARE_WRITE, OPEN_EXISTING};
+        let handle = unsafe {
+            CreateFileW(w!("\\\\.\\LCD"), (GENERIC_READ | GENERIC_WRITE).0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, FILE_FLAGS_AND_ATTRIBUTES(0), None)
+        };
+        handle.ok().filter(|h| !h.is_invalid()).map(Lcd)
+    }
+
+    fn query(&self) -> Option<u32> {
+        use windows::Win32::Devices::Display::{DISPLAY_BRIGHTNESS, IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS};
+        use windows::Win32::System::IO::DeviceIoControl;
+        let mut b = DISPLAY_BRIGHTNESS::default();
+        let mut got = 0u32;
+        unsafe {
+            DeviceIoControl(
+                self.0,
+                IOCTL_VIDEO_QUERY_DISPLAY_BRIGHTNESS,
+                None,
+                0,
+                Some(&mut b as *mut _ as *mut _),
+                std::mem::size_of::<DISPLAY_BRIGHTNESS>() as u32,
+                Some(&mut got),
+                None,
+            )
+            .ok()?;
+        }
+        Some(if on_battery() { b.ucDCBrightness } else { b.ucACBrightness }.min(100) as u32)
+    }
+
+    fn set(&self, percent: u32) -> Result<(), String> {
+        use windows::Win32::Devices::Display::{DISPLAY_BRIGHTNESS, DISPLAYPOLICY_AC, DISPLAYPOLICY_DC, IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS};
+        use windows::Win32::System::IO::DeviceIoControl;
+        let p = percent.min(100) as u8;
+        let b = DISPLAY_BRIGHTNESS { ucDisplayPolicy: (DISPLAYPOLICY_AC | DISPLAYPOLICY_DC) as u8, ucACBrightness: p, ucDCBrightness: p };
+        let mut got = 0u32;
+        unsafe {
+            DeviceIoControl(
+                self.0,
+                IOCTL_VIDEO_SET_DISPLAY_BRIGHTNESS,
+                Some(&b as *const _ as *const _),
+                std::mem::size_of::<DISPLAY_BRIGHTNESS>() as u32,
+                None,
+                0,
+                Some(&mut got),
+                None,
+            )
+        }
+        .map_err(|e| format!("display driver refused the brightness: {e}"))
+    }
+}
+
+impl Drop for Lcd {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+fn on_battery() -> bool {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut s = SYSTEM_POWER_STATUS::default();
+    unsafe { GetSystemPowerStatus(&mut s) }.is_ok() && s.ACLineStatus == 0
+}
+
+/// `GUID_VIDEO_SUBGROUP` / `GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS` (winnt.h).
+const VIDEO_SUBGROUP: windows::core::GUID = windows::core::GUID::from_u128(0x7516b95f_f776_4464_8c53_06167f40cc99);
+pub const VIDEO_BRIGHTNESS: windows::core::GUID = windows::core::GUID::from_u128(0xaded5e82_b909_4619_9949_f5d71dac0bcb);
+/// `GUID_VIDEO_CURRENT_MONITOR_BRIGHTNESS`: notification-only, the panel's brightness after any change
+/// (Fn keys, Windows' own slider, ambient light sensor).
+pub const VIDEO_CURRENT_BRIGHTNESS: windows::core::GUID = windows::core::GUID::from_u128(0x8ffee2c6_2d01_46be_adb9_398addc5b4ff);
+
+/// Last resort: write the active power plan's display brightness (AC and DC) and re-apply the plan, the
+/// way the Windows 7 slider worked. Used only for a panel that WMI or the driver already reported.
+fn power_policy_set(percent: u32) -> Result<(), String> {
+    use windows::Win32::Foundation::{HLOCAL, LocalFree};
+    use windows::Win32::System::Power::{PowerGetActiveScheme, PowerSetActiveScheme, PowerWriteACValueIndex, PowerWriteDCValueIndex};
+    unsafe {
+        let mut scheme: *mut windows::core::GUID = std::ptr::null_mut();
+        if PowerGetActiveScheme(None, &mut scheme).0 != 0 || scheme.is_null() {
+            return Err("no active power plan".into());
+        }
+        let p = percent.min(100);
+        let ac = PowerWriteACValueIndex(None, scheme, Some(&VIDEO_SUBGROUP), Some(&VIDEO_BRIGHTNESS), p).0;
+        let dc = PowerWriteDCValueIndex(None, scheme, Some(&VIDEO_SUBGROUP), Some(&VIDEO_BRIGHTNESS), p);
+        let applied = PowerSetActiveScheme(None, Some(scheme)).0;
+        let _ = LocalFree(Some(HLOCAL(scheme as *mut _)));
+        if ac != 0 || dc != 0 || applied != 0 {
+            return Err(format!("power plan brightness write failed ({ac}/{dc}/{applied})"));
+        }
+    }
+    Ok(())
+}
+
+fn internal(percent: u32) -> Display {
+    Display { id: "internal".into(), name: String::new(), internal: true, percent: percent.min(100) }
+}
+
+/// The internal panel through the first backend that answers: WMI, then the display driver.
+fn internal_read() -> Option<Display> {
+    wmi().and_then(|s| internal_display(&s)).or_else(|| Lcd::open()?.query().map(internal))
+}
+
+/// WMI, then the display driver, then the power plan; every failure is kept for the message.
+fn internal_write(percent: u32) -> Result<Display, String> {
+    let wmi_err = match internal_set(percent) {
+        Ok(d) => return Ok(d),
+        Err(e) => e,
+    };
+    let lcd_err = match Lcd::open() {
+        Some(lcd) => match lcd.set(percent) {
+            Ok(()) => return Ok(internal(lcd.query().unwrap_or(percent))),
+            Err(e) => e,
+        },
+        None => "no \\\\.\\LCD device".to_string(),
+    };
+    power_policy_set(percent).map(|()| internal(percent)).map_err(|policy| format!("{wmi_err} · {lcd_err} · {policy}"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -281,10 +414,7 @@ fn internal_set(percent: u32) -> Result<Display, String> {
 pub fn list() -> Vec<Display> {
     let _bus = BUS.lock();
     let _com = Com::init();
-    let mut out = Vec::new();
-    if let Some(services) = wmi() {
-        out.extend(internal_display(&services));
-    }
+    let mut out: Vec<Display> = internal_read().into_iter().collect();
     out.extend(ddc_displays());
     out
 }
@@ -292,7 +422,7 @@ pub fn list() -> Vec<Display> {
 pub fn set(id: &str, percent: u32) -> Result<Display, String> {
     let _bus = BUS.lock();
     let _com = Com::init();
-    if id == "internal" { internal_set(percent) } else { ddc_set(id, percent) }
+    if id == "internal" { internal_write(percent) } else { ddc_set(id, percent) }
 }
 
 #[cfg(test)]

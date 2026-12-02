@@ -78,22 +78,22 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     shadow: "0 8px 28px rgb(0 0 0 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.85)",
     usesGlassShader: false,
   },
-  // Pure OLED Black: pitch-black capsule, razor 1px hairline, depth from lighter surfaces.
+  // Pure OLED Black: every surface is #000 (pixels off), no outline or glass rim anywhere.
   black: {
     id: "black",
     scheme: "dark",
     surface: "#000000",
-    border: "1px solid rgb(255 255 255 / 0.14)",
-    card: "#0E0E10",
+    border: "1px solid transparent",
+    card: "#000000",
     cardBorder: "transparent",
-    cardHover: "#19191C",
+    cardHover: "#000000",
     text: "#F4F4F5",
     muted: "rgba(228, 228, 231, 0.6)",
     faint: "rgba(228, 228, 231, 0.32)",
     track: "rgb(255 255 255 / 0.12)",
     backdrop: "none",
-    menu: "#070708",
-    shadow: "0 8px 30px rgb(0 0 0 / 0.5)",
+    menu: "#000000",
+    shadow: "none",
     usesGlassShader: false,
   },
 };
@@ -217,6 +217,8 @@ export interface FrostPreset {
   rim: number;
   /** Luminance-preserving saturation boost of the backdrop. */
   vibrancy: number;
+  /** 1 = paint the whole capsule pure #000 (Pure OLED Black): the bulge keeps its shape, no rim or haze. */
+  pure?: number;
 }
 
 interface GlassOptics {

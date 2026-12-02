@@ -7,16 +7,16 @@
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow as AppWindowIcon, Pin, PinOff, X } from "lucide-react";
+import { AppWindow as AppWindowIcon, Clock, FolderOpen, Pin, PinOff, ShieldCheck, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Popover } from "../components/ui";
 import { WindowPreviewCard } from "../components/WindowPreviewCard";
 import { getHub, useHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
-import { errorMessage, ipc, subscribe } from "../lib/ipc";
+import { errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
 import { usePreview, useSettings } from "../lib/hooks";
-import type { AppEntry, WidgetProps } from "../types/winglass";
+import type { AppEntry, RecentItem, WidgetProps } from "../types/winglass";
 
 /** Successful icons only; misses are retried (the backend may be busy or the file still loading). */
 const iconCache = new Map<string, string>();
@@ -106,6 +106,7 @@ function AppButton(props: {
   const icon = useIcon(app.iconKey);
   const [menu, setMenu] = useState(false);
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
+  const [recent, setRecent] = useState<RecentItem[]>([]);
   const ref = useRef<HTMLButtonElement | null>(null);
   const running = app.windows.length > 0;
   const allMinimized = running && app.windows.every((w) => w.isMinimized);
@@ -158,8 +159,21 @@ function AppButton(props: {
   };
 
   const pinned = app.pinnedPath !== null;
+  const target = app.pinnedPath ?? app.exePath;
+  // Packaged apps (shell:AppsFolder AUMIDs) and internet shortcuts cannot be elevated.
+  const elevatable = !!target && !/^shell:|\.url$/i.test(target);
   const ctxItems: MenuItem[] = [
-    { id: "open", label: running ? t("apps.newWindow") : t("apps.open"), icon: AppWindowIcon, disabled: !(app.pinnedPath ?? app.exePath), onSelect: launch },
+    { id: "open", label: running ? t("apps.newWindow") : t("apps.open"), icon: AppWindowIcon, disabled: !target, onSelect: launch },
+    { id: "admin", label: t("apps.runAsAdmin"), icon: ShieldCheck, disabled: !elevatable, onSelect: () => target && ipc.launchAppAdmin(target).catch((e) => onError(errorMessage(e))) },
+    { id: "location", label: t("apps.openLocation"), icon: FolderOpen, disabled: !app.exePath, onSelect: () => app.exePath && ipc.openPath(app.exePath).catch((e) => onError(errorMessage(e))) },
+    ...(recent.length
+      ? [{
+          id: "recent",
+          label: t("apps.recentFiles"),
+          icon: Clock,
+          submenu: recent.map((r) => ({ id: `recent-${r.path}`, label: r.name, onSelect: () => void ipc.openRecent(r.path).catch((e) => onError(errorMessage(e))) })),
+        }]
+      : []),
     ...(running
       ? [{
           id: "close",
@@ -199,6 +213,8 @@ function AppButton(props: {
           e.stopPropagation();
           onDismissPreview();
           setCtx({ x: e.clientX, y: e.clientY });
+          setRecent([]);
+          if (app.exePath) void ipc.appRecentFiles(app.exePath).then(setRecent).catch(() => undefined);
         }}
         onAuxClick={(e) => {
           if (e.button === 1) launch();
@@ -323,7 +339,7 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
         const key = JSON.stringify(icons);
         if (key === sentIcons.current) return;
         sentIcons.current = key;
-        void ipc.setDockIconRects(icons).catch(() => undefined);
+        if (!isExtraDock) void ipc.setDockIconRects(icons).catch(() => undefined);
       })
       .catch(() => undefined);
     return () => {

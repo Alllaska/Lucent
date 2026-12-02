@@ -185,6 +185,8 @@ pub struct Settings {
     pub fullscreen_dwell_reveal: bool,
     /// « Masquer automatiquement le dock »: slide away when the cursor leaves, reveal at the screen edge. On for new installs.
     pub auto_hide_dock: bool,
+    /// « Dock sur tous les écrans »: an extra dock on every other monitor. On by default.
+    pub dock_all_monitors: bool,
     /// macOS genie on dock minimize / restore; off = Windows' own window animation.
     pub macos_window_animation: bool,
     /// Motion used while `macos_window_animation` is on: "genie" | "warp" | "pop" | "glide" | "none".
@@ -208,6 +210,15 @@ pub struct Settings {
     pub clear_mode: bool,
     /// « Ambiance Musique »: soft glow tinted by the playing track's cover art.
     pub music_ambiance: bool,
+    /// « Effet de bulle »: the capsule swells under the cursor (shader droplet + icon room).
+    pub glass_bulge: bool,
+    /// « Visible dans les captures »: liquid glass refracts a still snapshot of the desktop so the dock
+    /// can drop WDA_EXCLUDEFROMCAPTURE and show up in screenshots / streams.
+    pub capture_visible: bool,
+    /// Module Manager: widget modules switched off (their tiles leave the dock and the picker, layout kept).
+    pub disabled_modules: Vec<String>,
+    /// "all" = every app window on the dock; "monitor" = only windows on the dock's monitor.
+    pub apps_scope: String,
     /// Dock corner radius in px (cards follow concentrically).
     pub dock_radius: f64,
     /// Liquid-glass refraction strength multiplier (0.5 .. 2, 1 = calibrated default).
@@ -239,6 +250,7 @@ impl Default for Settings {
             hide_on_fullscreen: true,
             fullscreen_dwell_reveal: false,
             auto_hide_dock: true,
+            dock_all_monitors: true,
             macos_window_animation: true,
             window_animation_style: "genie".into(),
             glass_tint: "clear".into(),
@@ -253,6 +265,10 @@ impl Default for Settings {
             glass_frost_level: DEFAULT_FROST_LEVEL,
             clear_mode: false,
             music_ambiance: false,
+            glass_bulge: true,
+            capture_visible: false,
+            disabled_modules: Vec::new(),
+            apps_scope: "all".into(),
             dock_radius: 22.0,
             glass_refraction: 1.0,
             schema: SCHEMA,

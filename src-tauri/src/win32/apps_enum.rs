@@ -921,6 +921,21 @@ pub fn launch(target: &str) -> Result<(), String> {
     on_launch_thread(move || launch_on_sta(&target))
 }
 
+/// « Exécuter en tant qu'administrateur »: the `runas` verb (Windows shows its UAC prompt). Desktop
+/// `.exe` / `.lnk` targets only, validated by the caller; packaged apps cannot be elevated this way.
+pub fn launch_elevated(target: &str) -> Result<(), String> {
+    if target.starts_with(super::app_search::APPS_FOLDER_PREFIX) {
+        return Err("Store apps cannot run as administrator".into());
+    }
+    let target = target.to_string();
+    on_launch_thread(move || {
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+        }
+        shell_exec("runas", &target, None, SW_SHOWNORMAL)
+    })
+}
+
 /// Files dropped on a dock icon: open them with that app (macOS dock semantics). `target` and
 /// `files` must already be validated by the caller (`commands::open_files_with`). Never surfaces an
 /// existing window instead: single-instance apps get the paths through their own relaunch hand-off.

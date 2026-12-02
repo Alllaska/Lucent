@@ -42,10 +42,12 @@ import {
   MoonStar,
   Images,
   Usb,
+  Layers,
+  Inbox,
 } from "lucide-react";
 import type { I18n } from "../i18n";
 import { smartFilter } from "../lib/smartSearch";
-import type { LayoutItem, Span, WidgetCategory, WidgetDefinition } from "../types/winglass";
+import type { Capability, LayoutItem, Span, WidgetCategory, WidgetDefinition } from "../types/winglass";
 import { ChatGptWidget, ClaudeWidget, DeepSeekWidget, GeminiWidget, GlmWidget, GrokWidget } from "./AiUsageWidgets";
 import { CalendarWidget } from "./CalendarWidget";
 import { ApiCounterWidget, GithubWidget, LeetcodeWidget } from "./DevWidgets";
@@ -87,13 +89,47 @@ import { MicrophoneWidget, RecentFilesWidget } from "./ActivityWidgets";
 import { DayTimelineWidget, SunWidget } from "./DayWidgets";
 import { MediaFrameWidget } from "./MediaFrameWidget";
 import { UsbEjectWidget } from "./UsbEjectWidget";
+import { DesktopsWidget, ShelfWidget } from "./WorkspaceWidgets";
 
 const S1: Span[] = ["1x1"];
 const S12: Span[] = ["1x1", "2x1"];
 const S123: Span[] = ["1x1", "2x1", "3x1"];
 const S23: Span[] = ["2x1", "3x1"];
 
-export const WIDGETS: WidgetDefinition[] = [
+/** What each module reads or changes (Settings › Modules badges). Absent = local display only. */
+const NET: Capability[] = ["network:fetch", "account:token"];
+const CAPABILITIES: Record<string, Capability[]> = {
+  apps: ["system:windows", "fs:read"],
+  claude: NET, chatgpt: NET, gemini: NET, grok: NET, deepseek: NET, glm: NET,
+  "media-frame": ["fs:appdata"],
+  media: ["system:audio"],
+  "screen-time": ["system:windows", "fs:appdata"],
+  calendar: ["network:fetch", "fs:appdata"],
+  todos: ["fs:appdata"],
+  "day-timeline": ["network:fetch"],
+  clipboard: ["clipboard:read", "fs:appdata"],
+  notes: ["fs:appdata"],
+  stripe: NET, polar: NET, dodo: NET, datafast: NET,
+  gmail: NET, x: NET, youtube: NET, instagram: NET, tiktok: NET,
+  github: NET, leetcode: NET, "api-counter": NET,
+  "quick-toggles": ["system:network", "system:devices"],
+  network: ["system:network"],
+  mic: ["system:audio", "system:devices"],
+  battery: ["system:power"],
+  "hidden-tray": ["system:windows"],
+  usb: ["system:devices"],
+  brightness: ["system:display"],
+  volume: ["system:audio"],
+  search: ["system:windows", "fs:read", "clipboard:read", "system:power"],
+  weather: ["network:fetch"],
+  prayer: ["network:fetch"],
+  recent: ["fs:read"],
+  folders: ["fs:read"],
+  desktops: ["system:windows"],
+  shelf: ["fs:read", "fs:appdata"],
+};
+
+const BASE_WIDGETS: Omit<WidgetDefinition, "capabilities">[] = [
   { id: "apps", name: "Pinned & Running Apps", description: "Taskbar pins and open windows with focus dots", category: "Apps", sizes: ["auto"], defaultSize: "auto", icon: AppWindow, keywords: ["taskbar", "windows", "launcher", "pinned"], component: PinnedRunningApps },
 
   { id: "claude", name: "Claude", description: "Session, weekly and Opus usage limits", category: "AI", sizes: S123, defaultSize: "2x1", icon: Sparkles, keywords: ["anthropic", "limits", "usage", "opus"], providerId: "claude", component: ClaudeWidget },
@@ -155,7 +191,11 @@ export const WIDGETS: WidgetDefinition[] = [
   { id: "sun", name: "Sunrise & Sunset", description: "From your weather location, computed on this PC", category: "Utilities", sizes: S123, defaultSize: "2x1", icon: Sunrise, keywords: ["sun", "soleil", "lever", "coucher", "daylight", "jour"], component: SunWidget },
   { id: "folders", name: "Quick Folders", description: "Downloads, Screenshots, Recent, Recycle Bin", category: "Utilities", sizes: S123, defaultSize: "2x1", icon: FolderOpen, keywords: ["explorer", "files", "downloads"], component: QuickFoldersWidget },
   { id: "stopwatch", name: "Stopwatch", description: "Start, pause and reset", category: "Utilities", sizes: S12, defaultSize: "1x1", icon: Watch, keywords: ["timer", "lap"], component: StopwatchWidget },
+  { id: "desktops", name: "Virtual Desktops", description: "Task View desktops: click a dot to switch, wheel to move, add one", category: "System", sizes: S123, defaultSize: "2x1", icon: Layers, keywords: ["bureaux virtuels", "task view", "workspaces", "espaces", "desktop"], component: DesktopsWidget },
+  { id: "shelf", name: "File Shelf", description: "Drop files on it to keep them at hand, copy them out to paste anywhere", category: "Productivity", sizes: S12, defaultSize: "1x1", icon: Inbox, keywords: ["étagère", "drop", "glisser", "files", "fichiers", "yoink", "dropover"], component: ShelfWidget },
 ];
+
+export const WIDGETS: WidgetDefinition[] = BASE_WIDGETS.map((w) => ({ ...w, capabilities: CAPABILITIES[w.id] ?? [] }));
 
 export const CATEGORIES: WidgetCategory[] = ["Apps", "AI", "Media", "Productivity", "Revenue", "Social", "Developer", "System", "Utilities"];
 
@@ -180,8 +220,8 @@ export function categoryLabel(category: WidgetCategory | "All", i18n: I18n): str
 
 /** Case- and accent-insensitive ("meteo" finds "Météo"). */
 /** Matches the localized name / description / category as well as the English ones and keywords. */
-export function searchWidgets(query: string, category: WidgetCategory | "All", i18n: I18n): WidgetDefinition[] {
-  const inCategory = WIDGETS.filter((w) => category === "All" || w.category === category);
+export function searchWidgets(query: string, category: WidgetCategory | "All", i18n: I18n, disabled: readonly string[] = []): WidgetDefinition[] {
+  const inCategory = WIDGETS.filter((w) => (category === "All" || w.category === category) && !disabled.includes(w.id));
   if (!query.trim()) return inCategory;
   // Synonyms, typos, any word order (lib/smartSearch); English names / keywords always searchable too.
   return smartFilter(inCategory, query, (w) => [widgetName(w, i18n), widgetDescription(w, i18n), categoryLabel(w.category, i18n), w.name, w.description, w.category, ...w.keywords]);

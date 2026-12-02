@@ -51,6 +51,14 @@ use super::FrameBuffer;
 /// Last logged AcquireNextFrame failure code (0 = none), so a failing loop logs once.
 static LAST_ERROR: AtomicI32 = AtomicI32::new(0);
 static ENABLED: AtomicBool = AtomicBool::new(false);
+/// « Visible dans les captures »: the dock glass refracts one snapshot instead of the live desktop.
+static SNAPSHOT: AtomicBool = AtomicBool::new(false);
+/// The snapshot for the current rect is taken: the dock is capturable again and nothing is duplicated.
+static SNAP_DONE: AtomicBool = AtomicBool::new(false);
+/// When the exclusion went back on for a new snapshot (DWM applies it on a later composition).
+static SNAP_ARMED: Lazy<Mutex<Instant>> = Lazy::new(|| Mutex::new(Instant::now()));
+/// Wait this long after re-excluding the dock before taking the snapshot, so it is not in it.
+const SNAP_SETTLE: Duration = Duration::from_millis(150);
 /// Dock hidden behind a fullscreen app: nothing to composite, so nothing to capture.
 static PAUSED: AtomicBool = AtomicBool::new(false);
 static FORCE_FULL: AtomicBool = AtomicBool::new(true);
@@ -119,7 +127,8 @@ fn wake() {
 /// What to capture: the dock region (liquid-glass theme, known rect, visible dock) and the
 /// Settings window region (while it is open).
 fn targets() -> (Option<RECT>, Option<RECT>) {
-    let dock = if !ENABLED.load(Ordering::SeqCst) || PAUSED.load(Ordering::SeqCst) { None } else { *CAPTURE_RECT.lock() };
+    let frozen = SNAPSHOT.load(Ordering::SeqCst) && SNAP_DONE.load(Ordering::SeqCst);
+    let dock = if !ENABLED.load(Ordering::SeqCst) || PAUSED.load(Ordering::SeqCst) || frozen { None } else { *CAPTURE_RECT.lock() };
     (dock, *PANEL_RECT.lock())
 }
 
@@ -158,6 +167,7 @@ pub fn set_rect(rect: RECT) {
         *current = Some(rect);
         FORCE_FULL.store(true, Ordering::SeqCst);
         drop(current);
+        rearm_snapshot();
         wake();
     }
 }
@@ -166,6 +176,9 @@ pub fn set_rect(rect: RECT) {
 pub fn set_paused(paused: bool) {
     if PAUSED.swap(paused, Ordering::SeqCst) != paused {
         FORCE_FULL.store(true, Ordering::SeqCst);
+        if !paused {
+            rearm_snapshot();
+        }
         wake();
     }
 }
@@ -178,7 +191,8 @@ fn apply_affinity() {
         return;
     }
     let hwnd = HWND(raw as *mut core::ffi::c_void);
-    let wanted = if ENABLED.load(Ordering::SeqCst) { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
+    let frozen = SNAPSHOT.load(Ordering::SeqCst) && SNAP_DONE.load(Ordering::SeqCst);
+    let wanted = if ENABLED.load(Ordering::SeqCst) && !frozen { WDA_EXCLUDEFROMCAPTURE } else { WDA_NONE };
     unsafe {
         let mut current = 0u32;
         if GetWindowDisplayAffinity(hwnd, &mut current).is_ok() && current == wanted.0 {
@@ -188,11 +202,32 @@ fn apply_affinity() {
     }
 }
 
-/// Called from the 500 ms watcher: re-assert the exclusion if a style change dropped it.
+/// Called from the 500 ms watcher: re-assert the wanted affinity if a style change dropped it.
 pub fn verify_affinity() {
     if ENABLED.load(Ordering::SeqCst) {
         apply_affinity();
     }
+}
+
+/// Snapshot mode: exclude the dock again and take a fresh snapshot (new rect, resume, mode switch).
+fn rearm_snapshot() {
+    if SNAPSHOT.load(Ordering::SeqCst) && SNAP_DONE.swap(false, Ordering::SeqCst) {
+        *SNAP_ARMED.lock() = Instant::now();
+        FORCE_FULL.store(true, Ordering::SeqCst);
+        apply_affinity();
+    }
+}
+
+/// « Visible dans les captures » on / off.
+pub fn set_snapshot(enabled: bool) {
+    if SNAPSHOT.swap(enabled, Ordering::SeqCst) == enabled {
+        return;
+    }
+    SNAP_DONE.store(false, Ordering::SeqCst);
+    *SNAP_ARMED.lock() = Instant::now();
+    FORCE_FULL.store(true, Ordering::SeqCst);
+    apply_affinity();
+    wake();
 }
 
 fn inflate(rect: &RECT, by: i32) -> RECT {
@@ -582,6 +617,11 @@ pub fn start(app: AppHandle) {
                 // desktop never presents again, so the duplication is re-created below; its first
                 // AcquireNextFrame always returns the complete current image.
                 let dock_force = dock_region.is_some() && FORCE_FULL.load(Ordering::SeqCst);
+                // Snapshot mode: give DWM time to apply the exclusion before taking the picture.
+                if dock_force && SNAPSHOT.load(Ordering::SeqCst) && SNAP_ARMED.lock().elapsed() < SNAP_SETTLE {
+                    std::thread::sleep(Duration::from_millis(30));
+                    continue;
+                }
                 let panel_force = panel_region.is_some() && PANEL_FORCE.load(Ordering::SeqCst);
                 let forced = dock_force || panel_force;
                 let timeout = if forced { 100 } else { ACQUIRE_TIMEOUT_MS };
@@ -616,6 +656,11 @@ pub fn start(app: AppHandle) {
                                 FORCE_FULL.store(false, Ordering::SeqCst);
                                 if let Some(seq) = seq {
                                     let _ = app.emit_to("dock", "glass:frame", seq);
+                                }
+                                // Snapshot taken: the dock shows in captures again, the duplication parks.
+                                if dock_force && SNAPSHOT.load(Ordering::SeqCst) {
+                                    SNAP_DONE.store(true, Ordering::SeqCst);
+                                    apply_affinity();
                                 }
                             }
                             Err(err) => set_status(&format!("error: {err}")),

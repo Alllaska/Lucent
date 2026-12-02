@@ -3,8 +3,10 @@
 // (restored if minimized); hover × -> WM_CLOSE. The card slides between adjacent icons instead of
 // re-opening. A transparent bridge under the card keeps the pointer "inside" while crossing the gap
 // from the icon, since the dock window is click-through outside its hit regions.
+// Windows that are not minimized also get a live DWM thumbnail drawn by Windows over their box
+// (`set_live_thumbnails`), so video and typing move in real time; the PNG stays underneath as fallback.
 
-import { X } from "lucide-react";
+import { Maximize2, Minus, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AppIcon } from "./AppIcon";
@@ -96,6 +98,13 @@ export function WindowPreviewCard(props: {
     onDone();
     void ipc.focusAppWindow(hwnd).catch(() => undefined);
   };
+  const command = (w: WindowPreview, action: "minimize" | "maximize") => {
+    if (action === "maximize") onDone();
+    void ipc
+      .appWindowCommand(w.hwnd, action)
+      .then(() => (action === "maximize" ? ipc.focusAppWindow(w.hwnd) : undefined))
+      .catch(() => undefined);
+  };
   const close = (hwnd: number) => {
     const rest = items.filter((w) => w.hwnd !== hwnd);
     setItems(rest);
@@ -103,6 +112,36 @@ export function WindowPreviewCard(props: {
     if (rest.length === 0) onDone();
     void ipc.closeAppWindow(hwnd).catch(() => undefined);
   };
+
+  // Live thumbnails over the boxes that are fully visible (the strip scrolls when there are many windows),
+  // sent once the card's pop-in has settled. Unmount removes them all.
+  const boxes = useRef(new Map<number, HTMLElement>());
+  const liveKey = items.map((w) => `${w.hwnd}:${w.isMinimized ? 1 : 0}`).join(",");
+  useEffect(() => {
+    if (left === null) return;
+    const send = () => {
+      const card = ref.current?.querySelector(".lb-preview-card")?.getBoundingClientRect();
+      const out: [number, [number, number, number, number]][] = [];
+      for (const w of items) {
+        const el = boxes.current.get(w.hwnd);
+        if (w.isMinimized || !el || !card) continue;
+        const r = el.getBoundingClientRect();
+        if (r.left < card.left - 0.5 || r.right > card.right + 0.5) continue;
+        out.push([w.hwnd, [r.left, r.top, r.width, r.height]]);
+      }
+      void ipc.setLiveThumbnails(out).catch(() => undefined);
+    };
+    const timer = window.setTimeout(send, 260);
+    const strip = ref.current?.querySelector(".lb-preview-card");
+    strip?.addEventListener("scroll", send, { passive: true });
+    return () => {
+      window.clearTimeout(timer);
+      strip?.removeEventListener("scroll", send);
+    };
+    // items is read through liveKey (thumbnail refreshes alone must not re-send).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveKey, left]);
+  useEffect(() => () => void ipc.setLiveThumbnails([]).catch(() => undefined), []);
 
   const bottom = position === "bottom";
   const style: React.CSSProperties = bottom
@@ -136,11 +175,15 @@ export function WindowPreviewCard(props: {
               title={w.title}
               onClick={() => focus(w.hwnd)}
             >
-              <span className="flex w-full min-w-0 items-center gap-1.5 pr-6">
+              <span className="flex w-full min-w-0 items-center gap-1.5 pr-[66px]">
                 <AppIcon iconKey={app.iconKey} size={14} />
                 <span className="min-w-0 flex-1 truncate text-[11.5px] font-medium">{w.title || app.name}</span>
               </span>
               <span
+                ref={(el) => {
+                  if (el) boxes.current.set(w.hwnd, el);
+                  else boxes.current.delete(w.hwnd);
+                }}
                 className="flex items-center justify-center overflow-hidden"
                 style={{ width: THUMB_W, height: THUMB_H, borderRadius: ITEM_RADIUS - ITEM_PAD, background: "rgb(0 0 0 / 0.28)" }}
               >
@@ -154,19 +197,42 @@ export function WindowPreviewCard(props: {
                 )}
               </span>
             </button>
-            <button
-              data-testid="window-preview-close"
-              className="lb-preview-close lb-focus absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center border-none"
-              style={{ borderRadius: ITEM_RADIUS - ITEM_PAD }}
-              aria-label={t("preview.close", { title: w.title || app.name })}
-              title={t("preview.close", { title: w.title || app.name })}
-              onClick={(e) => {
-                e.stopPropagation();
-                close(w.hwnd);
-              }}
-            >
-              <X size={13} strokeWidth={2.2} />
-            </button>
+            <span className="absolute right-1.5 top-1.5 flex gap-0.5">
+              {(["minimize", "maximize"] as const).map((action) => {
+                const Icon = action === "minimize" ? Minus : Maximize2;
+                const label = t(action === "minimize" ? "preview.minimize" : "preview.maximize", { title: w.title || app.name });
+                return (
+                  <button
+                    key={action}
+                    data-testid={`window-preview-${action}`}
+                    className="lb-preview-close lb-preview-ctl lb-focus flex h-5 w-5 items-center justify-center border-none"
+                    style={{ borderRadius: ITEM_RADIUS - ITEM_PAD }}
+                    aria-label={label}
+                    title={label}
+                    disabled={action === "minimize" && w.isMinimized}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      command(w, action);
+                    }}
+                  >
+                    <Icon size={12} strokeWidth={2.2} />
+                  </button>
+                );
+              })}
+              <button
+                data-testid="window-preview-close"
+                className="lb-preview-close lb-focus flex h-5 w-5 items-center justify-center border-none"
+                style={{ borderRadius: ITEM_RADIUS - ITEM_PAD }}
+                aria-label={t("preview.close", { title: w.title || app.name })}
+                title={t("preview.close", { title: w.title || app.name })}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  close(w.hwnd);
+                }}
+              >
+                <X size={13} strokeWidth={2.2} />
+              </button>
+            </span>
           </div>
         ))}
       </div>

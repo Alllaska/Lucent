@@ -121,6 +121,7 @@ uniform vec4 u_inner;         // pill rect inside the captured frame: xy = offse
 uniform float u_refract;      // inward rim displacement, device px
 uniform float u_clarity;      // 0..1, sharp desktop share at the rim
 uniform float u_rim;          // specular strength
+uniform float u_pure;         // 1 = pure black body (Pure OLED Black)
 uniform float u_vibrancy;     // saturation boost
 uniform float u_lum;          // eased mean luminance behind the pill, 0..1
 uniform float u_hoverActive;  // 0..1 envelope
@@ -292,6 +293,7 @@ void main() {
   col = mix(col, u_amb[1], ambLayer(puv, 0.52, 0.30) * u_ambientMix);
   col = mix(col, u_amb[0], ambLayer(puv, 0.10, 0.40) * u_ambientMix);
 
+  col = mix(col, vec3(0.0), u_pure);
   float alpha = 1.0 - smoothstep(-0.75 * u_dpr, 0.75 * u_dpr, d);
   // Drop shadow cast by the same deformed capsule (light from above), premultiplied black.
   // Two layers like a real object on a surface: a tight contact shadow for separation and a wide,
@@ -360,6 +362,8 @@ function makeTarget(gl: WebGL2RenderingContext, w: number, h: number): Target {
 }
 
 class GlassRenderer {
+  /** « Effet de bulle »: 0 keeps the capsule rigid under the cursor (no droplet, lens or glint). */
+  bulge = 1;
   private gl: WebGL2RenderingContext;
   private down: WebGLProgram;
   private up: WebGLProgram;
@@ -583,9 +587,10 @@ class GlassRenderer {
     gl.uniform1f(u("u_refract"), frost.refraction * dpr);
     gl.uniform1f(u("u_clarity"), frost.clarity);
     gl.uniform1f(u("u_rim"), frost.rim);
+    gl.uniform1f(u("u_pure"), frost.pure ?? 0);
     gl.uniform1f(u("u_vibrancy"), frost.vibrancy);
     gl.uniform1f(u("u_lum"), Math.max(0, lum));
-    gl.uniform1f(u("u_hoverActive"), hover.active);
+    gl.uniform1f(u("u_hoverActive"), hover.active * this.bulge);
     gl.uniform1f(u("u_hoverX"), (hover.x + PAD) * dpr);
     gl.uniform1f(u("u_hoverY"), hover.y);
     gl.uniform1f(u("u_hoverVel"), hover.vel);
@@ -690,8 +695,23 @@ function cssRgb(css: string): [number, number, number] {
  * (Ambiance Musique, up to 3 colours), or empty for neutral white highlights. `tintFill` (0..1) also
  * fills the whole body with that palette: 1 for a chosen glass tint, 0 for the softer music glow.
  */
-export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; ambient: string[]; tintFill?: number; onActiveChange: (active: boolean) => void }) {
-  const { radius, frost, ambient, onActiveChange } = props;
+export function LiquidGlassCanvas(props: {
+  radius: number;
+  frost: FrostPreset;
+  ambient: string[];
+  tintFill?: number;
+  /** « Effet de bulle » (default on). */
+  bulge?: boolean;
+  /** Solid themes (Pure OLED, Frost White, Obsidian): a flat colour replaces the desktop capture. */
+  solid?: string;
+  onActiveChange: (active: boolean) => void;
+}) {
+  const { radius, frost, ambient, onActiveChange, solid } = props;
+  const bulgeRef = useRef(props.bulge ?? true);
+  bulgeRef.current = props.bulge ?? true;
+  const solidRef = useRef(solid);
+  solidRef.current = solid;
+  const rendererRef = useRef<GlassRenderer | null>(null);
   const tintFill = props.tintFill ?? 0;
   const ambientRef = useRef<number[] | null>(null);
   const tintRef = useRef(tintFill);
@@ -716,6 +736,7 @@ export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; a
       activeCb.current(false);
       return;
     }
+    rendererRef.current = renderer;
 
     let disposed = false;
     let inflight = false;
@@ -753,6 +774,7 @@ export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; a
       // More diffusion over bright backdrops (from the eased luminance), in 0.1 steps so the cached
       // blur pyramid is rebuilt at most ~10 times while the luminance eases.
       const frost = brightDiffusion(frostRef.current, lum < 0 ? 0 : Math.round(10 * smoothstep(0.4, 0.8, lum)) / 10);
+      renderer.bulge = bulgeRef.current ? 1 : 0;
       let ok = renderer.prepare(frost);
       if (ok) {
         const dt = easedAt ? Math.min(0.1, (now - easedAt) / 1000) : 0;
@@ -832,17 +854,23 @@ export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; a
       if (hasFrame) scheduleDraw();
     });
 
-    const off = subscribe("glass:frame", (seq) => {
-      wanted = seq;
-      void pull();
-    });
+    // Solid themes never read the desktop: their flat source is uploaded by the effect below.
+    const off = solidRef.current
+      ? () => undefined
+      : subscribe("glass:frame", (seq) => {
+          wanted = seq;
+          void pull();
+        });
     // Pick up a frame captured before this component mounted.
-    wanted = Number.MAX_SAFE_INTEGER;
-    void pull();
+    if (!solidRef.current) {
+      wanted = Number.MAX_SAFE_INTEGER;
+      void pull();
+    }
 
     return () => {
       disposed = true;
       redraw.current = null;
+      rendererRef.current = null;
       off();
       offHover();
       ro.disconnect();
@@ -855,11 +883,29 @@ export function LiquidGlassCanvas(props: { radius: number; frost: FrostPreset; a
     };
   }, []);
 
-  // Slider / theme / radius / ambient changes re-composite the frame already on the GPU.
+  // Solid source: a small flat frame of the theme's surface colour (BGRA, like the capture).
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    if (!solid || !renderer) return;
+    const [r, g, b] = cssRgb(solid);
+    const w = 32;
+    const h = 16;
+    const px = new Uint8Array(w * h * 4);
+    for (let i = 0; i < px.length; i += 4) {
+      px[i] = Math.round(b * 255);
+      px[i + 1] = Math.round(g * 255);
+      px[i + 2] = Math.round(r * 255);
+      px[i + 3] = 255;
+    }
+    renderer.upload(w, h, px, [0, 0, w, h]);
+    redraw.current?.();
+  }, [solid]);
+
+  // Slider / theme / radius / ambient / bulge changes re-composite the frame already on the GPU.
   useEffect(() => {
     ambientRef.current = ambient.length ? [0, 1, 2].flatMap((i) => cssRgb(ambient[i] ?? ambient[0])) : null;
     redraw.current?.();
-  }, [frost, radius, ambient.join("|"), tintFill]);
+  }, [frost, radius, ambient.join("|"), tintFill, props.bulge]);
 
   // The canvas covers the pill's border box (the pill border is transparent while glass is live)
   // plus PAD on every side, where the droplet, the stretched ends and the drop shadow are drawn.

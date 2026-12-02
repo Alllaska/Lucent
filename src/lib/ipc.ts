@@ -35,7 +35,15 @@ import type {
   Todo,
   ToastSpec,
   WindowPreview,
+  WifiNetwork,
+  BtDevice,
+  Desktops,
+  HungApp,
+  ShelfItem,
 } from "../types/winglass";
+
+/** An extra dock on another screen (« Dock sur tous les écrans »): no live glass, no auto-hide, no genie targets. */
+export const isExtraDock = new URLSearchParams(window.location.search).has("extra");
 
 export type HitRect = [number, number, number, number];
 
@@ -129,6 +137,7 @@ export const ipc = {
   clipboardDelete: (id: number) => invoke<ClipItem[]>("clipboard_delete", { id }),
   clipboardClear: () => invoke<ClipItem[]>("clipboard_clear"),
   systemDetails: () => invoke<SystemDetails>("system_details"),
+  clearRam: () => invoke<number>("clear_ram"),
   micState: () => invoke<MicState>("mic_state"),
   micSetMute: (muted: boolean) => invoke<MicState>("mic_set_mute", { muted }),
   topProcesses: () => invoke<TopProcesses>("top_processes"),
@@ -167,6 +176,32 @@ export const ipc = {
   mediaFrameSave: (bytes: Uint8Array, ext: string, replace: string | null) =>
     invoke<string>("media_frame_save", bytes, { headers: { "x-ext": ext, "x-replace": replace ?? "" } }),
   mediaFrameDelete: (name: string) => invoke<void>("media_frame_delete", { name }),
+
+  /** Rejects with "location" when Windows hides SSIDs from desktop apps (location privacy). */
+  wifiNetworks: (rescan: boolean) => invoke<WifiNetwork[]>("wifi_networks", { rescan }),
+  /** Rejects with "password" for a secured network Windows has no profile for. */
+  wifiConnect: (ssid: string) => invoke<void>("wifi_connect", { ssid }),
+  wifiDisconnect: () => invoke<void>("wifi_disconnect"),
+  bluetoothDevices: () => invoke<BtDevice[]>("bluetooth_devices"),
+  virtualDesktops: () => invoke<Desktops>("virtual_desktops"),
+  /** index = go there; step = -1 / +1; neither = new desktop. */
+  switchDesktop: (target: { index?: number; step?: number }) => invoke<Desktops>("switch_desktop", { index: target.index ?? null, step: target.step ?? null }),
+  appWindowCommand: (hwnd: number, action: "minimize" | "maximize") => invoke<void>("app_window_command", { hwnd, action }),
+  /** CSS-px rects of the preview boxes; [] removes every live thumbnail. */
+  setLiveThumbnails: (items: [number, [number, number, number, number]][]) => invoke<void>("set_live_thumbnails", { items, cssWidth: window.innerWidth }),
+  hungApps: () => invoke<HungApp[]>("hung_apps"),
+  /** Confirmed in the UI first. */
+  endHungApp: (pid: number) => invoke<void>("end_hung_app", { pid }),
+  launchAppAdmin: (path: string) => invoke<void>("launch_app_admin", { path }),
+  appRecentFiles: (exe: string) => invoke<RecentItem[]>("app_recent_files", { exe }),
+  shelfList: () => invoke<ShelfItem[]>("shelf_list"),
+  shelfAdd: (paths: string[]) => invoke<ShelfItem[]>("shelf_add", { paths }),
+  /** null clears the shelf (files are never touched). */
+  shelfRemove: (path: string | null) => invoke<ShelfItem[]>("shelf_remove", { path }),
+  shelfOpen: (path: string) => invoke<void>("shelf_open", { path }),
+  shelfCopy: (path: string | null) => invoke<void>("shelf_copy", { path }),
+  /** Written to the recipes folder under %APPDATA%/winglass and shown in Explorer; returns the path. */
+  exportRecipe: (name: string, recipe: object) => invoke<string>("export_recipe", { name, recipe }),
 };
 
 /** Events crossing window boundaries. */
@@ -189,6 +224,8 @@ export interface AppEvents {
   "apps:foreground": number;
   /** A volume arrived or was removed (USB widget re-lists). */
   "usb:changed": null;
+  /** The laptop panel's brightness changed outside WinGlass (Fn keys, Windows' slider), in percent. */
+  "brightness:changed": number;
   /** The launcher index changed (app installed / removed); payload = app count. */
   "apps-index-updated": number;
   "toast:push": ToastSpec;

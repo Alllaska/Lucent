@@ -44,3 +44,4 @@ src-tauri/icons/ios/
 _promo_assets/
 _promo_video/
 exports/
+.dev-data/

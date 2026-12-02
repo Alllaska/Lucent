@@ -4,23 +4,68 @@
 // results render in a frosted popover directly above (or below, top dock) the search card.
 // A typed local path (« C:\Projects », « %APPDATA% », « ~\Documents ») lists the folder and its
 // completions instead: Enter opens it in Explorer (files are revealed, never executed).
+// Command palette on top of the launcher: math and unit conversions (« 12*7 », « 5 km to mi », Enter copies),
+// open windows by title, clipboard texts (only when the Clipboard widget is on the dock: it is what keeps
+// that history), Lock / Sleep / Restart / Shut down / New desktop, and « kill » lists apps that stopped
+// responding. Restart, Shut down and ending an app need a second Enter (the row turns red first).
 //   ↑ / ↓ select · Enter launches and dismisses · Esc / click outside closes.
 
-import { File, Folder, Globe, Pin, PinOff, Search } from "lucide-react";
+import { AppWindow, Calculator, ClipboardPaste, File, Folder, Globe, Layers, Lock, MoonStar, OctagonX, Pin, PinOff, Power, RotateCcw, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AppIcon } from "../components/AppIcon";
 import { ContextMenu } from "../components/ContextMenu";
 import { getHub } from "../engine/DataHub";
 import { Popover, WidgetCard } from "../components/ui";
-import { useI18n } from "../i18n";
+import { useI18n, type TranslationKey } from "../i18n";
+import { evaluate } from "../lib/calc";
+import { fold } from "../lib/smartSearch";
 import { errorMessage, ipc, subscribe } from "../lib/ipc";
-import type { AppHit, PathHit, WidgetProps } from "../types/winglass";
+import type { AppEntry, AppHit, ClipItem, HungApp, PathHit, WidgetProps } from "../types/winglass";
+
+type ActionId = "lock" | "sleep" | "restart" | "shutdown" | "new-desktop";
 
 type Item =
   | { kind: "path"; hit: PathHit }
   | { kind: "app"; hit: AppHit }
+  | { kind: "calc"; expression: string; value: string }
+  | { kind: "window"; hwnd: number; title: string; app: string; iconKey: string }
+  | { kind: "action"; id: ActionId }
+  | { kind: "hung"; app: HungApp }
+  | { kind: "none-hung" }
+  | { kind: "clip"; clip: ClipItem }
   | { kind: "url"; url: string }
   | { kind: "web"; query: string };
+
+const ACTIONS: { id: ActionId; label: TranslationKey; icon: LucideIcon; words: string[]; confirm?: boolean }[] = [
+  { id: "lock", label: "sysmenu.lock", icon: Lock, words: ["lock", "verrouiller", "bloquear", "sperren", "kilitle", "blocca"] },
+  { id: "sleep", label: "sysmenu.sleep", icon: MoonStar, words: ["sleep", "veille", "suspend", "suspendre", "energiesparen", "uyku"] },
+  { id: "restart", label: "sysmenu.restart", icon: RotateCcw, words: ["restart", "reboot", "redémarrer", "reiniciar", "neu starten", "riavvia"], confirm: true },
+  { id: "shutdown", label: "sysmenu.shutdown", icon: Power, words: ["shutdown", "shut down", "power off", "éteindre", "arrêter", "apagar", "herunterfahren", "spegni"], confirm: true },
+  { id: "new-desktop", label: "palette.newDesktop", icon: Layers, words: ["new desktop", "nouveau bureau", "virtual desktop", "bureau virtuel", "nuevo escritorio"] },
+];
+const KILL_WORDS = ["kill", "end task", "not responding", "unresponsive", "frozen", "ne répond pas", "tuer", "fin de tâche", "bloqué", "no responde"];
+
+/** A command word matches from 3 letters on, either way round (« redém » and « redémarrer maintenant »). */
+function matchesWord(query: string, words: string[]): boolean {
+  const q = fold(query);
+  return q.length >= 3 && words.some((w) => {
+    const f = fold(w);
+    return f.startsWith(q) || q.startsWith(f);
+  });
+}
+
+const itemKey = (item: Item): string =>
+  item.kind === "app" || item.kind === "path"
+    ? item.hit.path
+    : item.kind === "window"
+      ? `w${item.hwnd}`
+      : item.kind === "action"
+        ? item.id
+        : item.kind === "hung"
+          ? `h${item.app.pid}`
+          : item.kind === "clip"
+            ? `c${item.clip.id}`
+            : item.kind;
 
 const URL_RE = /^(https?:\/\/)?[\w-]+(\.[\w-]+)+(:\d+)?(\/\S*)?$/i;
 
@@ -45,6 +90,12 @@ export function SearchWidget({ span, preview }: WidgetProps) {
   const card = useRef<HTMLDivElement | null>(null);
   const seq = useRef(0);
   const [ctx, setCtx] = useState<{ x: number; y: number; hit: AppHit; pinned: boolean } | null>(null);
+  const [windows, setWindows] = useState<AppEntry[]>([]);
+  const [clips, setClips] = useState<ClipItem[]>([]);
+  const [hung, setHung] = useState<HungApp[] | null>(null);
+  /** Key of the row waiting for its confirming second Enter. */
+  const [armed, setArmed] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   const openPinMenu = (e: React.MouseEvent, hit: AppHit) => {
     e.preventDefault();
@@ -58,12 +109,27 @@ export function SearchWidget({ span, preview }: WidgetProps) {
 
   const q = query.trim();
   const isPath = looksLikePath(q);
+  const calc = isPath ? null : evaluate(q);
+  const killMode = matchesWord(q, KILL_WORDS);
+  const fq = fold(q);
+  const windowItems: Item[] =
+    fq.length >= 2
+      ? windows
+          .flatMap((a) => a.windows.filter((w) => w.title && fold(w.title).includes(fq)).map((w) => ({ kind: "window" as const, hwnd: w.hwnd, title: w.title, app: a.name, iconKey: a.iconKey })))
+          .slice(0, 5)
+      : [];
+  const clipItems: Item[] = fq.length >= 3 ? clips.filter((c) => c.kind === "text" && fold(c.text).includes(fq)).slice(0, 3).map((clip) => ({ kind: "clip" as const, clip })) : [];
   const items: Item[] = isPath
     ? paths.map((hit) => ({ kind: "path" as const, hit }))
     : [
-    ...hits.map((hit) => ({ kind: "app" as const, hit })),
-    ...(q && looksLikeUrl(q) ? [{ kind: "url" as const, url: q.startsWith("http") ? q : `https://${q}` }] : []),
-    ...(q ? [{ kind: "web" as const, query: q }] : []),
+        ...(calc ? [{ kind: "calc" as const, ...calc }] : []),
+        ...hits.map((hit) => ({ kind: "app" as const, hit })),
+        ...windowItems,
+        ...ACTIONS.filter((a) => matchesWord(q, [...a.words, t(a.label)])).map((a) => ({ kind: "action" as const, id: a.id })),
+        ...(killMode ? (hung && hung.length ? hung.map((app) => ({ kind: "hung" as const, app })) : hung ? [{ kind: "none-hung" as const }] : []) : []),
+        ...clipItems,
+        ...(q && looksLikeUrl(q) ? [{ kind: "url" as const, url: q.startsWith("http") ? q : `https://${q}` }] : []),
+        ...(q ? [{ kind: "web" as const, query: q }] : []),
       ];
 
   // An app installed / removed while results are open: re-run the query against the new index.
@@ -88,6 +154,17 @@ export function SearchWidget({ span, preview }: WidgetProps) {
         : ipc.searchInstalledApps(q).then((r) => {
             if (id === seq.current) setHits(r);
           });
+      if (!looksLikePath(q)) {
+        void ipc.listApps().then((a) => id === seq.current && setWindows(a)).catch(() => undefined);
+        // Clipboard history exists only while its widget is on the dock: never start it from here.
+        void ipc
+          .getLayout()
+          .then((l) => (l ?? []).some((i) => i.widgetId === "clipboard") && !getHub().settings?.disabledModules?.includes("clipboard"))
+          .then((on) => (on ? ipc.clipboardList() : []))
+          .then((c) => id === seq.current && setClips(c))
+          .catch(() => undefined);
+        if (matchesWord(q, KILL_WORDS)) void ipc.hungApps().then((h) => id === seq.current && setHung(h)).catch(() => undefined);
+      }
       request
         .then(() => {
           if (id !== seq.current) return;
@@ -99,26 +176,58 @@ export function SearchWidget({ span, preview }: WidgetProps) {
     return () => window.clearTimeout(timer);
   }, [q, preview, indexRev]);
 
+  // A confirmation is for the row it was armed on, with this query.
+  useEffect(() => setArmed(null), [q, selected]);
+
   const dismiss = () => {
     seq.current++;
     setOpen(false);
     setQuery("");
     setHits([]);
     setPaths([]);
+    setHung(null);
+    setArmed(null);
+    setCopied(false);
     input.current?.blur();
   };
 
+  const needsConfirm = (item: Item) => item.kind === "hung" || (item.kind === "action" && !!ACTIONS.find((a) => a.id === item.id)?.confirm);
+
   const run = (item: Item | undefined) => {
-    if (!item || preview) return;
+    if (!item || preview || item.kind === "none-hung") return;
     setError(null);
-    const action =
+    if (needsConfirm(item) && armed !== itemKey(item)) {
+      setArmed(itemKey(item));
+      return;
+    }
+    if (item.kind === "calc") {
+      navigator.clipboard
+        .writeText(item.value)
+        .then(() => {
+          setCopied(true);
+          window.setTimeout(dismiss, 700);
+        })
+        .catch((e) => setError(errorMessage(e)));
+      return;
+    }
+    const action: Promise<unknown> =
       item.kind === "path"
         ? ipc.openPath(item.hit.path)
         : item.kind === "app"
-        ? ipc.launchApp(item.hit.path)
-        : item.kind === "url"
-          ? ipc.openTarget(item.url)
-          : ipc.openTarget(`https://www.bing.com/search?q=${encodeURIComponent(item.query)}`);
+          ? ipc.launchApp(item.hit.path)
+          : item.kind === "window"
+            ? ipc.focusAppWindow(item.hwnd)
+            : item.kind === "action"
+              ? item.id === "new-desktop"
+                ? ipc.switchDesktop({})
+                : ipc.powerAction(item.id)
+              : item.kind === "hung"
+                ? ipc.endHungApp(item.app.pid)
+                : item.kind === "clip"
+                  ? ipc.clipboardPaste(item.clip.id)
+                  : item.kind === "url"
+                    ? ipc.openTarget(item.url)
+                    : ipc.openTarget(`https://www.bing.com/search?q=${encodeURIComponent(item.query)}`);
     action.then(dismiss).catch((e) => setError(errorMessage(e)));
   };
 
@@ -172,7 +281,7 @@ export function SearchWidget({ span, preview }: WidgetProps) {
       </WidgetCard>
       <Popover anchor={card} open={open && !preview && !!q} onClose={() => setOpen(false)} width={380}>
         <div data-testid="search-results" className="flex flex-col gap-0.5">
-          {(isPath ? paths.length === 0 : hits.length === 0) && (
+          {(isPath ? paths.length === 0 : items.every((i) => i.kind === "web" || i.kind === "url")) && (
             <div className="px-2 py-1.5 lb-muted" style={{ fontSize: "var(--lb-small)" }}>
               {isPath ? t("search.noPath") : t("search.noResults")}
             </div>
@@ -205,6 +314,71 @@ export function SearchWidget({ span, preview }: WidgetProps) {
                   <span className="min-w-0 flex-1 truncate font-medium">{item.hit.name}</span>
                   <span className="max-w-[40%] shrink-0 truncate lb-faint" style={{ fontSize: "var(--lb-small)" }}>
                     {item.hit.folder ?? t("search.app")}
+                  </span>
+                </button>
+              );
+            }
+            const isArmed = armed === itemKey(item);
+            const armedStyle = isArmed ? { color: "var(--lb-red)", boxShadow: "inset 0 0 0 1px var(--lb-red)" } : undefined;
+            if (item.kind === "calc") {
+              return (
+                <button key="calc" data-testid="search-calc" {...common}>
+                  <Calculator size={18} className="mx-[3px] shrink-0" style={{ color: "var(--lb-accent)" }} />
+                  <span className="min-w-0 flex-1 truncate">
+                    <span className="lb-muted">{item.expression} = </span>
+                    <span className="font-semibold tabular-nums">{item.value}</span>
+                  </span>
+                  <span className="shrink-0 lb-faint" style={{ fontSize: "var(--lb-small)" }}>
+                    {copied ? t("palette.copied") : t("palette.copy")}
+                  </span>
+                </button>
+              );
+            }
+            if (item.kind === "window") {
+              return (
+                <button key={itemKey(item)} data-testid="search-window" {...common}>
+                  <AppIcon iconKey={item.iconKey} />
+                  <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
+                  <span className="flex max-w-[40%] shrink-0 items-center gap-1 truncate lb-faint" style={{ fontSize: "var(--lb-small)" }}>
+                    <AppWindow size={11} className="shrink-0" /> {item.app}
+                  </span>
+                </button>
+              );
+            }
+            if (item.kind === "action") {
+              const def = ACTIONS.find((a) => a.id === item.id)!;
+              const Icon = def.icon;
+              return (
+                <button key={item.id} data-testid="search-action" {...common} style={{ ...common.style, ...armedStyle }}>
+                  <Icon size={18} className="mx-[3px] shrink-0" style={{ color: isArmed ? "var(--lb-red)" : "var(--lb-accent)" }} />
+                  <span className="min-w-0 flex-1 truncate font-medium">{isArmed ? t("palette.confirm", { action: t(def.label) }) : t(def.label)}</span>
+                  <span className="shrink-0 lb-faint" style={{ fontSize: "var(--lb-small)" }}>
+                    {t("palette.command")}
+                  </span>
+                </button>
+              );
+            }
+            if (item.kind === "hung" || item.kind === "none-hung") {
+              const label = item.kind === "none-hung" ? t("palette.noneHung") : isArmed ? t("palette.confirm", { action: t("palette.endTask", { name: item.app.name }) }) : t("palette.endTask", { name: item.app.name });
+              return (
+                <button key={itemKey(item)} data-testid="search-hung" {...common} style={{ ...common.style, ...armedStyle }} disabled={item.kind === "none-hung"}>
+                  {item.kind === "hung" ? <AppIcon iconKey={item.app.iconKey} /> : <OctagonX size={18} className="mx-[3px] shrink-0 lb-muted" />}
+                  <span className="min-w-0 flex-1 truncate font-medium">{label}</span>
+                  {item.kind === "hung" && (
+                    <span className="max-w-[40%] shrink-0 truncate lb-faint" style={{ fontSize: "var(--lb-small)" }}>
+                      {t("palette.notResponding")}
+                    </span>
+                  )}
+                </button>
+              );
+            }
+            if (item.kind === "clip") {
+              return (
+                <button key={itemKey(item)} data-testid="search-clip" {...common}>
+                  <ClipboardPaste size={18} className="mx-[3px] shrink-0 lb-muted" />
+                  <span className="min-w-0 flex-1 truncate">{item.clip.text.replace(/\s+/g, " ")}</span>
+                  <span className="shrink-0 lb-faint" style={{ fontSize: "var(--lb-small)" }}>
+                    {t("palette.paste")}
                   </span>
                 </button>
               );

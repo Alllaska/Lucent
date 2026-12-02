@@ -12,6 +12,20 @@ import {
   EthernetPort,
   Lock,
   Moon,
+  Droplets,
+  Ellipsis,
+  Gamepad2,
+  Headphones,
+  Keyboard,
+  Laptop,
+  Mouse,
+  Plus,
+  RefreshCw,
+  ScreenShare,
+  Smartphone,
+  WifiHigh,
+  WifiLow,
+  WifiZero,
   MoonStar,
   Music2,
   PanelsTopLeft,
@@ -25,17 +39,17 @@ import {
   WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { AppIcon } from "./AppIcon";
 import { LiquidGlassToggle } from "./LiquidGlassToggle";
 import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { Popover, openSettings } from "./ui";
 import { useI18n } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { errorMessage, ipc } from "../lib/ipc";
+import { errorMessage, ipc, isExtraDock } from "../lib/ipc";
 import { useRadios } from "../widgets/SystemWidgets";
 import { THEMES } from "../engine/ThemeEngine";
-import type { AppHit } from "../types/winglass";
+import type { AppHit, BtDevice, WifiNetwork } from "../types/winglass";
 
 /** Icons share one stroke weight across the button and the menu. */
 const STROKE = 1.75;
@@ -133,8 +147,8 @@ function AppCell({ name, iconKey, onClick, active, testId }: { name: string; ico
 
 /** One option at the bottom of the Start menu: icon, name and the liquid glass switch (or a chevron for
  *  links such as Ethernet / Windows settings). The whole row toggles; the switch mirrors it. */
-function OptionRow(props: { icon: LucideIcon; label: string; title: string; checked?: boolean | null; busy?: boolean; onClick: () => void; testId: string }) {
-  const { icon: Icon, label, title, checked, busy, onClick, testId } = props;
+function OptionRow(props: { icon: LucideIcon; label: string; title: string; checked?: boolean | null; busy?: boolean; onClick: () => void; testId: string; onMore?: () => void; moreLabel?: string }) {
+  const { icon: Icon, label, title, checked, busy, onClick, testId, onMore, moreLabel } = props;
   const isSwitch = checked !== undefined;
   return (
     <div
@@ -145,6 +159,11 @@ function OptionRow(props: { icon: LucideIcon; label: string; title: string; chec
     >
       <Icon size={16} strokeWidth={STROKE} className="shrink-0" style={{ color: checked ? "var(--lb-accent)" : "var(--lb-muted)" }} />
       <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{label}</span>
+      {onMore && (
+        <button data-testid={`${testId}-more`} className="lb-icon-btn lb-focus h-6 w-6 shrink-0" style={{ borderRadius: INNER - 4 }} aria-label={moreLabel} title={moreLabel} onClick={onMore}>
+          <Ellipsis size={15} strokeWidth={STROKE} />
+        </button>
+      )}
       {isSwitch ? (
         <LiquidGlassToggle size={20} label={label} onText="" offText="" checked={checked === true} disabled={busy || checked === null} onChange={onClick} />
       ) : (
@@ -190,12 +209,216 @@ function WinxRow({ label, onClick, testId, chevron, expanded }: { label: string;
 
 const Separator = () => <div className="mx-1.5 my-1 h-px" style={{ background: "var(--lb-track)" }} />;
 
+/** Header of a sub-view: back arrow + title, optional action on the right. */
+function SubHeader({ title, onBack, action }: { title: string; onBack: () => void; action?: { label: string; icon: LucideIcon; onClick: () => void; spinning?: boolean } }) {
+  const Action = action?.icon;
+  return (
+    <div className="flex items-center gap-1">
+      <button data-testid="sub-back" className="lb-row lb-focus flex min-w-0 flex-1 items-center gap-2 border-none bg-transparent px-2 py-1.5 text-left" style={{ borderRadius: INNER }} onClick={onBack} autoFocus>
+        <ArrowLeft size={15} strokeWidth={STROKE} className="shrink-0 lb-muted" />
+        <span className="truncate text-[12px] font-semibold">{title}</span>
+      </button>
+      {action && Action && (
+        <button className="lb-icon-btn lb-focus h-7 w-7 shrink-0" style={{ borderRadius: INNER - 3 }} aria-label={action.label} title={action.label} onClick={action.onClick}>
+          <Action size={14} strokeWidth={STROKE} className={action.spinning ? "animate-spin" : undefined} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+const signalIcon = (signal: number): LucideIcon => (signal >= 75 ? Wifi : signal >= 50 ? WifiHigh : signal >= 25 ? WifiLow : WifiZero);
+
+/** « Wi-Fi … »: visible networks, connect with a saved (or open) profile, disconnect. A secured network
+ *  Windows has no profile for needs its password typed in Windows' own Wi-Fi page. */
+function WifiView({ radioOn, onBack, openPage }: { radioOn: boolean | null; onBack: () => void; openPage: (uri: string) => void }) {
+  const { t } = useI18n();
+  const [nets, setNets] = useState<WifiNetwork[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [scanning, setScanning] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => void (alive.current = false);
+  }, []);
+
+  const load = useCallback((rescan: boolean) => {
+    if (rescan) setScanning(true);
+    ipc
+      .wifiNetworks(rescan)
+      .then((list) => {
+        if (!alive.current) return;
+        setNets(list);
+        setError(null);
+      })
+      .catch((e) => alive.current && setError(errorMessage(e)))
+      .finally(() => {
+        // A scan settles within ~4 s: read the list again once it has.
+        if (rescan)
+          window.setTimeout(() => {
+            if (!alive.current) return;
+            setScanning(false);
+            load(false);
+          }, 4000);
+      });
+  }, []);
+  useEffect(() => {
+    if (radioOn !== false) load(true);
+  }, [load, radioOn]);
+
+  const act = (net: WifiNetwork) => {
+    setBusy(net.ssid);
+    const call = net.connected ? ipc.wifiDisconnect() : ipc.wifiConnect(net.ssid);
+    call
+      .then(() =>
+        window.setTimeout(() => {
+          if (!alive.current) return;
+          setBusy(null);
+          load(false);
+        }, 2500),
+      )
+      .catch((e) => {
+        setBusy(null);
+        if (errorMessage(e) === "password") openPage("ms-settings:network-wifi");
+        else setError(errorMessage(e));
+      });
+  };
+
+  const note = (text: string, link?: { label: string; uri: string }) => (
+    <div className="px-2.5 py-5 text-center text-[12px] leading-snug lb-muted">
+      {text}
+      {link && (
+        <button className="lb-focus mt-2 block w-full border-none bg-transparent text-[12px] font-semibold" style={{ color: "var(--lb-accent)" }} onClick={() => openPage(link.uri)}>
+          {link.label}
+        </button>
+      )}
+    </div>
+  );
+
+  return (
+    <div role="dialog" aria-label={t("sysmenu.wifi")} data-testid="wifi-view">
+      <SubHeader title={t("sysmenu.wifi")} onBack={onBack} action={radioOn === false ? undefined : { label: t("net.rescan"), icon: RefreshCw, onClick: () => load(true), spinning: scanning }} />
+      <Separator />
+      {radioOn === false ? (
+        note(t("net.wifiOff"))
+      ) : error === "location" ? (
+        note(t("net.location"), { label: t("net.locationOpen"), uri: "ms-settings:privacy-location" })
+      ) : error && !nets ? (
+        note(error)
+      ) : !nets ? (
+        note(t("net.scanning"))
+      ) : nets.length === 0 ? (
+        note(t("net.empty"))
+      ) : (
+        <div className="max-h-[296px] overflow-y-auto" role="list" aria-label={t("net.networks")}>
+          {nets.map((n) => {
+            const Icon = signalIcon(n.signal);
+            const state = n.connected ? t("sysmenu.connected") : n.saved ? t("net.saved") : n.secured ? t("net.secured") : t("net.open");
+            return (
+              <div key={n.ssid} role="listitem" data-testid="wifi-net" className="lb-row flex items-center gap-2.5 px-2 py-[5px]" style={{ borderRadius: INNER, opacity: busy && busy !== n.ssid ? 0.55 : 1 }}>
+                <Icon size={16} strokeWidth={STROKE} className="shrink-0" style={{ color: n.connected ? "var(--lb-accent)" : "var(--lb-muted)" }} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] font-medium">{n.ssid}</span>
+                  <span className="flex items-center gap-1 text-[10.5px] lb-muted">
+                    {n.secured && <Lock size={9} strokeWidth={2.2} className="shrink-0" />}
+                    {state}
+                  </span>
+                </span>
+                <button
+                  className="lb-focus shrink-0 border-none px-2.5 py-1 text-[11px] font-semibold"
+                  style={{ borderRadius: INNER - 4, background: n.connected ? "rgb(255 255 255 / 0.08)" : "var(--lb-accent)", color: n.connected ? "var(--lb-text)" : "#fff" }}
+                  disabled={busy !== null}
+                  onClick={() => act(n)}
+                >
+                  {busy === n.ssid ? "…" : n.connected ? t("net.disconnect") : t("net.connect")}
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {error && nets && error !== "location" && (
+        <div className="px-2.5 pb-1 text-[11px]" style={{ color: "var(--lb-red)" }}>
+          {error}
+        </div>
+      )}
+      <Separator />
+      <WinxRow testId="wifi-settings" label={t("sysmenu.openSettings", { label: t("sysmenu.wifi") })} chevron onClick={() => openPage("ms-settings:network-wifi")} />
+    </div>
+  );
+}
+
+const BT_ICONS: Record<string, LucideIcon> = { audio: Headphones, mouse: Mouse, keyboard: Keyboard, phone: Smartphone, controller: Gamepad2, computer: Laptop };
+
+/** « Bluetooth … »: paired devices and whether each is connected. Windows has no public API for another app
+ *  to connect a paired device, so a row opens Windows' Bluetooth page. */
+function BluetoothView({ radioOn, onBack, openPage }: { radioOn: boolean | null; onBack: () => void; openPage: (uri: string) => void }) {
+  const { t } = useI18n();
+  const [devices, setDevices] = useState<BtDevice[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const load = useCallback(() => {
+    setError(null);
+    ipc
+      .bluetoothDevices()
+      .then(setDevices)
+      .catch((e) => setError(errorMessage(e)));
+  }, []);
+  useEffect(() => load(), [load]);
+
+  const empty = (text: string) => <div className="px-2.5 py-5 text-center text-[12px] lb-muted">{text}</div>;
+
+  return (
+    <div role="dialog" aria-label={t("sysmenu.bluetooth")} data-testid="bt-view">
+      <SubHeader title={t("sysmenu.bluetooth")} onBack={onBack} action={{ label: t("net.rescan"), icon: RefreshCw, onClick: load }} />
+      <Separator />
+      {radioOn === false && <div className="px-2.5 pb-1 pt-1 text-[11px] lb-muted">{t("bt.off")}</div>}
+      {error ? (
+        empty(error)
+      ) : !devices ? (
+        empty(t("net.scanning"))
+      ) : devices.length === 0 ? (
+        empty(t("bt.empty"))
+      ) : (
+        <div className="max-h-[296px] overflow-y-auto" role="list" aria-label={t("bt.devices")}>
+          {devices.map((d) => {
+            const Icon = BT_ICONS[d.kind] ?? Bluetooth;
+            return (
+              <button
+                key={d.id}
+                role="listitem"
+                data-testid="bt-device"
+                className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-[5px] text-left"
+                style={{ borderRadius: INNER, color: "var(--lb-text)" }}
+                title={t("bt.manage")}
+                onClick={() => openPage("ms-settings:bluetooth")}
+              >
+                <Icon size={16} strokeWidth={STROKE} className="shrink-0" style={{ color: d.connected ? "var(--lb-accent)" : "var(--lb-muted)" }} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[12px] font-medium">{d.name}</span>
+                  <span className="block text-[10.5px] lb-muted">{d.connected ? t("sysmenu.connected") : t("bt.paired")}</span>
+                </span>
+                <ChevronRight size={14} strokeWidth={STROKE} className="shrink-0 lb-faint" />
+              </button>
+            );
+          })}
+        </div>
+      )}
+      <Separator />
+      <button className="lb-row lb-focus flex w-full items-center gap-2.5 border-none bg-transparent px-2 py-[5px] text-left" style={{ borderRadius: INNER, color: "var(--lb-text)" }} onClick={() => openPage("ms-settings:bluetooth")}>
+        <Plus size={15} strokeWidth={STROKE} className="shrink-0 lb-muted" />
+        <span className="text-[12px] font-medium">{t("bt.add")}</span>
+      </button>
+    </div>
+  );
+}
+
 function SystemMenuBody({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const settings = useSettings();
   const { state, toggle, busy, last } = useRadios();
   const [confirm, setConfirm] = useState<"restart" | "shutdown" | null>(null);
-  const [view, setView] = useState<"main" | "winx">("main");
+  const [view, setView] = useState<"main" | "winx" | "wifi" | "bluetooth">("main");
   const [powerOpen, setPowerOpen] = useState(false);
   const [powerMenu, setPowerMenu] = useState(false);
   const [query, setQuery] = useState("");
@@ -208,7 +431,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     // Start opens with the caret in the search box; the native-options list focuses its first row.
     if (view === "main") searchRef.current?.focus({ preventScroll: true });
-    else firstRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    else if (view === "winx") firstRef.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
   }, [view]);
 
   useEffect(() => {
@@ -268,6 +491,9 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
     { kind: "restart", icon: RotateCcw },
     { kind: "shutdown", icon: Power },
   ];
+
+  if (view === "wifi") return <WifiView radioOn={wifi} onBack={() => setView("main")} openPage={settingsPage} />;
+  if (view === "bluetooth") return <BluetoothView radioOn={bluetooth} onBack={() => setView("main")} openPage={settingsPage} />;
 
   if (view === "winx") {
     return (
@@ -365,9 +591,9 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
       {/* Options, each with the liquid glass switch (two columns, so the menu still fits above the dock). */}
       <div className="mt-2 grid grid-cols-2 gap-1.5" role="group" aria-label={t("sysmenu.appearance")}>
         {ethernet ? (
-          <OptionRow testId="sysmenu-ethernet" icon={EthernetPort} label={t("sysmenu.ethernet")} title={`${t("sysmenu.ethernet")} · ${t("sysmenu.connected")}`} onClick={() => settingsPage("ms-settings:network-ethernet")} />
+          <OptionRow testId="sysmenu-ethernet" icon={EthernetPort} label={t("sysmenu.ethernet")} title={`${t("sysmenu.ethernet")} · ${t("sysmenu.connected")}`} onClick={() => settingsPage("ms-settings:network-ethernet")} onMore={wifi === null ? undefined : () => setView("wifi")} moreLabel={t("net.networks")} />
         ) : (
-          <OptionRow testId="sysmenu-wifi" icon={wifi === false ? WifiOff : Wifi} label={t("sysmenu.wifi")} title={`${t("sysmenu.wifi")} · ${wifiStatus}`} checked={wifi} busy={busy === "wifi"} onClick={() => void toggle("wifi")} />
+          <OptionRow testId="sysmenu-wifi" icon={wifi === false ? WifiOff : Wifi} label={t("sysmenu.wifi")} title={`${t("sysmenu.wifi")} · ${wifiStatus}`} checked={wifi} busy={busy === "wifi"} onClick={() => void toggle("wifi")} onMore={() => setView("wifi")} moreLabel={t("net.networks")} />
         )}
         <OptionRow
           testId="sysmenu-bluetooth"
@@ -377,10 +603,14 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
           checked={bluetooth}
           busy={busy === "bluetooth"}
           onClick={() => void toggle("bluetooth")}
+          onMore={() => setView("bluetooth")}
+          moreLabel={t("bt.devices")}
         />
         <OptionRow testId="sysmenu-clear" icon={PanelsTopLeft} label={t("sysmenu.clear")} title={t("sysmenu.clearHint")} checked={settings?.clearMode ?? false} onClick={() => void patchSettings((x) => ({ ...x, clearMode: !x.clearMode }))} />
         <OptionRow testId="sysmenu-ambiance" icon={Music2} label={t("sysmenu.ambiance")} title={t("sysmenu.ambianceHint")} checked={settings?.musicAmbiance ?? false} onClick={() => void patchSettings((x) => ({ ...x, musicAmbiance: !x.musicAmbiance }))} />
         <OptionRow testId="sysmenu-dnd" icon={Moon} label={t("sysmenu.dnd")} title={t("sysmenu.dndHint")} checked={settings?.doNotDisturb ?? false} onClick={() => void patchSettings((x) => ({ ...x, doNotDisturb: !x.doNotDisturb }))} />
+        <OptionRow testId="sysmenu-bulge" icon={Droplets} label={t("sysmenu.bulge")} title={t("sysmenu.bulgeHint")} checked={settings?.glassBulge ?? true} onClick={() => void patchSettings((x) => ({ ...x, glassBulge: !(x.glassBulge ?? true) }))} />
+        <OptionRow testId="sysmenu-capture" icon={ScreenShare} label={t("sysmenu.captureVisible")} title={t("sysmenu.captureVisibleHint")} checked={settings?.captureVisible ?? false} onClick={() => void patchSettings((x) => ({ ...x, captureVisible: !x.captureVisible }))} />
         <OptionRow testId="sysmenu-windows-settings" icon={Settings} label={t("sysmenu.windowsSettings")} title={t("sysmenu.windowsSettings")} onClick={() => settingsPage("ms-settings:")} />
       </div>
 
@@ -463,7 +693,7 @@ function MenuGlass() {
       // After the liquid opening (440 ms): the card is scaled while it plays.
       timer = window.setTimeout(() => {
         const r = card.getBoundingClientRect();
-        void ipc.setMenuBackdrop([r.left, r.top, r.width, r.height]).catch(() => undefined);
+        if (!isExtraDock) void ipc.setMenuBackdrop([r.left, r.top, r.width, r.height]).catch(() => undefined);
       }, 480);
     };
     const observer = new ResizeObserver(send);

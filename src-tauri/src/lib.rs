@@ -251,6 +251,7 @@ pub fn run() {
             commands::clipboard_clear,
             commands::media_seek,
             commands::system_details,
+            commands::clear_ram,
             commands::mic_state,
             commands::mic_set_mute,
             commands::top_processes,
@@ -261,6 +262,24 @@ pub fn run() {
             commands::usb_eject,
             commands::media_frame_save,
             commands::media_frame_delete,
+            commands::wifi_networks,
+            commands::wifi_connect,
+            commands::wifi_disconnect,
+            commands::bluetooth_devices,
+            commands::virtual_desktops,
+            commands::switch_desktop,
+            commands::app_window_command,
+            commands::set_live_thumbnails,
+            commands::hung_apps,
+            commands::end_hung_app,
+            commands::launch_app_admin,
+            commands::app_recent_files,
+            commands::shelf_list,
+            commands::shelf_add,
+            commands::shelf_remove,
+            commands::shelf_open,
+            commands::shelf_copy,
+            commands::export_recipe,
         ])
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
@@ -312,12 +331,15 @@ pub fn run() {
                 SentinelEvent::CloseRequested => restore_and_quit(&sentinel_handle, "WM_CLOSE on the sentinel (graceful taskkill)"),
                 SentinelEvent::TaskbarRecreated => taskbar::reapply(),
                 SentinelEvent::DevicesChanged => {
-                    let _ = sentinel_handle.emit_to("dock", "usb:changed", ());
+                    let _ = window_manager::emit_to_docks(&sentinel_handle, "usb:changed", ());
+                }
+                SentinelEvent::BrightnessChanged(percent) => {
+                    let _ = sentinel_handle.emit("brightness:changed", percent);
                 }
                 SentinelEvent::ForegroundChanged(hwnd) => {
                     // Alt+Tab / Win key out of a fullscreen game: re-evaluate the dock right now.
                     window_manager::notify_foreground_changed();
-                    let _ = sentinel_handle.emit_to("dock", "apps:foreground", hwnd as i64);
+                    let _ = window_manager::emit_to_docks(&sentinel_handle, "apps:foreground", hwnd as i64);
                 }
             }));
 
@@ -328,7 +350,7 @@ pub fn run() {
             window_manager::start_fullscreen_watch(handle.clone());
             updater::start(handle.clone());
             graphics::start(handle.clone());
-            graphics::configure(&handle, settings.uses_glass_capture());
+            graphics::configure(&handle, settings.uses_glass_capture(), settings.capture_visible);
             win32::memory::start();
             win32::media_smtc::start(handle.clone());
             win32::audio::start(handle.clone());

@@ -22,6 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, 
 import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { LiquidGlassCanvas } from "./LiquidGlassCanvas";
 import { WindowsButton } from "./SystemMenu";
+import { LiveIsland } from "./LiveIsland";
 import { openSettings } from "./ui";
 import { createPortal } from "react-dom";
 import { getHub, useHub } from "../engine/DataHub";
@@ -30,7 +31,7 @@ import { LANGUAGES, useI18n } from "../i18n";
 import { pushCapture, useHitRegion } from "../lib/hitRegions";
 import { GLASS_BULGE, MAG_HEADROOM, attachMagnifier } from "../lib/magnify";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { broadcast, ipc, subscribe } from "../lib/ipc";
+import { broadcast, ipc, isExtraDock, subscribe } from "../lib/ipc";
 import { setMiniPlayerSpot } from "../widgets/MediaController";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { clamp } from "../lib/format";
@@ -179,14 +180,21 @@ export function DockContainer() {
   const size = SIZES[settings?.size ?? "medium"];
   // Mode Clear: no bar surface (and no glass capture), every widget floats in its own capsule.
   const clear = settings?.clearMode ?? false;
-  const glass = theme.usesGlassShader && !clear;
+  // « Effet de bulle »: solid themes also run the shader (over a flat colour) so their capsule can swell.
+  const bulgeOn = settings?.glassBulge ?? true;
+  const glass = !clear && (theme.usesGlassShader || bulgeOn);
+  // The live capture follows the main dock only: extra docks paint the theme's surface.
+  const solid = theme.usesGlassShader && !isExtraDock ? undefined : theme.surface;
   const music = useAmbientColors(settings?.musicAmbiance ?? false);
   // Cover-art colours while music plays (Ambiance Musique), the chosen glass tint otherwise.
-  const ambient = music.length > 0 ? music : (GLASS_TINTS[settings?.glassTint ?? "clear"] ?? GLASS_TINTS.clear);
+  // Pure OLED Black takes no tint: no cover-art or glass-tint colour on its rim.
+  const ambient = theme.id === "black" ? GLASS_TINTS.clear : music.length > 0 ? music : (GLASS_TINTS[settings?.glassTint ?? "clear"] ?? GLASS_TINTS.clear);
   const refraction = settings?.glassRefraction ?? 1;
   const frost = useMemo(() => {
     const preset = frostPreset(settings?.theme, settings?.glassFrostLevel);
-    return { ...preset, refraction: preset.refraction * refraction };
+    // Pure OLED Black keeps the bulge but no rim, glint or haze: the shader paints it #000.
+    const pure = settings?.theme === "black" ? { rim: 0, pure: 1 } : {};
+    return { ...preset, refraction: preset.refraction * refraction, ...pure };
   }, [settings?.theme, settings?.glassFrostLevel, refraction]);
   // Settings › Apparence dial; cards stay concentric (radius − padding − 1, never below 8).
   // Never rounder than a full capsule: the SDF and the concentric cards both assume r <= height / 2.
@@ -205,7 +213,7 @@ export function DockContainer() {
       if (!stored) void ipc.saveLayout(clean);
     });
     return subscribe("layout:changed", ({ source, layout: next }) => {
-      if (source !== "dock") setLayout(sanitizeLayout(next));
+      if (source !== getCurrentWindow().label) setLayout(sanitizeLayout(next));
     });
   }, []);
 
@@ -482,7 +490,7 @@ export function DockContainer() {
   // The glass capsule swells over the hovered icon only while the shader is live; elsewhere the
   // icons must fit the rigid capsule.
   const bulgeRef = useRef(0);
-  bulgeRef.current = glass && glassActive ? GLASS_BULGE : 0;
+  bulgeRef.current = glass && glassActive && bulgeOn ? GLASS_BULGE : 0;
   useEffect(() => {
     const pill = pillRef.current;
     if (!pill) return;
@@ -535,7 +543,7 @@ export function DockContainer() {
               ? "transform 260ms cubic-bezier(0.4, 0, 1, 1), opacity 220ms ease-in, filter 220ms ease-in"
               : "transform 460ms cubic-bezier(0.22, 1.18, 0.36, 1), opacity 260ms ease-out, filter 320ms ease-out"
           }, background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease, --lb-amb-1 600ms ease, --lb-amb-2 600ms ease, --lb-amb-3 600ms ease`,
-    background: glass ? (glassActive ? "transparent" : "rgba(22, 22, 26, 0.72)") : undefined,
+    background: glass ? (glassActive ? "transparent" : solid ? undefined : "rgba(22, 22, 26, 0.72)") : undefined,
     // The shader paints its own rim light; the CSS border is only for the fallback surface.
     borderColor: glass && glassActive ? "transparent" : undefined,
     backdropFilter: theme.usesGlassShader ? "none" : undefined,
@@ -560,7 +568,7 @@ export function DockContainer() {
         className={`lb-pill relative flex items-center${vertical ? " flex-col" : ""}${clear ? " lb-clear" : ""}`}
         data-orient={vertical ? "vertical" : undefined}
         data-ambient={ambient.length > 0 ? "on" : "off"}
-        data-glass={glass && glassActive ? "live" : undefined}
+        data-glass={glass && glassActive ? (solid ? "solid" : "live") : undefined}
         style={pillStyle}
         onWheel={onWheel}
         onPointerDown={onPointerDown}
@@ -569,7 +577,18 @@ export function DockContainer() {
         onPointerCancel={finishPointer}
         onContextMenu={onContextMenu}
       >
-        {glass && <LiquidGlassCanvas radius={dockRadius} frost={frost} ambient={ambient} tintFill={music.length > 0 ? 0 : 1} onActiveChange={setGlassActive} />}
+        {glass && (
+          <LiquidGlassCanvas
+            key={solid ? "solid" : "live"}
+            radius={dockRadius}
+            frost={frost}
+            ambient={theme.id === "black" ? GLASS_TINTS.clear : solid ? music : ambient}
+            tintFill={music.length > 0 ? 0 : 1}
+            bulge={bulgeOn}
+            solid={solid}
+            onActiveChange={setGlassActive}
+          />
+        )}
         {/* Ambiance Musique: diffuse cover-tinted light inside the bar (fades out with no music). */}
         <div aria-hidden className="lb-ambient" />
         <div
@@ -579,6 +598,7 @@ export function DockContainer() {
           style={vertical ? { left: -MAG_HEADROOM, right: -MAG_HEADROOM } : { top: -MAG_HEADROOM, bottom: -MAG_HEADROOM }}
         />
         <WindowsButton />
+        <LiveIsland position={position} />
         <div ref={magLabelRef} className="lb-mag-label" style={position === "bottom" ? { bottom: `calc(100% + ${MAG_HEADROOM}px)` } : { top: `calc(100% + ${MAG_HEADROOM}px)` }} />
         {/* Vertical headroom inside the horizontal scroller so magnified icons are not clipped. */}
         <div
@@ -592,7 +612,7 @@ export function DockContainer() {
         >
           {(layout ?? []).map((item, index) => {
             const def = getWidget(item.widgetId);
-            if (!def) return null;
+            if (!def || settings?.disabledModules?.includes(def.id)) return null;
             // Side dock: every tile at 1x1; widgets that only exist wide stay in the layout but are not shown.
             const span = !vertical || item.span === "auto" ? item.span : def.sizes.includes("1x1") ? "1x1" : null;
             if (!span) return null;

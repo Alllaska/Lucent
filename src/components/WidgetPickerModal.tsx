@@ -4,7 +4,7 @@
 import { Check, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n";
-import { PreviewContext } from "../lib/hooks";
+import { PreviewContext, useSettings } from "../lib/hooks";
 import { errorMessage, ipc, subscribe } from "../lib/ipc";
 import { CATEGORIES, WIDGETS, categoryLabel, newInstance, sanitizeLayout, searchWidgets, widgetDescription, widgetName } from "../widgets/WidgetRegistry";
 import type { LayoutItem, Span, WidgetCategory, WidgetDefinition } from "../types/winglass";
@@ -109,7 +109,8 @@ export function WidgetPickerModal() {
     };
   }, []);
 
-  const results = searchWidgets(query, category, i18n);
+  const disabled = useSettings()?.disabledModules;
+  const results = searchWidgets(query, category, i18n, disabled);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     layout.forEach((l) => m.set(l.widgetId, (m.get(l.widgetId) ?? 0) + 1));

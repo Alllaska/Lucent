@@ -180,6 +180,8 @@ pub fn layout_windows(app: &AppHandle) -> Option<DockLayout> {
         let _ = dock.set_position(PhysicalPosition::new(g.x, g.y));
     }
 
+    sync_extra_docks(app, &settings, &monitor, edge, dock_h);
+
     if let Some(toast) = app.get_webview_window("toast") {
         let g = toast_geometry(monitor_rect, scale, dock_h, edge);
         let _ = toast.set_size(PhysicalSize::new(g.width, g.height));
@@ -194,6 +196,84 @@ pub fn layout_windows(app: &AppHandle) -> Option<DockLayout> {
         scale_factor: scale,
         monitor_name: monitor.name().cloned(),
     })
+}
+
+/// The main dock is "dock"; « Dock sur tous les écrans » adds "dock-1", "dock-2"… one per other monitor.
+pub fn is_dock_label(label: &str) -> bool {
+    label == "dock" || label.starts_with("dock-")
+}
+
+/// The extra docks that exist right now.
+pub fn extra_docks(app: &AppHandle) -> Vec<WebviewWindow> {
+    app.webview_windows().into_iter().filter(|(l, _)| l.starts_with("dock-")).map(|(_, w)| w).collect()
+}
+
+/// Send an event to every dock (main + extra).
+pub fn emit_to_docks<S: serde::Serialize + Clone>(app: &AppHandle, event: &str, payload: S) {
+    for label in app.webview_windows().into_keys().filter(|l| is_dock_label(l)) {
+        let _ = app.emit_to(label.as_str(), event, payload.clone());
+    }
+}
+
+static EXTRA_BUILDING: Lazy<Mutex<Vec<String>>> = Lazy::new(|| Mutex::new(Vec::new()));
+
+/// One extra dock per monitor other than the main dock's (same layout, same edge). Extra docks show the
+/// theme's flat surface (the live glass capture follows the main dock only) and do not auto-hide.
+fn sync_extra_docks(app: &AppHandle, settings: &crate::storage::settings::Settings, main: &tauri::Monitor, edge: DockEdge, dock_h: f64) {
+    let others: Vec<tauri::Monitor> = if settings.dock_all_monitors {
+        app.available_monitors().unwrap_or_default().into_iter().filter(|m| m.name() != main.name()).collect()
+    } else {
+        Vec::new()
+    };
+    for window in extra_docks(app) {
+        let index: usize = window.label()[5..].parse().unwrap_or(usize::MAX);
+        if index == 0 || index > others.len() {
+            HIT_REGIONS.lock().remove(window.label());
+            OVERLAY_READY.lock().retain(|l| l != window.label());
+            let _ = window.destroy();
+        }
+    }
+    for (i, monitor) in others.iter().enumerate() {
+        let label = format!("dock-{}", i + 1);
+        let rect = MonitorRect { x: monitor.position().x, y: monitor.position().y, width: monitor.size().width, height: monitor.size().height };
+        let g = dock_geometry(rect, monitor.work_area().size.width, monitor.scale_factor(), dock_h, edge);
+        if let Some(window) = app.get_webview_window(&label) {
+            let _ = window.set_size(PhysicalSize::new(g.width, g.height));
+            let _ = window.set_position(PhysicalPosition::new(g.x, g.y));
+            continue;
+        }
+        {
+            let mut building = EXTRA_BUILDING.lock();
+            if building.contains(&label) {
+                continue;
+            }
+            building.push(label.clone());
+        }
+        // Built off the main thread: `build()` waits on the event loop, which may be the caller.
+        let app = app.clone();
+        std::thread::spawn(move || {
+            let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html?window=dock&extra=1".into()))
+                .title("WinGlass")
+                .decorations(false)
+                .transparent(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .shadow(false)
+                .resizable(false)
+                .maximizable(false)
+                .focused(false)
+                .visible(false);
+            if let Some(args) = shared_browser_args(&app) {
+                builder = builder.additional_browser_args(&args);
+            }
+            if let Ok(window) = builder.build() {
+                let _ = window.set_size(PhysicalSize::new(g.width, g.height));
+                let _ = window.set_position(PhysicalPosition::new(g.x, g.y));
+                prepare_overlay(&window);
+            }
+            EXTRA_BUILDING.lock().retain(|l| *l != label);
+        });
+    }
 }
 
 /// Re-layout and broadcast `dock:position-changed` + `dock:layout`.
@@ -543,7 +623,7 @@ fn dock_hit_state() -> (Vec<RECT>, bool) {
 
 /// Screen position of the window's client area and physical px per CSS px, measured from the
 /// client width rather than trusting the webview's devicePixelRatio.
-fn client_mapping(hwnd: isize, css_width: f64) -> Option<(POINT, f64)> {
+pub(crate) fn client_mapping(hwnd: isize, css_width: f64) -> Option<(POINT, f64)> {
     if hwnd == 0 {
         return None;
     }
@@ -688,7 +768,7 @@ static OVERLAY_READY: Lazy<Mutex<Vec<String>>> = Lazy::new(|| Mutex::new(Vec::ne
 /// Called once the webview painted: before that, a cold WebView2 (Windows boot) shows the huge
 /// overlay windows as opaque rectangles over the lower screen, so they stay hidden until now.
 pub fn mark_overlay_ready(app: &AppHandle, label: &str) {
-    if label != "dock" && label != "toast" {
+    if !is_dock_label(label) && label != "toast" {
         return;
     }
     {
@@ -1146,6 +1226,8 @@ pub fn start_fullscreen_watch(app: AppHandle) {
             let mut dwell = EdgeDwell::default();
             let mut peek = false;
             let mut peek_away: Option<Instant> = None;
+            let mut extra_hidden: HashMap<String, bool> = HashMap::new();
+            let mut last_monitor_count = 0usize;
             loop {
                 let auto_on = app.state::<AppState>().settings.read().auto_hide_dock;
                 let foreground_changed = wait_foreground_change(if auto_on { auto_poll.min(FULLSCREEN_POLL) } else { FULLSCREEN_POLL });
@@ -1163,6 +1245,12 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                     last_housekeeping = Instant::now();
                     taskbar::enforce_hidden();
                     graphics::dxgi_capture::verify_affinity();
+                    // A screen plugged in or out: add / drop its extra dock.
+                    let count = app.available_monitors().map(|m| m.len()).unwrap_or(0);
+                    if last_monitor_count != 0 && count != last_monitor_count {
+                        relayout_and_broadcast(&app);
+                    }
+                    last_monitor_count = count;
                     // Display configuration changes (resolution / DPI / monitor unplugged).
                     if let Ok(Some(monitor)) = dock.current_monitor() {
                         let key = (
@@ -1193,6 +1281,17 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                 if foreground_changed || last_fullscreen_check.elapsed() >= FULLSCREEN_POLL {
                     last_fullscreen_check = Instant::now();
                     fullscreen = enabled && fullscreen_in_front(dock_hwnd);
+                    // Each extra dock hides only for a fullscreen app on its own monitor.
+                    for window in extra_docks(&app) {
+                        let Ok(raw) = window.hwnd() else { continue };
+                        let hide = enabled && fullscreen_in_front(HWND(raw.0));
+                        let was = extra_hidden.insert(window.label().to_string(), hide).unwrap_or(false);
+                        if hide && !was {
+                            hide_overlay(&window);
+                        } else if !hide && (was || foreground_changed) {
+                            show_no_activate(&window);
+                        }
+                    }
                 }
                 // Edge hover never reveals the dock over a fullscreen app (aim flicks); only the opt-in
                 // long dwell peeks it, until the cursor leaves the dock again.

@@ -49,7 +49,7 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
     if previous.taskbar_mode != settings.taskbar_mode {
         taskbar::apply(TaskbarMode::parse(&settings.taskbar_mode));
     }
-    if previous.position != settings.position || previous.size != settings.size || previous.monitor != settings.monitor {
+    if previous.position != settings.position || previous.size != settings.size || previous.monitor != settings.monitor || previous.dock_all_monitors != settings.dock_all_monitors {
         window_manager::relayout_and_broadcast(&app);
     }
     if previous.launch_at_login != settings.launch_at_login {
@@ -61,8 +61,8 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
     crate::win32::genie::set_style(&settings.window_animation_style);
     crate::win32::genie::set_title_bar_hook(settings.macos_window_animation);
     crate::win32::os::set_eco_setting(settings.eco_mode);
-    if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode {
-        graphics::configure(&app, settings.uses_glass_capture());
+    if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode || previous.capture_visible != settings.capture_visible {
+        graphics::configure(&app, settings.uses_glass_capture(), settings.capture_visible);
     }
     let providers_changed = serde_json::to_value(&previous.providers).ok() != serde_json::to_value(&settings.providers).ok();
     if previous.simulation != settings.simulation || providers_changed {
@@ -229,9 +229,29 @@ pub fn user_display_name() -> String {
 // Apps
 // ---------------------------------------------------------------------------------------------
 
+/// « Applications de cet écran uniquement » (`appsScope` = "monitor"): windows on another monitor than the
+/// dock are left out; pins always stay.
 #[tauri::command]
-pub async fn list_apps() -> Result<Vec<AppEntry>, String> {
-    blocking(|| Ok(apps_enum::list_apps())).await
+pub async fn list_apps(app: AppHandle, window: WebviewWindow) -> Result<Vec<AppEntry>, String> {
+    let only_monitor = app.state::<AppState>().settings.read().apps_scope == "monitor";
+    // Each dock lists the windows of its own screen; other callers use the main dock's.
+    let dock_window = if window_manager::is_dock_label(window.label()) { Some(window) } else { app.get_webview_window("dock") };
+    let dock = if only_monitor { dock_window.and_then(|w| w.hwnd().ok()).map(|h| h.0 as isize) } else { None };
+    blocking(move || {
+        let mut apps = apps_enum::list_apps();
+        if let Some(dock) = dock {
+            use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromWindow};
+            let on = |h: isize| unsafe { MonitorFromWindow(HWND(h as *mut core::ffi::c_void), MONITOR_DEFAULTTONEAREST) };
+            let target = on(dock);
+            for a in apps.iter_mut() {
+                a.windows.retain(|w| on(w.hwnd as isize) == target);
+                a.is_active = a.windows.iter().any(|w| w.is_active);
+            }
+            apps.retain(|a| a.pinned_path.is_some() || !a.windows.is_empty());
+        }
+        Ok(apps)
+    })
+    .await
 }
 
 fn save_pins(state: &AppState, pins: Vec<apps_enum::Pin>) -> Result<(), String> {
@@ -946,6 +966,11 @@ pub async fn media_seek(position_ms: i64) -> Result<(), String> {
 }
 
 #[tauri::command]
+pub async fn clear_ram() -> Result<u64, String> {
+    blocking(|| Ok(crate::win32::memory::trim_all_working_sets())).await
+}
+
+#[tauri::command]
 pub async fn system_details() -> Result<telemetry::SystemDetails, String> {
     blocking(|| Ok(telemetry::details())).await
 }
@@ -1020,4 +1045,228 @@ pub fn media_frame_save(request: tauri::ipc::Request<'_>) -> Result<String, Stri
 #[tauri::command]
 pub fn media_frame_delete(name: String) {
     crate::storage::media::delete(&name);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Quick settings lists, virtual desktops, window / task actions
+// ---------------------------------------------------------------------------------------------
+
+/// Err("location") when Windows withholds SSIDs from desktop apps (24H2+ location privacy).
+#[tauri::command]
+pub async fn wifi_networks(rescan: bool) -> Result<Vec<crate::win32::wifi::WifiNetwork>, String> {
+    blocking(move || crate::win32::wifi::list(rescan)).await
+}
+
+/// Err("password") for a secured network without a saved Windows profile (the UI opens Windows' page).
+#[tauri::command]
+pub async fn wifi_connect(ssid: String) -> Result<(), String> {
+    blocking(move || crate::win32::wifi::connect(&ssid)).await
+}
+
+#[tauri::command]
+pub async fn wifi_disconnect() -> Result<(), String> {
+    blocking(crate::win32::wifi::disconnect).await
+}
+
+#[tauri::command]
+pub async fn bluetooth_devices() -> Result<Vec<crate::win32::bluetooth::BtDevice>, String> {
+    blocking(crate::win32::bluetooth::devices).await
+}
+
+#[tauri::command]
+pub async fn virtual_desktops() -> Result<crate::win32::desktops::Desktops, String> {
+    blocking(|| Ok(crate::win32::desktops::list())).await
+}
+
+/// `index` = go to that desktop; `step` = -1 / +1; neither = a new desktop.
+#[tauri::command]
+pub async fn switch_desktop(index: Option<usize>, step: Option<i32>) -> Result<crate::win32::desktops::Desktops, String> {
+    blocking(move || match (index, step) {
+        (Some(i), _) => crate::win32::desktops::switch_to(i),
+        (None, Some(d)) => crate::win32::desktops::step(d),
+        (None, None) => crate::win32::desktops::create().map(|()| crate::win32::desktops::list()),
+    })
+    .await
+}
+
+/// Preview card buttons: "minimize" | "maximize" (toggle).
+#[tauri::command]
+pub async fn app_window_command(hwnd: i64, action: String) -> Result<(), String> {
+    blocking(move || crate::win32::tasks::window_command(hwnd, &action)).await
+}
+
+/// Live DWM thumbnails in the dock for the open preview card (`items`: window + CSS rect); [] removes them.
+#[tauri::command]
+pub fn set_live_thumbnails(window: WebviewWindow, items: Vec<(i64, [f64; 4])>, css_width: f64) -> Result<(), String> {
+    let dest = window.hwnd().map_err(|e| e.to_string())?.0 as isize;
+    crate::win32::window_previews::set_live(dest, css_width, items)
+}
+
+#[tauri::command]
+pub async fn hung_apps() -> Result<Vec<crate::win32::tasks::HungApp>, String> {
+    blocking(|| Ok(crate::win32::tasks::hung_apps())).await
+}
+
+/// Ends a not-responding app; the UI asks for confirmation first.
+#[tauri::command]
+pub async fn end_hung_app(pid: u32) -> Result<(), String> {
+    blocking(move || crate::win32::tasks::end_task(pid)).await
+}
+
+#[tauri::command]
+pub async fn launch_app_admin(path: String) -> Result<(), String> {
+    blocking(move || {
+        check_target(&path)?;
+        if path.to_ascii_lowercase().ends_with(".url") {
+            return Err("internet shortcuts cannot run as administrator".into());
+        }
+        apps_enum::launch_elevated(&path)
+    })
+    .await
+}
+
+/// Jump list « Récents »: recent files that open with this app.
+#[tauri::command]
+pub async fn app_recent_files(exe: String) -> Result<Vec<crate::win32::recent::RecentItem>, String> {
+    blocking(move || Ok(crate::win32::tasks::recent_for_app(&exe, 8))).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// File shelf (« Étagère »): paths held in kv.file_shelf
+// ---------------------------------------------------------------------------------------------
+
+const SHELF_KEY: &str = "file_shelf";
+const SHELF_MAX: usize = 64;
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShelfItem {
+    pub path: String,
+    pub name: String,
+    pub is_dir: bool,
+}
+
+fn shelf_paths(state: &AppState) -> Vec<String> {
+    state.db.kv_get(SHELF_KEY).and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default()
+}
+
+fn shelf_view(state: &AppState) -> Vec<ShelfItem> {
+    shelf_paths(state)
+        .into_iter()
+        .filter_map(|path| {
+            let p = std::path::Path::new(&path);
+            let meta = std::fs::metadata(p).ok()?;
+            Some(ShelfItem { name: p.file_name().and_then(|n| n.to_str()).unwrap_or(&path).to_string(), is_dir: meta.is_dir(), path })
+        })
+        .collect()
+}
+
+fn shelf_save(state: &AppState, paths: &[String]) -> Result<Vec<ShelfItem>, String> {
+    state.db.kv_set(SHELF_KEY, &serde_json::to_string(paths).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(shelf_view(state))
+}
+
+#[tauri::command]
+pub fn shelf_list(state: State<'_, AppState>) -> Vec<ShelfItem> {
+    shelf_view(&state)
+}
+
+/// Files dropped on the shelf tile: existing local paths only, newest first, at most 64 kept.
+#[tauri::command]
+pub fn shelf_add(state: State<'_, AppState>, paths: Vec<String>) -> Result<Vec<ShelfItem>, String> {
+    let mut all = shelf_paths(&state);
+    for p in paths.into_iter().take(SHELF_MAX) {
+        if app_search::is_local_path(&p) && std::path::Path::new(&p).exists() {
+            all.retain(|x| !x.eq_ignore_ascii_case(&p));
+            all.insert(0, p);
+        }
+    }
+    all.truncate(SHELF_MAX);
+    shelf_save(&state, &all)
+}
+
+/// `path` = None clears the shelf (the files themselves are never touched).
+#[tauri::command]
+pub fn shelf_remove(state: State<'_, AppState>, path: Option<String>) -> Result<Vec<ShelfItem>, String> {
+    let mut all = shelf_paths(&state);
+    match path {
+        Some(p) => all.retain(|x| !x.eq_ignore_ascii_case(&p)),
+        None => all.clear(),
+    }
+    shelf_save(&state, &all)
+}
+
+/// Folder -> Explorer; programs / scripts -> revealed, never run; other files -> default app.
+#[tauri::command]
+pub async fn shelf_open(app: AppHandle, path: String) -> Result<(), String> {
+    let listed = shelf_paths(&app.state::<AppState>()).iter().any(|x| x.eq_ignore_ascii_case(&path));
+    if !listed {
+        return Err("this file is no longer on the shelf".into());
+    }
+    blocking(move || {
+        if std::path::Path::new(&path).is_dir() {
+            apps_enum::shell_open("explorer.exe", Some(&format!("\"{path}\"")))
+        } else if crate::win32::recent::runs_code(&path) {
+            apps_enum::shell_open("explorer.exe", Some(&format!("/select,\"{path}\"")))
+        } else {
+            apps_enum::shell_open(&path, None)
+        }
+    })
+    .await
+}
+
+/// Puts shelf files on the clipboard as files (paste them in Explorer or any app). None = the whole shelf.
+#[tauri::command]
+pub fn shelf_copy(state: State<'_, AppState>, path: Option<String>) -> Result<(), String> {
+    let all: Vec<String> = shelf_view(&state).into_iter().map(|i| i.path).filter(|p| path.as_ref().is_none_or(|x| x.eq_ignore_ascii_case(p))).collect();
+    if all.is_empty() {
+        return Err("nothing to copy".into());
+    }
+    clipboard::copy_files(&all)
+}
+
+// ---------------------------------------------------------------------------------------------
+// Recipes (.winglass-recipe.json)
+// ---------------------------------------------------------------------------------------------
+
+/// "My Setup!" -> "My Setup" (letters, digits, space, - and _ only; at most 60 characters).
+pub fn recipe_file_name(name: &str) -> String {
+    let clean: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).take(60).collect();
+    let clean = clean.trim();
+    if clean.is_empty() { "recipe".into() } else { clean.to_string() }
+}
+
+/// Writes the recipe (a JSON object, <= 256 KB) to `%APPDATA%\winglass\recipes\` and shows it in Explorer.
+#[tauri::command]
+pub async fn export_recipe(name: String, recipe: Value) -> Result<String, String> {
+    blocking(move || {
+        if !recipe.is_object() {
+            return Err("a recipe is a JSON object".into());
+        }
+        let text = serde_json::to_string_pretty(&recipe).map_err(|e| e.to_string())?;
+        if text.len() > 256 * 1024 {
+            return Err("this recipe is too large".into());
+        }
+        let dir = crate::storage::db::data_dir().join("recipes");
+        std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+        let path = dir.join(format!("{}.winglass-recipe.json", recipe_file_name(&name)));
+        std::fs::write(&path, text).map_err(|e| e.to_string())?;
+        let shown = path.to_string_lossy().to_string();
+        let _ = apps_enum::shell_open("explorer.exe", Some(&format!("/select,\"{shown}\"")));
+        Ok(shown)
+    })
+    .await
+}
+
+#[cfg(test)]
+mod upgrade_tests {
+    use super::recipe_file_name;
+
+    #[test]
+    fn recipe_names_become_safe_file_names() {
+        assert_eq!(recipe_file_name("My Setup!"), "My Setup");
+        assert_eq!(recipe_file_name("..\\..\\evil"), "evil");
+        assert_eq!(recipe_file_name("   "), "recipe");
+        assert_eq!(recipe_file_name(&"x".repeat(80)).chars().count(), 60);
+    }
 }

@@ -395,6 +395,31 @@ html[data-eco="true"] .lb-sweep {
   transform: translate3d(var(--mag-lift-x, 0px), var(--mag-lift-y, 0px), 0) scale(var(--mag-scale, 1));
   transform-origin: 50% 50%;
 }
+/* Live island (LiveIsland.tsx): spring-opened pill above the dock for track changes / USB drives. */
+.lb-island {
+  color: var(--lb-text);
+  background: var(--lb-menu);
+  border: var(--lb-border);
+  backdrop-filter: blur(20px) saturate(170%);
+}
+.lb-island-text {
+  animation: lb-island-text 260ms ease 120ms both;
+}
+@keyframes lb-island-text {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-island {
+    transition: opacity 150ms ease !important;
+  }
+  .lb-island-text {
+    animation: none;
+  }
+}
+
 .lb-mag-label {
   position: absolute;
   left: 0;
@@ -541,6 +566,10 @@ html[data-hidden="true"] *::after {
 
 /* The shader draws the rim, the bevel and a drop shadow from the deformed capsule SDF, so the
    rectangular CSS shadow would not follow the droplet. */
+/* Solid themes under the shader (« Effet de bulle »): same SDF shadow, theme colours kept. */
+.lb-pill[data-glass="solid"] {
+  box-shadow: none;
+}
 .lb-pill[data-glass="live"] {
   box-shadow: none;
   /* Over a bright desktop the glass stays clear and only the foreground changes: white fades to the
@@ -774,6 +803,14 @@ html[data-hidden="true"] *::after {
 .lb-preview-close:hover {
   background: var(--lb-red);
   color: #fff;
+}
+.lb-preview-ctl:hover {
+  background: rgb(255 255 255 / 0.16);
+  color: var(--lb-text);
+}
+.lb-preview-ctl:disabled {
+  opacity: 0 !important;
+  pointer-events: none;
 }
 html[data-preview="on"] .lb-mag-label {
   visibility: hidden;

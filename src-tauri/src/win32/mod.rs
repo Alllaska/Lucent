@@ -1,5 +1,7 @@
 pub mod app_search;
+pub mod bluetooth;
 pub mod brightness;
+pub mod desktops;
 pub mod clipboard;
 pub mod apps_enum;
 pub mod audio;
@@ -15,12 +17,14 @@ pub mod power;
 pub mod recent;
 pub mod screen_time;
 pub mod sentinel;
+pub mod tasks;
 pub mod taskbar;
 pub mod tray_icons;
 pub mod usb;
 pub mod window_previews;
 pub mod telemetry;
 pub mod window_manager;
+pub mod wifi;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};

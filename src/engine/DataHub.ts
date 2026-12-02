@@ -2,7 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 import { bus } from "./EventBus";
-import { ipc, subscribe } from "../lib/ipc";
+import { ipc, isExtraDock, subscribe } from "../lib/ipc";
 import { startTimeFormatted } from "../lib/format";
 import { normalizeLang, setActiveLang } from "../i18n";
 import type {
@@ -159,7 +159,7 @@ export function startHub(options: { calendarTicks?: boolean } = {}): () => void 
   );
   cleanups.push(subscribe("dock:layout", (dockLayout) => setHub({ dockLayout, position: dockLayout.position })));
   // `fullscreen` in the hub means "dock slid away": a fullscreen app, or auto-hide (dock window only).
-  const isDock = new URLSearchParams(window.location.search).get("window") === "dock";
+  const isDock = new URLSearchParams(window.location.search).get("window") === "dock" && !isExtraDock;
   let fullscreenApp = false;
   let autoHidden = false;
   const applyHidden = () => {
@@ -171,6 +171,8 @@ export function startHub(options: { calendarTicks?: boolean } = {}): () => void 
   };
   cleanups.push(
     subscribe("dock:fullscreen", (v) => {
+      // An extra dock is hidden by the backend for a fullscreen app on its own screen only.
+      if (isExtraDock) return;
       fullscreenApp = v;
       applyHidden();
     }),

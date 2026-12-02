@@ -565,6 +565,31 @@ fn write_clipboard(content: &Content) -> Result<(), String> {
     Ok(())
 }
 
+/// DROPFILES header (pFiles = 20, pt = 0,0, fNC = 0, fWide = 1) + double-NUL-terminated UTF-16 paths.
+pub fn hdrop_bytes(paths: &[String]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    bytes.extend_from_slice(&20u32.to_le_bytes());
+    bytes.extend_from_slice(&[0u8; 12]);
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    for p in paths {
+        bytes.extend(p.encode_utf16().chain([0]).flat_map(u16::to_le_bytes));
+    }
+    bytes.extend_from_slice(&[0, 0]);
+    bytes
+}
+
+/// File shelf « Copier »: the files as CF_HDROP, so Explorer or any app pastes them (Ctrl+V).
+pub fn copy_files(paths: &[String]) -> Result<(), String> {
+    const CF_HDROP: u32 = 15;
+    let owner = HWND(LISTENER.load(Ordering::SeqCst) as *mut core::ffi::c_void);
+    let guard = open_clipboard(owner)?;
+    unsafe { EmptyClipboard() }.map_err(|e| e.to_string())?;
+    set_data(CF_HDROP, &hdrop_bytes(paths))?;
+    drop(guard);
+    OWN_SEQ.store(unsafe { GetClipboardSequenceNumber() }, Ordering::SeqCst);
+    Ok(())
+}
+
 fn send_ctrl_v() -> Result<(), String> {
     let key = |vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS| INPUT {
         r#type: INPUT_KEYBOARD,

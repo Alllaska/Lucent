@@ -96,6 +96,7 @@ export interface Settings {
   hideOnFullscreen: boolean;
   /** Over a fullscreen app, a still cursor resting 650 ms at the docked edge peeks the dock (off by default). */
   fullscreenDwellReveal: boolean;
+  dockAllMonitors: boolean;
   /** « Masquer automatiquement le dock »: slides away when the cursor leaves, back at the screen edge. */
   autoHideDock: boolean;
   /** macOS genie when a dock window minimizes / restores; off = Windows' own animation. */
@@ -118,6 +119,14 @@ export interface Settings {
   clearMode: boolean;
   /** « Ambiance Musique »: soft glow tinted by the playing track's cover art. */
   musicAmbiance: boolean;
+  /** « Effet de bulle »: the capsule swells under the cursor (every theme). */
+  glassBulge: boolean;
+  /** « Visible dans les captures »: liquid glass over a still desktop snapshot so the dock shows in screenshots. */
+  captureVisible: boolean;
+  /** Module Manager: widget modules switched off (hidden from the dock and the picker; layout kept). */
+  disabledModules: string[];
+  /** "all" = every app window on the dock; "monitor" = only windows on the dock's monitor. */
+  appsScope: "all" | "monitor";
   /** Dock corner radius in px; cards stay concentric (radius − padding). */
   dockRadius: number;
   /** Liquid-glass refraction multiplier, 0.5 .. 2 (1 = calibrated). */
@@ -225,8 +234,24 @@ export interface WidgetDefinition {
   icon: LucideIcon;
   keywords: string[];
   providerId?: ProviderId;
+  /** What the module reads or changes on this PC (Module Manager badges). */
+  capabilities?: Capability[];
   component: ComponentType<WidgetProps>;
 }
+
+/** Module capability badges (Settings › Modules). */
+export type Capability =
+  | "clipboard:read"
+  | "system:audio"
+  | "system:display"
+  | "system:power"
+  | "system:windows"
+  | "system:network"
+  | "system:devices"
+  | "fs:read"
+  | "fs:appdata"
+  | "network:fetch"
+  | "account:token";
 
 // ---------------------------------------------------------------- providers
 
@@ -653,4 +678,42 @@ export interface UpcomingEvent {
 export interface CalendarTick {
   now: number;
   upcoming: UpcomingEvent[];
+}
+
+// ---------------------------------------------------------------- quick settings lists, desktops, tasks, shelf
+
+export interface WifiNetwork {
+  ssid: string;
+  /** 0..100 */
+  signal: number;
+  secured: boolean;
+  connected: boolean;
+  /** Windows has a saved profile: one click connects. */
+  saved: boolean;
+}
+
+export interface BtDevice {
+  id: string;
+  name: string;
+  kind: "audio" | "mouse" | "keyboard" | "phone" | "controller" | "computer" | "other";
+  connected: boolean;
+}
+
+export interface Desktops {
+  /** Task View order; "" = unnamed (« Bureau n »). */
+  names: string[];
+  current: number;
+}
+
+export interface HungApp {
+  pid: number;
+  name: string;
+  title: string;
+  iconKey: string;
+}
+
+export interface ShelfItem {
+  path: string;
+  name: string;
+  isDir: boolean;
 }

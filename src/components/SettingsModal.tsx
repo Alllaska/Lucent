@@ -20,10 +20,13 @@ import {
   Plug,
   Plus,
   Power,
+  Puzzle,
   RefreshCw,
   Search,
   Settings2,
   SlidersHorizontal,
+  Download,
+  Upload,
   X,
   Zap,
   type LucideIcon,
@@ -37,7 +40,8 @@ import { MotionPresets, TintDrop } from "./SetupWizard";
 import { LANGUAGES, useI18n, type TranslationKey } from "../i18n";
 import { TRANSLATIONS } from "../i18n/translations";
 import { smartFilter } from "../lib/smartSearch";
-import { searchWidgets, widgetDescription, widgetName } from "../widgets/WidgetRegistry";
+import { CATEGORIES, WIDGETS, categoryLabel, getWidget, newInstance, sanitizeLayout, searchWidgets, widgetDescription, widgetName } from "../widgets/WidgetRegistry";
+import { STARTER_RECIPES, applyRecipeSettings, parseRecipe, recipeFrom, type Recipe } from "../lib/recipes";
 import { AI_PROVIDERS, useHub } from "../engine/DataHub";
 import { DEFAULT_FROST_LEVEL, GLASS_STYLE_ORDER, GLASS_STYLES, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, activeGlassStyle } from "../engine/ThemeEngine";
 import { patchSettings, useSettings } from "../lib/hooks";
@@ -46,9 +50,9 @@ import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
 import { useAmbientColors } from "../lib/useAmbient";
 import { CitySearch } from "../widgets/WeatherWidget";
 import { PRAYER_METHODS, PrayerAlertControls, PrayerPlacePicker } from "../widgets/PrayerTimesWidget";
-import type { AccountStatus, AutomationSettings, Language, ProviderId, Settings, TaskbarMode } from "../types/winglass";
+import type { AccountStatus, AutomationSettings, Capability, Language, ProviderId, Settings, TaskbarMode } from "../types/winglass";
 
-type Tab = "general" | "appearance" | "widgets" | "calendar" | "accounts" | "integrations" | "automations" | "advanced";
+type Tab = "general" | "appearance" | "widgets" | "modules" | "calendar" | "accounts" | "integrations" | "automations" | "advanced";
 
 const NAV: Array<{ group: TranslationKey; items: Array<{ id: Tab; label: TranslationKey; icon: LucideIcon }> }> = [
   { group: "settings.group.general", items: [{ id: "general", label: "settings.tab.general", icon: Settings2 }] },
@@ -57,6 +61,7 @@ const NAV: Array<{ group: TranslationKey; items: Array<{ id: Tab; label: Transla
     group: "settings.group.widgets",
     items: [
       { id: "widgets", label: "settings.tab.widgets", icon: LayoutGrid },
+      { id: "modules", label: "settings.tab.modules", icon: Puzzle },
       { id: "calendar", label: "settings.tab.calendar", icon: CalendarDays },
     ],
   },
@@ -81,6 +86,7 @@ const TABS = NAV.flatMap((g) => g.items);
 const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: TranslationKey }> = [
   { tab: "general", label: "settings.position" },
   { tab: "general", label: "settings.visibility", hint: "settings.autoHideDockHint" },
+  { tab: "general", label: "settings.allMonitors", hint: "settings.allMonitorsHint" },
   { tab: "general", label: "settings.hideFullscreen", hint: "settings.hideFullscreenHint" },
   { tab: "general", label: "settings.macosWindowAnimation", hint: "settings.macosWindowAnimationHint" },
   { tab: "general", label: "settings.launchAtLogin" },
@@ -99,6 +105,9 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "appearance", label: "settings.glassTint", hint: "settings.glassTintHint" },
   { tab: "appearance", label: "settings.accent" },
   { tab: "widgets", label: "settings.units" },
+  { tab: "widgets", label: "settings.appsScope", hint: "settings.appsScopeHint" },
+  { tab: "modules", label: "recipes.title", hint: "recipes.desc" },
+  { tab: "modules", label: "modules.title", hint: "modules.desc" },
   { tab: "widgets", label: "settings.pomodoroMinutes" },
   { tab: "accounts", label: "settings.localCli", hint: "settings.localCliHint" },
   { tab: "integrations", label: "settings.leetcodeUser" },
@@ -353,6 +362,9 @@ function GeneralTab({ s }: { s: Settings }) {
             onChange={(v) => update((x) => ({ ...x, autoHideDock: v === "auto" }))}
           />
         </Row>
+        <Row label={t("settings.allMonitors")} hint={t("settings.allMonitorsHint")}>
+          <Toggle label={t("settings.allMonitors")} checked={s.dockAllMonitors ?? true} onChange={(v) => update((x) => ({ ...x, dockAllMonitors: v }))} />
+        </Row>
         <Row label={t("settings.hideFullscreen")} hint={t("settings.hideFullscreenHint")}>
           <Toggle label={t("settings.hideFullscreen")} checked={s.hideOnFullscreen} onChange={(v) => update((x) => ({ ...x, hideOnFullscreen: v }))} />
         </Row>
@@ -572,7 +584,16 @@ function WidgetsTab({ s }: { s: Settings }) {
           </button>
         }
       >
-        <span />
+        <Row label={t("settings.appsScope")} hint={t("settings.appsScopeHint")}>
+          <Segmented
+            value={s.appsScope ?? "all"}
+            options={[
+              { value: "all", label: t("settings.appsScope.all") },
+              { value: "monitor", label: t("settings.appsScope.monitor") },
+            ]}
+            onChange={(appsScope) => update((x) => ({ ...x, appsScope }))}
+          />
+        </Row>
       </Section>
       <Section
         span={1}
@@ -688,6 +709,190 @@ const OTHER_ACCOUNTS: AccountSpec[] = [
   { id: "instagram", name: "Instagram", fields: [{ name: "instagram_access_token", label: "account.instagram.token" }] },
   { id: "github", name: "GitHub", fields: [{ name: "github_token", label: "account.github.token" }] },
 ];
+
+const CAPABILITY_LABEL: Record<Capability, TranslationKey> = {
+  "clipboard:read": "cap.clipboard",
+  "system:audio": "cap.audio",
+  "system:display": "cap.display",
+  "system:power": "cap.power",
+  "system:windows": "cap.windows",
+  "system:network": "cap.network",
+  "system:devices": "cap.devices",
+  "fs:read": "cap.files",
+  "fs:appdata": "cap.localData",
+  "network:fetch": "cap.internet",
+  "account:token": "cap.account",
+};
+
+/** A recipe's dock in miniature: one bar per widget, sized by its span (the apps strip in the accent). */
+function RecipeStrip({ layout }: { layout: Recipe["layout"] }) {
+  const width = (span: string, id: string) => (span === "auto" ? (id === "apps" ? 34 : 8) : span === "1x1" ? 8 : span === "2x1" ? 16 : 24);
+  return (
+    <span className="flex h-4 shrink-0 items-center gap-[3px] rounded-full px-1" style={{ background: "rgb(255 255 255 / 0.06)", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.1)" }} aria-hidden="true">
+      {layout.slice(0, 14).map((item, i) => (
+        <span key={i} className="h-2 rounded-full" style={{ width: width(item.span, item.widgetId), background: item.widgetId === "apps" ? "var(--set-accent)" : "rgb(255 255 255 / 0.34)" }} />
+      ))}
+    </span>
+  );
+}
+
+/** Settings › Modules: recipes (starter presets, import / export `.winglass-recipe.json`) and the module list
+ *  (switch a widget module off: it leaves the dock and the picker, its place in the layout is kept). */
+function ModulesTab({ s }: { s: Settings }) {
+  const i18n = useI18n();
+  const { t } = i18n;
+  const [pending, setPending] = useState<Recipe | null>(null);
+  const [note, setNote] = useState<{ text: string; error?: boolean } | null>(null);
+  const [filter, setFilter] = useState("");
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const disabled = s.disabledModules ?? [];
+  const recipeName = (r: Recipe & { id?: string }) => (r.id ? i18n.td(`recipes.${r.id}.name`, r.name) : r.name || t("recipes.untitled"));
+
+  const importFile = async (file: File) => {
+    try {
+      setPending(parseRecipe(await file.text(), (id) => getWidget(id)?.sizes));
+      setNote(null);
+    } catch (e) {
+      const code = errorMessage(e);
+      setNote({ text: i18n.td(`recipes.error.${code}`, t("recipes.error.format")), error: true });
+    }
+  };
+  const apply = async (recipe: Recipe) => {
+    setPending(null);
+    try {
+      if (recipe.layout.length) await ipc.saveLayout(recipe.layout.map((l) => newInstance(l.widgetId, l.span)));
+      await patchSettings((x) => applyRecipeSettings(x, recipe));
+      setNote({ text: t("recipes.applied", { name: recipeName(recipe) }) });
+    } catch (e) {
+      setNote({ text: errorMessage(e), error: true });
+    }
+  };
+  const exportCurrent = async () => {
+    try {
+      const name = t("recipes.myDock");
+      const layout = sanitizeLayout(await ipc.getLayout());
+      const path = await ipc.exportRecipe(name, recipeFrom(name, "", s, layout));
+      setNote({ text: t("recipes.exported", { path }) });
+    } catch (e) {
+      setNote({ text: errorMessage(e), error: true });
+    }
+  };
+  const toggleModule = (id: string, on: boolean) =>
+    update((x) => {
+      const rest = (x.disabledModules ?? []).filter((d) => d !== id);
+      return { ...x, disabledModules: on ? rest : [...rest, id] };
+    });
+
+  const q = filter.trim();
+  const shown = q ? searchWidgets(q, "All", i18n) : WIDGETS;
+  return (
+    <Bento>
+      <Section
+        title={t("recipes.title")}
+        description={t("recipes.desc")}
+        aside={
+          <span className="flex shrink-0 gap-1.5">
+            <button className="lgs-btn lb-focus flex items-center gap-1.5 rounded-full border-none px-3 py-1 text-[12px] font-semibold" onClick={() => fileRef.current?.click()}>
+              <Upload size={12} strokeWidth={2.4} /> {t("recipes.import")}
+            </button>
+            <button className="lgs-btn lb-focus flex items-center gap-1.5 rounded-full border-none px-3 py-1 text-[12px] font-semibold" onClick={() => void exportCurrent()}>
+              <Download size={12} strokeWidth={2.4} /> {t("recipes.export")}
+            </button>
+          </span>
+        }
+      >
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".json,application/json"
+          className="hidden"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = "";
+            if (f) void importFile(f);
+          }}
+        />
+        {note && (
+          <div className="text-[11.5px]" style={{ color: note.error ? "var(--lb-red)" : "var(--lb-muted)", overflowWrap: "anywhere" }} role="status">
+            {note.text}
+          </div>
+        )}
+        {pending && (
+          <div className="flex items-center gap-3 rounded-[14px] px-3 py-2.5" style={{ background: "color-mix(in srgb, var(--set-accent) 14%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in srgb, var(--set-accent) 45%, transparent)" }} role="alertdialog" aria-label={t("recipes.confirmTitle", { name: recipeName(pending) })}>
+            <RecipeStrip layout={pending.layout} />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[12.5px] font-semibold">{t("recipes.confirmTitle", { name: recipeName(pending) })}</div>
+              <div className="text-[11px] lb-muted">{t("recipes.confirmHint")}</div>
+            </div>
+            <button className="lb-focus border-none bg-transparent px-1 text-[12px] lb-muted" onClick={() => setPending(null)}>
+              {t("sysmenu.cancel")}
+            </button>
+            <button className="lgs-primary lb-focus rounded-full border-none px-3.5 py-1.5 text-[12px] font-semibold" onClick={() => void apply(pending)} autoFocus>
+              {t("recipes.apply")}
+            </button>
+          </div>
+        )}
+        {STARTER_RECIPES.map((r) => (
+          <div key={r.id} data-setting={recipeName(r)} className="flex items-center gap-3 border-0 border-t border-solid py-2.5 first:border-t-0" style={{ borderColor: "var(--g-hair)" }}>
+            <RecipeStrip layout={r.layout} />
+            <div className="min-w-0 flex-1">
+              <div className="truncate text-[12.5px]">{recipeName(r)}</div>
+              <div className="text-[11px] lb-muted">{i18n.td(`recipes.${r.id}.desc`, r.description)}</div>
+            </div>
+            <button className="lgs-btn lb-focus shrink-0 rounded-full border-none px-3 py-1 text-[12px] font-semibold" style={{ color: "var(--set-accent)" }} onClick={() => setPending(r)}>
+              {t("recipes.apply")}
+            </button>
+          </div>
+        ))}
+      </Section>
+
+      <Section
+        title={t("modules.title")}
+        description={t("modules.desc", { on: WIDGETS.length - disabled.length, total: WIDGETS.length })}
+        aside={
+          <label className="lgs-seg flex h-8 w-[190px] shrink-0 items-center gap-2 rounded-full px-3">
+            <Search size={13} className="shrink-0 lb-muted" />
+            <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder={t("modules.filter")} aria-label={t("modules.filter")} className="min-w-0 flex-1 border-none bg-transparent text-[12px] outline-none" style={{ color: "var(--lb-text)" }} />
+          </label>
+        }
+      >
+        {CATEGORIES.map((category) => {
+          const defs = shown.filter((d) => d.category === category);
+          if (defs.length === 0) return null;
+          return (
+            <div key={category} className="pt-1.5">
+              <div className="pb-0.5 text-[10.5px] font-semibold uppercase tracking-[0.06em] lb-faint">{categoryLabel(category, i18n)}</div>
+              {defs.map((def) => {
+                const Icon = def.icon;
+                const on = !disabled.includes(def.id);
+                return (
+                  <div key={def.id} data-testid={`module-${def.id}`} className="flex items-center gap-3 border-0 border-t border-solid py-2 first:border-t-0" style={{ borderColor: "var(--g-hair)", opacity: on ? 1 : 0.62 }}>
+                    <Icon size={16} strokeWidth={2.2} className="shrink-0" style={{ color: on ? "var(--set-accent)" : "var(--lb-muted)" }} />
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-[12.5px]">{widgetName(def, i18n)}</div>
+                      <div className="flex flex-wrap items-center gap-1 pt-0.5">
+                        {(def.capabilities ?? []).length === 0 ? (
+                          <span className="text-[10.5px] lb-faint">{t("cap.none")}</span>
+                        ) : (
+                          (def.capabilities ?? []).map((c) => (
+                            <span key={c} className="rounded-full px-1.5 text-[10px] leading-[16px]" style={{ background: "rgb(255 255 255 / 0.07)", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.1)", color: "var(--lb-muted)" }}>
+                              {t(CAPABILITY_LABEL[c])}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                    <Toggle label={widgetName(def, i18n)} checked={on} onChange={(v) => toggleModule(def.id, v)} />
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })}
+      </Section>
+    </Bento>
+  );
+}
 
 function SecretInput({ field, isSet, onSaved }: { field: SecretField; isSet: boolean; onSaved: (names: string[]) => void }) {
   const { t } = useI18n();
@@ -1165,6 +1370,8 @@ const APPEARANCE_DEFAULTS: Partial<Settings> = {
   glassFrostLevel: DEFAULT_FROST_LEVEL,
   clearMode: false,
   musicAmbiance: false,
+  glassBulge: true,
+  captureVisible: false,
   dockRadius: 22,
   glassRefraction: 1,
 };
@@ -1423,6 +1630,8 @@ export function SettingsModal() {
               <AppearanceTab s={settings} />
             ) : tab === "widgets" ? (
               <WidgetsTab s={settings} />
+            ) : tab === "modules" ? (
+              <ModulesTab s={settings} />
             ) : tab === "accounts" ? (
               <AccountsTab s={settings} />
             ) : tab === "calendar" ? (

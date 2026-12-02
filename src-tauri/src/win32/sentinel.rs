@@ -22,7 +22,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINEVENT_SKIPOWNPROCESS, WM_ENDSESSION, WM_HOTKEY, WM_QUERYENDSESSION, WNDCLASSW,
     WM_CLOSE, WS_EX_TOOLWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP, LWA_ALPHA,
     SetLayeredWindowAttributes, ShowWindow, SW_SHOWNOACTIVATE, DestroyWindow, PostThreadMessageW, WM_QUIT, WM_DEVICECHANGE,
+    DEVICE_NOTIFY_WINDOW_HANDLE, PBT_POWERSETTINGCHANGE, WM_POWERBROADCAST,
 };
+use windows::Win32::Foundation::HANDLE;
+use windows::Win32::System::Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification, UnregisterPowerSettingNotification};
+
+use super::brightness;
 
 /// `dbt.h`: a device (here a volume, broadcast to every top-level window) arrived / was removed.
 const DBT_DEVICEARRIVAL: u32 = 0x8000;
@@ -42,6 +47,8 @@ pub enum SentinelEvent {
     TaskbarRecreated,
     /// A volume arrived or left (WM_DEVICECHANGE): the USB widget re-lists its drives.
     DevicesChanged,
+    /// The laptop panel's brightness changed outside WinGlass (Fn keys, Windows' slider), in percent.
+    BrightnessChanged(u32),
     ForegroundChanged(isize),
 }
 
@@ -82,6 +89,14 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         }
         WM_DEVICECHANGE if matches!(wparam.0 as u32, DBT_DEVICEARRIVAL | DBT_DEVICEREMOVECOMPLETE) => {
             dispatch(SentinelEvent::DevicesChanged);
+            LRESULT(1)
+        }
+        WM_POWERBROADCAST if wparam.0 as u32 == PBT_POWERSETTINGCHANGE && lparam.0 != 0 => {
+            let setting = unsafe { &*(lparam.0 as *const POWERBROADCAST_SETTING) };
+            if setting.PowerSetting == brightness::VIDEO_CURRENT_BRIGHTNESS && setting.DataLength >= 4 {
+                let value = unsafe { std::ptr::read_unaligned(setting.Data.as_ptr() as *const u32) };
+                dispatch(SentinelEvent::BrightnessChanged(value.min(100)));
+            }
             LRESULT(1)
         }
         WM_CLOSE => {
@@ -194,6 +209,8 @@ pub fn start(callback: Callback) {
                 WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
             );
             THREAD_ID.store(GetCurrentThreadId(), Ordering::SeqCst);
+            // Laptop panel brightness pushed by Windows (Fn keys): no polling. Desktops never send it.
+            let brightness_note = RegisterPowerSettingNotification(HANDLE(hwnd.0), &brightness::VIDEO_CURRENT_BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE).ok();
 
             let mut msg = MSG::default();
             while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -201,6 +218,9 @@ pub fn start(callback: Callback) {
                 DispatchMessageW(&msg);
             }
             // `stop` (app exit): the hook, the hotkey and the window are released on this thread.
+            if let Some(note) = brightness_note {
+                let _ = UnregisterPowerSettingNotification(note);
+            }
             if !hook.is_invalid() {
                 let _ = UnhookWinEvent(hook);
             }
