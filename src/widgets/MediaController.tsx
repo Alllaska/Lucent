@@ -18,6 +18,7 @@ import { useAmbientColors } from "../lib/useAmbient";
 import { useMedia, useNow, usePreview } from "../lib/hooks";
 import type { AppAudio, MediaState, WidgetProps } from "../types/winglass";
 import { wheelStep } from "./VolumeWidget";
+import { exeKey } from "../lib/dockApps";
 
 // Detached state + floating window position, shared by the dock and the mini-player window (same origin).
 const DETACHED_KEY = "winglass.miniPlayer";
@@ -164,11 +165,6 @@ function sourceName(aumid: string): string {
 }
 
 /** "Spotify.exe" / "chrome" / "MSEdge" -> "spotify" / "chrome" / "msedge". */
-function exeKey(name: string): string {
-  const base = (name.split("!").pop() ?? name).split(/[\\/]/).pop() ?? "";
-  return base.toLowerCase().replace(/\.exe$/, "");
-}
-
 /** The mixer entry of the app behind the SMTC session (packaged players may not match). */
 function sourceSession(apps: AppAudio[], sourceApp: string): AppAudio | undefined {
   const key = exeKey(sourceApp);

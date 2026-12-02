@@ -9,6 +9,8 @@
 // that history), Lock / Sleep / Restart / Shut down / New desktop, and « kill » lists apps that stopped
 // responding. Restart, Shut down and ending an app need a second Enter (the row turns red first).
 //   ↑ / ↓ select · Enter launches and dismisses · Esc / click outside closes.
+// 1x1: only the magnifying glass; a click (or the Windows key, `winKeySearch`) opens the flyout with the input.
+// With `winKeySearch` on, the main dock's widget asks the backend for the lone-Win hook while it is mounted.
 
 import { AppWindow, Calculator, ClipboardPaste, File, Folder, Globe, Layers, Lock, MoonStar, OctagonX, Pin, PinOff, Power, RotateCcw, Search, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -19,7 +21,8 @@ import { Popover, WidgetCard } from "../components/ui";
 import { useI18n, type TranslationKey } from "../i18n";
 import { evaluate } from "../lib/calc";
 import { fold } from "../lib/smartSearch";
-import { errorMessage, ipc, subscribe } from "../lib/ipc";
+import { useSettings } from "../lib/hooks";
+import { errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
 import type { AppEntry, AppHit, ClipItem, HungApp, PathHit, WidgetProps } from "../types/winglass";
 
 type ActionId = "lock" | "sleep" | "restart" | "shutdown" | "new-desktop";
@@ -37,13 +40,13 @@ type Item =
   | { kind: "web"; query: string };
 
 const ACTIONS: { id: ActionId; label: TranslationKey; icon: LucideIcon; words: string[]; confirm?: boolean }[] = [
-  { id: "lock", label: "sysmenu.lock", icon: Lock, words: ["lock", "verrouiller", "bloquear", "sperren", "kilitle", "blocca"] },
-  { id: "sleep", label: "sysmenu.sleep", icon: MoonStar, words: ["sleep", "veille", "suspend", "suspendre", "energiesparen", "uyku"] },
-  { id: "restart", label: "sysmenu.restart", icon: RotateCcw, words: ["restart", "reboot", "redémarrer", "reiniciar", "neu starten", "riavvia"], confirm: true },
-  { id: "shutdown", label: "sysmenu.shutdown", icon: Power, words: ["shutdown", "shut down", "power off", "éteindre", "arrêter", "apagar", "herunterfahren", "spegni"], confirm: true },
-  { id: "new-desktop", label: "palette.newDesktop", icon: Layers, words: ["new desktop", "nouveau bureau", "virtual desktop", "bureau virtuel", "nuevo escritorio"] },
+  { id: "lock", label: "sysmenu.lock", icon: Lock, words: ["lock", "verrouiller", "bloquear", "sperren", "kilitle", "blocca", "vergrendelen"] },
+  { id: "sleep", label: "sysmenu.sleep", icon: MoonStar, words: ["sleep", "veille", "suspend", "suspendre", "energiesparen", "uyku", "slaapstand"] },
+  { id: "restart", label: "sysmenu.restart", icon: RotateCcw, words: ["restart", "reboot", "redémarrer", "reiniciar", "neu starten", "riavvia", "opnieuw opstarten", "herstarten"], confirm: true },
+  { id: "shutdown", label: "sysmenu.shutdown", icon: Power, words: ["shutdown", "shut down", "power off", "éteindre", "arrêter", "apagar", "herunterfahren", "spegni", "afsluiten", "uitschakelen"], confirm: true },
+  { id: "new-desktop", label: "palette.newDesktop", icon: Layers, words: ["new desktop", "nouveau bureau", "virtual desktop", "bureau virtuel", "nuevo escritorio", "nieuw bureaublad"] },
 ];
-const KILL_WORDS = ["kill", "end task", "not responding", "unresponsive", "frozen", "ne répond pas", "tuer", "fin de tâche", "bloqué", "no responde"];
+const KILL_WORDS = ["kill", "end task", "not responding", "unresponsive", "frozen", "ne répond pas", "tuer", "fin de tâche", "bloqué", "no responde", "taak beëindigen", "reageert niet", "vastgelopen"];
 
 /** A command word matches from 3 letters on, either way round (« redém » and « redémarrer maintenant »). */
 function matchesWord(query: string, words: string[]): boolean {
@@ -78,6 +81,15 @@ export function looksLikeUrl(q: string): boolean {
   return URL_RE.test(q) && !q.includes(" ");
 }
 
+/** Search widgets that want the Windows key: the hook stays installed while at least one is mounted. */
+let winKeyUsers = 0;
+function acquireWinKey(): () => void {
+  if (winKeyUsers++ === 0) void ipc.setWinKeySearch(true).catch(() => undefined);
+  return () => {
+    if (--winKeyUsers === 0) void ipc.setWinKeySearch(false).catch(() => undefined);
+  };
+}
+
 export function SearchWidget({ span, preview }: WidgetProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -96,6 +108,23 @@ export function SearchWidget({ span, preview }: WidgetProps) {
   /** Key of the row waiting for its confirming second Enter. */
   const [armed, setArmed] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const compact = span === "1x1";
+  /** 1x1: the flyout (with the input) is open. */
+  const [expanded, setExpanded] = useState(false);
+  const winKey = useSettings()?.winKeySearch === true;
+
+  useEffect(() => (preview || isExtraDock || !winKey ? undefined : acquireWinKey()), [preview, winKey]);
+  // Lone Windows key: take the keyboard (the backend already brought the dock to the front).
+  useEffect(
+    () =>
+      preview || isExtraDock
+        ? undefined
+        : subscribe("search:open", () => {
+            if (compact) setExpanded(true);
+            requestAnimationFrame(() => input.current?.focus());
+          }),
+    [preview, compact],
+  );
 
   const openPinMenu = (e: React.MouseEvent, hit: AppHit) => {
     e.preventDefault();
@@ -188,6 +217,7 @@ export function SearchWidget({ span, preview }: WidgetProps) {
     setHung(null);
     setArmed(null);
     setCopied(false);
+    setExpanded(false);
     input.current?.blur();
   };
 
@@ -247,46 +277,75 @@ export function SearchWidget({ span, preview }: WidgetProps) {
     }
   };
 
+  const field = (
+    <input
+      ref={input}
+      data-testid="search-input"
+      value={query}
+      disabled={preview}
+      autoFocus={compact}
+      onChange={(e) => {
+        setQuery(e.target.value);
+        setError(null);
+      }}
+      onFocus={() => q && setOpen(true)}
+      onKeyDown={onKeyDown}
+      placeholder={t("search.placeholder")}
+      aria-label={t("search.title")}
+      spellCheck={false}
+      className="min-w-0 flex-1 truncate border-none bg-transparent outline-none placeholder:text-[var(--lb-muted)]"
+    />
+  );
+
   return (
     <>
-      <WidgetCard span={span} cardRef={card} title={error ?? t("search.title")} onClick={() => input.current?.focus()}>
-        <div className="flex w-full min-w-0 items-center gap-2">
+      <WidgetCard
+        span={span}
+        cardRef={card}
+        title={error ?? t("search.title")}
+        fit={compact ? "icon" : undefined}
+        onClick={() => (compact ? !preview && setExpanded((x) => !x) : input.current?.focus())}
+      >
+        <div className={`flex w-full min-w-0 items-center gap-2 ${compact ? "justify-center" : ""}`}>
           <button
+            data-testid="search-open"
             className="lb-icon-btn h-6 w-6 shrink-0"
             onClick={(e) => {
               e.stopPropagation();
-              if (q) run(items[selected]);
+              if (compact) {
+                if (!preview) setExpanded((x) => !x);
+              } else if (q) run(items[selected]);
               else input.current?.focus();
             }}
             aria-label={t("search.open")}
           >
             <Search size={15} className="lb-muted" />
           </button>
-          <input
-            ref={input}
-            data-testid="search-input"
-            value={query}
-            disabled={preview}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setError(null);
-            }}
-            onFocus={() => q && setOpen(true)}
-            onKeyDown={onKeyDown}
-            placeholder={t("search.placeholder")}
-            spellCheck={false}
-            className="min-w-0 flex-1 truncate border-none bg-transparent outline-none placeholder:text-[var(--lb-muted)]"
-          />
+          {!compact && field}
         </div>
       </WidgetCard>
-      <Popover anchor={card} open={open && !preview && !!q} onClose={() => setOpen(false)} width={380}>
+      <Popover
+        anchor={card}
+        open={!preview && (compact ? expanded : open && !!q)}
+        onClose={() => {
+          setOpen(false);
+          setExpanded(false);
+        }}
+        width={380}
+      >
         <div data-testid="search-results" className="flex flex-col gap-0.5">
-          {(isPath ? paths.length === 0 : items.every((i) => i.kind === "web" || i.kind === "url")) && (
+          {compact && (
+            <div className="mb-1 flex items-center gap-2 rounded-lg px-2 py-1.5" style={{ background: "var(--lb-track)" }}>
+              <Search size={15} strokeWidth={2.4} className="shrink-0 lb-muted" />
+              {field}
+            </div>
+          )}
+          {(!compact || (q && open)) && (isPath ? paths.length === 0 : items.every((i) => i.kind === "web" || i.kind === "url")) && (
             <div className="px-2 py-1.5 lb-muted" style={{ fontSize: "var(--lb-small)" }}>
               {isPath ? t("search.noPath") : t("search.noResults")}
             </div>
           )}
-          {items.map((item, i) => {
+          {(!compact || open) && items.map((item, i) => {
             const active = i === selected;
             const common = {
               "data-active": active,

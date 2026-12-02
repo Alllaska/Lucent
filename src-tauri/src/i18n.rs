@@ -1,4 +1,4 @@
-//! Backend-side strings (tray menu, window titles, native toasts) in the 12 UI languages. Everything
+//! Backend-side strings (tray menu, window titles, native toasts) in the 13 UI languages. Everything
 //! else is localized in the webviews (`src/i18n/translations.ts`); keep the two in sync when wording
 //! changes. The table is `[[&str; TEXTS]; LANGS]`: a missing translation does not compile.
 
@@ -16,11 +16,12 @@ pub enum Lang {
     Ru,
     Ko,
     Zh,
+    Nl,
 }
 
 /// Settings codes (`Settings.language`), same order as `Lang`.
-const CODES: [&str; 12] = ["fr", "en", "es", "de", "tr", "ar", "ja", "pt", "it", "ru", "ko", "zh"];
-const LANGS: [Lang; 12] = [Lang::Fr, Lang::En, Lang::Es, Lang::De, Lang::Tr, Lang::Ar, Lang::Ja, Lang::Pt, Lang::It, Lang::Ru, Lang::Ko, Lang::Zh];
+const CODES: [&str; 13] = ["fr", "en", "es", "de", "tr", "ar", "ja", "pt", "it", "ru", "ko", "zh", "nl"];
+const LANGS: [Lang; 13] = [Lang::Fr, Lang::En, Lang::Es, Lang::De, Lang::Tr, Lang::Ar, Lang::Ja, Lang::Pt, Lang::It, Lang::Ru, Lang::Ko, Lang::Zh, Lang::Nl];
 
 impl Lang {
     /// Case-insensitive like the UI's `normalizeLang`; French for anything unknown.
@@ -42,7 +43,7 @@ pub enum Text {
 }
 
 /// One row per `Lang`, one column per `Text`, in declaration order.
-const TABLE: [[&str; 8]; 12] = [
+const TABLE: [[&str; 8]; 13] = [
     // fr
     [
         "Paramètres…",
@@ -175,6 +176,17 @@ const TABLE: [[&str; 8]; 12] = [
         "已还原 Windows 任务栏",
         "Ctrl + Alt + Shift + R · WinGlass 仍在运行",
     ],
+    // nl
+    [
+        "Instellingen…",
+        "Widgets toevoegen…",
+        "Taakbalk terugzetten",
+        "Taakbalk terugzetten en afsluiten",
+        "Widgets toevoegen",
+        "Instellingen van WinGlass",
+        "Windows-taakbalk teruggezet",
+        "Ctrl + Alt + Shift + R · WinGlass blijft actief",
+    ],
 ];
 
 pub fn tr(lang: Lang, text: Text) -> &'static str {
@@ -284,6 +296,7 @@ mod tests {
             ("ru", pairs(include_str!("../../src/i18n/locales/ru.ts"), "= {")),
             ("ko", pairs(include_str!("../../src/i18n/locales/ko.ts"), "= {")),
             ("zh", pairs(include_str!("../../src/i18n/locales/zh.ts"), "= {")),
+            ("nl", pairs(include_str!("../../src/i18n/locales/nl.ts"), "= {")),
         ];
         assert_eq!(locales.len() + 1, CODES.len(), "a UI language has no dictionary here");
         let en_map: std::collections::HashMap<_, _> = en.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();

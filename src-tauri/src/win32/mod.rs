@@ -26,6 +26,7 @@ pub mod window_previews;
 pub mod telemetry;
 pub mod window_manager;
 pub mod wifi;
+pub mod win_key;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, ERROR_FILE_NOT_FOUND, GetLastError, HANDLE};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};

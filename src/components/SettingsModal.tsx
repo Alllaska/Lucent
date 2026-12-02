@@ -6,6 +6,8 @@
 
 import {
   AlertTriangle,
+  ArrowDown,
+  ArrowUp,
   CalendarDays,
   Check,
   CheckCircle2,
@@ -34,6 +36,7 @@ import {
 import { getVersion } from "@tauri-apps/api/app";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { BrandGlyph } from "./ui";
+import { AppIcon } from "./AppIcon";
 import { LiquidGlassToggle } from "./LiquidGlassToggle";
 import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { MotionPresets, TintDrop } from "./SetupWizard";
@@ -48,9 +51,10 @@ import { patchSettings, useSettings } from "../lib/hooks";
 import { clamp, formatPercent } from "../lib/format";
 import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
 import { useAmbientColors } from "../lib/useAmbient";
+import { APP_VOLUME_STEPS, moveId, orderApps } from "../lib/dockApps";
 import { CitySearch } from "../widgets/WeatherWidget";
 import { PRAYER_METHODS, PrayerAlertControls, PrayerPlacePicker } from "../widgets/PrayerTimesWidget";
-import type { AccountStatus, AutomationSettings, Capability, Language, ProviderId, Settings, TaskbarMode } from "../types/winglass";
+import type { AccountStatus, AppEntry, AutomationSettings, Capability, Language, ProviderId, Settings, TaskbarMode } from "../types/winglass";
 
 type Tab = "general" | "appearance" | "widgets" | "modules" | "calendar" | "accounts" | "integrations" | "automations" | "advanced";
 
@@ -92,6 +96,7 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "general", label: "settings.animSpeed", hint: "settings.animSpeedHint" },
   { tab: "general", label: "settings.launchAtLogin" },
   { tab: "general", label: "settings.ecoMode", hint: "settings.ecoModeHint" },
+  { tab: "general", label: "settings.winKeySearch", hint: "settings.winKeySearchHint" },
   { tab: "widgets", label: "settings.addWidgets", hint: "settings.addWidgetsDesc" },
   { tab: "general", label: "settings.language" },
   { tab: "general", label: "settings.supportLabel", hint: "settings.supportHint" },
@@ -107,6 +112,9 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "appearance", label: "settings.accent" },
   { tab: "widgets", label: "settings.units" },
   { tab: "widgets", label: "settings.appsScope", hint: "settings.appsScopeHint" },
+  { tab: "widgets", label: "settings.appsMax", hint: "settings.appsMaxHint" },
+  { tab: "widgets", label: "settings.appVolumeStep", hint: "settings.appVolumeStepHint" },
+  { tab: "widgets", label: "settings.appOrder", hint: "settings.appOrderHint" },
   { tab: "modules", label: "recipes.title", hint: "recipes.desc" },
   { tab: "modules", label: "modules.title", hint: "modules.desc" },
   { tab: "widgets", label: "settings.pomodoroMinutes" },
@@ -400,6 +408,9 @@ function GeneralTab({ s }: { s: Settings }) {
         <Row label={t("settings.ecoMode")} hint={t("settings.ecoModeHint")}>
           <Toggle label={t("settings.ecoMode")} checked={s.ecoMode} onChange={(v) => update((x) => ({ ...x, ecoMode: v }))} />
         </Row>
+        <Row label={t("settings.winKeySearch")} hint={t("settings.winKeySearchHint")}>
+          <Toggle label={t("settings.winKeySearch")} checked={s.winKeySearch === true} onChange={(v) => update((x) => ({ ...x, winKeySearch: v }))} />
+        </Row>
       </Section>
       <Section span={1} title={t("settings.taskbar")} description={t("settings.taskbarDesc")}>
         <div className="pt-1">
@@ -580,6 +591,54 @@ function AppearanceTab({ s }: { s: Settings }) {
   );
 }
 
+/** The dock's app icons in order, with move buttons (keyboard alternative to dragging them on the dock). */
+function AppOrderSection({ s }: { s: Settings }) {
+  const { t } = useI18n();
+  const [apps, setApps] = useState<AppEntry[]>([]);
+  useEffect(() => {
+    let alive = true;
+    const load = () => void ipc.listApps().then((a) => alive && setApps(a)).catch(() => undefined);
+    load();
+    const timer = window.setInterval(load, 3000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+    };
+  }, []);
+  const ordered = orderApps(apps, s.appOrder ?? []);
+  const max = s.appsMax ?? 0;
+  const move = (from: number, to: number) => update((x) => ({ ...x, appOrder: moveId(ordered.map((a) => a.id), from, to) }));
+  const arrow = "lgs-btn lb-focus flex h-7 w-7 items-center justify-center rounded-full border-none disabled:opacity-35";
+  return (
+    <Section
+      title={t("settings.appOrder")}
+      description={t("settings.appOrderHint")}
+      aside={
+        <button className="lgs-btn lb-focus shrink-0 rounded-full border-none px-2.5 py-1 text-[11.5px] font-semibold disabled:opacity-40" disabled={!s.appOrder?.length} onClick={() => update((x) => ({ ...x, appOrder: [] }))}>
+          {t("settings.appOrderReset")}
+        </button>
+      }
+    >
+      {ordered.length === 0 && <div className="py-2 text-[12px] lb-muted">{t("apps.none")}</div>}
+      <ol className="m-0 flex list-none flex-col gap-0.5 p-0">
+        {ordered.map((a, i) => (
+          <li key={a.id} className="flex items-center gap-2.5 rounded-lg px-1 py-1" style={{ opacity: max > 0 && i >= max ? 0.45 : 1 }}>
+            <span className="w-5 shrink-0 text-end text-[11px] tabular-nums lb-muted">{i + 1}</span>
+            <AppIcon iconKey={a.iconKey} size={20} />
+            <span className="min-w-0 flex-1 truncate text-[12.5px]">{a.name}</span>
+            <button className={arrow} disabled={i === 0} aria-label={t("settings.moveUp", { name: a.name })} title={t("settings.moveUp", { name: a.name })} onClick={() => move(i, i - 1)}>
+              <ArrowUp size={14} strokeWidth={2.4} />
+            </button>
+            <button className={arrow} disabled={i === ordered.length - 1} aria-label={t("settings.moveDown", { name: a.name })} title={t("settings.moveDown", { name: a.name })} onClick={() => move(i, i + 1)}>
+              <ArrowDown size={14} strokeWidth={2.4} />
+            </button>
+          </li>
+        ))}
+      </ol>
+    </Section>
+  );
+}
+
 function WidgetsTab({ s }: { s: Settings }) {
   const { t } = useI18n();
   const p = s.providers;
@@ -609,7 +668,22 @@ function WidgetsTab({ s }: { s: Settings }) {
             onChange={(appsScope) => update((x) => ({ ...x, appsScope }))}
           />
         </Row>
+        <Row label={t("settings.appsMax")} hint={t("settings.appsMaxHint")}>
+          <Segmented
+            value={String(s.appsMax ?? 0)}
+            options={["0", "4", "6", "8", "10", "12"].map((v) => ({ value: v, label: v === "0" ? t("settings.appsMax.all") : v }))}
+            onChange={(v) => update((x) => ({ ...x, appsMax: Number(v) }))}
+          />
+        </Row>
+        <Row label={t("settings.appVolumeStep")} hint={t("settings.appVolumeStepHint")}>
+          <Segmented
+            value={String(s.appVolumeStep ?? 5)}
+            options={APP_VOLUME_STEPS.map((v) => ({ value: String(v), label: formatPercent(v) }))}
+            onChange={(v) => update((x) => ({ ...x, appVolumeStep: Number(v) }))}
+          />
+        </Row>
       </Section>
+      <AppOrderSection s={s} />
       <Section
         span={1}
         title={t("settings.weather")}

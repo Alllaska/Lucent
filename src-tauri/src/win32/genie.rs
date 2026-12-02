@@ -27,8 +27,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::{BOOL, w};
 
 /// Genie length: Settings › « Vitesse » (`windowAnimationSpeed`), mirrored by `set_style`.
-/// Fast 190 ms, Normal 260 ms (default), Smooth 340 ms; the other styles scale with it.
-const NORMAL_MS: u32 = 260;
+/// Fast 230 ms, Normal 310 ms (default), Smooth 410 ms; the other styles scale with it.
+const NORMAL_MS: u32 = 310;
 static SPEED_MS: AtomicU32 = AtomicU32::new(NORMAL_MS);
 /// Freeze frame after a restore: held while the app presents its first frames, then faded out.
 const HOLD: Duration = Duration::from_millis(100);
@@ -75,8 +75,8 @@ impl Style {
 /// Animation length of a speed preset ("fast" | "normal" | "smooth"), unknown = normal.
 fn speed_ms(speed: &str) -> u32 {
     match speed {
-        "fast" => 190,
-        "smooth" => 340,
+        "fast" => 230,
+        "smooth" => 410,
         _ => NORMAL_MS,
     }
 }
@@ -1129,10 +1129,10 @@ mod tests {
 
     #[test]
     fn speed_presets_scale_every_style() {
-        assert_eq!(speed_ms("fast"), 190);
-        assert_eq!(speed_ms("normal"), 260);
-        assert_eq!(speed_ms("smooth"), 340);
-        assert_eq!(speed_ms("bogus"), 260);
+        assert_eq!(speed_ms("fast"), 230);
+        assert_eq!(speed_ms("normal"), 310);
+        assert_eq!(speed_ms("smooth"), 410);
+        assert_eq!(speed_ms("bogus"), 310);
     }
 
     #[test]

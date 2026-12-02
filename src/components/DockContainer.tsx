@@ -285,7 +285,8 @@ export function DockContainer() {
     if (e.button !== 0 || drag) return;
     const target = e.target as HTMLElement;
     if (target.closest("input, textarea, [data-no-drag]")) return;
-    const itemEl = target.closest<HTMLElement>("[data-instance]");
+    // An app icon moves on its own (PinnedRunningApps); a vertical pull on it still snaps the dock.
+    const itemEl = target.closest("[data-app-id]") ? null : target.closest<HTMLElement>("[data-instance]");
     pending.current = { x: e.clientX, y: e.clientY, pointerId: e.pointerId, itemId: itemEl?.dataset.instance ?? null, started: false, release: null };
   };
 

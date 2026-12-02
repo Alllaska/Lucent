@@ -102,6 +102,8 @@ export const ipc = {
   getAppWindowPreviews: (appId: string) => invoke<WindowPreview[]>("get_app_window_previews", { appId }),
   focusAppWindow: (hwnd: number) => invoke<void>("focus_app_window", { hwnd }),
   closeAppWindow: (hwnd: number) => invoke<void>("close_app_window", { hwnd }),
+  /** Main dock only: lone Windows key -> `search:open` (hook installed) or Start (removed). */
+  setWinKeySearch: (enabled: boolean) => invoke<void>("set_win_key_search", { enabled }),
   launchApp: (path: string) => invoke<void>("launch_app", { path }),
   openFilesWith: (path: string, files: string[]) => invoke<void>("open_files_with", { path, files }),
   pinApp: (target: string, name: string, iconKey: string) => invoke<void>("pin_app", { target, name, iconKey }),
@@ -243,6 +245,8 @@ export interface AppEvents {
   "miniplayer:attach": null;
   /** The music tile was pulled out of the bar: detach it into the floating player. */
   "miniplayer:detach": null;
+  /** A lone Windows key press (backend `win_key`): the main dock's Search widget takes the keyboard. */
+  "search:open": null;
 }
 
 export function on<K extends keyof AppEvents>(event: K, handler: (payload: AppEvents[K]) => void): Promise<UnlistenFn> {

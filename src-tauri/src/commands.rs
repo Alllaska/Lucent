@@ -60,6 +60,9 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
     }
     crate::win32::genie::set_style(&settings.window_animation_style, &settings.window_animation_speed);
     crate::win32::genie::set_title_bar_hook(settings.macos_window_animation);
+    if !settings.win_key_search {
+        crate::win32::win_key::set_enabled(&app, None); // never wait on the dock to give Start back
+    }
     crate::win32::os::set_eco_setting(settings.eco_mode);
     if previous.theme != settings.theme || previous.clear_mode != settings.clear_mode || previous.capture_visible != settings.capture_visible {
         graphics::configure(&app, settings.uses_glass_capture(), settings.capture_visible);
@@ -629,6 +632,18 @@ pub async fn focus_app_window(hwnd: i64) -> Result<(), String> {
 #[tauri::command]
 pub async fn close_app_window(hwnd: i64) -> Result<(), String> {
     blocking(move || crate::win32::window_previews::close(hwnd)).await
+}
+
+/// The main dock turns the lone-Windows-key hook on while `winKeySearch` is on and its Search widget is
+/// shown, and off otherwise (Start then opens as usual). Extra docks are refused.
+#[tauri::command]
+pub fn set_win_key_search(app: AppHandle, window: WebviewWindow, enabled: bool) -> Result<(), String> {
+    if window.label() != "dock" {
+        return Err("only the main dock owns the Windows key".into());
+    }
+    let hwnd = if enabled { Some(window.hwnd().map_err(|e| e.to_string())?) } else { None };
+    crate::win32::win_key::set_enabled(&app, hwnd);
+    Ok(())
 }
 
 #[tauri::command]

@@ -10,7 +10,7 @@ export type ThemeId = "liquid-glass" | "matte-glass" | "midnight" | "white" | "b
 export type SizePreset = "xs" | "compact" | "medium" | "large";
 export type DockPosition = "bottom" | "top" | "left" | "right";
 export type TaskbarMode = "native" | "auto_hide" | "completely_hidden";
-export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh";
+export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh" | "nl";
 /** « Window Animation Style » (genie.rs `Style`): "none" = instant, no transition at all. */
 export type WindowAnimationStyle = "genie" | "pop" | "glide" | "none";
 /** Genie length preset: fast 190 ms, normal 260 ms, smooth 340 ms (other styles scale with it). */
@@ -130,6 +130,14 @@ export interface Settings {
   disabledModules: string[];
   /** "all" = every app window on the dock; "monitor" = only windows on the dock's monitor. */
   appsScope: "all" | "monitor";
+  /** Dock app icons in this order (app ids); the others follow in their usual order. */
+  appOrder: string[];
+  /** How many app icons the dock shows (0 = all). */
+  appsMax: number;
+  /** Percent per wheel notch over a dock app icon: 1, 2 or 5. */
+  appVolumeStep: number;
+  /** A lone Windows key press opens WinGlass search instead of Start. */
+  winKeySearch: boolean;
   /** Dock corner radius in px; cards stay concentric (radius − padding). */
   dockRadius: number;
   /** Liquid-glass refraction multiplier, 0.5 .. 2 (1 = calibrated). */

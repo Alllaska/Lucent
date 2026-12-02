@@ -434,6 +434,11 @@ static TOAST: Lazy<Mutex<ToastSlot>> = Lazy::new(|| Mutex::new(ToastSlot { pendi
 static OVERLAYS_HIDDEN: AtomicBool = AtomicBool::new(false);
 
 /// Show a toast (any thread). Creates the toast window when there is none.
+/// The dock is hidden behind a fullscreen app (not just slid away by auto-hide).
+pub fn overlays_hidden() -> bool {
+    OVERLAYS_HIDDEN.load(Ordering::SeqCst)
+}
+
 pub fn push_toast(app: &AppHandle, spec: serde_json::Value) {
     {
         let mut slot = TOAST.lock();

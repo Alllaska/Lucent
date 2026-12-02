@@ -15,7 +15,7 @@ import { ipc } from "../lib/ipc";
 import type { Language, Settings, WindowAnimationStyle } from "../types/winglass";
 
 const STEPS = 4;
-const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "pt", "de", "it", "ru", "tr", "ar", "ja", "ko", "zh"];
+const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "pt", "de", "nl", "it", "ru", "tr", "ar", "ja", "ko", "zh"];
 const MOTIONS: Exclude<WindowAnimationStyle, "none">[] = ["genie", "pop", "glide"];
 const HEADS: Array<[TranslationKey, TranslationKey]> = [
   ["setup.lang.title", "setup.lang.subtitle"],

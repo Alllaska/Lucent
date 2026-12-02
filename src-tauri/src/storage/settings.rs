@@ -204,7 +204,7 @@ pub struct Settings {
     /// value (fresh install or an older settings document) starts on when the PC is low-end.
     pub eco_mode: bool,
     pub accent: String,
-    /// UI language: "fr" (default) | "en" | "es" | "de" | "pt" | "it" | "ru" | "tr" | "ar" | "ja" | "ko" | "zh".
+    /// UI language: "fr" (default) | "en" | "es" | "de" | "pt" | "it" | "ru" | "tr" | "ar" | "ja" | "ko" | "zh" | "nl".
     pub language: String,
     /// « Clair ↔ Givré »: 0.0 ultra-clear optical glass .. 1.0 deep matte frost (0.2 default).
     pub glass_frost_level: f64,
@@ -221,6 +221,14 @@ pub struct Settings {
     pub disabled_modules: Vec<String>,
     /// "all" = every app window on the dock; "monitor" = only windows on the dock's monitor.
     pub apps_scope: String,
+    /// Dock app icons in this order (app ids); apps not listed follow in their usual order.
+    pub app_order: Vec<String>,
+    /// How many app icons the dock shows (0 = all).
+    pub apps_max: u32,
+    /// Percent per wheel notch over a dock app icon (that app's mixer volume): 1, 2 or 5.
+    pub app_volume_step: u32,
+    /// A lone Windows key press opens WinGlass search instead of Start (off by default).
+    pub win_key_search: bool,
     /// Dock corner radius in px (cards follow concentrically).
     pub dock_radius: f64,
     /// Liquid-glass refraction strength multiplier (0.5 .. 2, 1 = calibrated default).
@@ -272,6 +280,10 @@ impl Default for Settings {
             capture_visible: false,
             disabled_modules: Vec::new(),
             apps_scope: "all".into(),
+            app_order: Vec::new(),
+            apps_max: 0,
+            app_volume_step: 5,
+            win_key_search: false,
             dock_radius: 22.0,
             glass_refraction: 1.0,
             schema: SCHEMA,

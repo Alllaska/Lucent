@@ -1,5 +1,5 @@
 // Every user-facing string. English is the source of truth for the key set; French lives here, the
-// other ten languages in ./locales/<lang>.ts. Every dictionary is typed against `en`, so a missing or
+// other eleven languages in ./locales/<lang>.ts. Every dictionary is typed against `en`, so a missing or
 // misspelled key is a compile error; `cargo test --lib i18n` also checks empty values and placeholders.
 import { es } from "./locales/es";
 import { de } from "./locales/de";
@@ -11,11 +11,12 @@ import { it } from "./locales/it";
 import { ru } from "./locales/ru";
 import { ko } from "./locales/ko";
 import { zh } from "./locales/zh";
+import { nl } from "./locales/nl";
 
 // Placeholders use `{name}` and are filled by `translate()` in ./index.tsx.
 // Backend-side strings (tray menu, native toasts) live in src-tauri/src/i18n.rs.
 
-export type Lang = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh";
+export type Lang = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh" | "nl";
 
 export const LANGUAGES: Array<{ id: Lang; label: string; locale: string }> = [
   { id: "fr", label: "Français", locale: "fr-FR" },
@@ -30,6 +31,7 @@ export const LANGUAGES: Array<{ id: Lang; label: string; locale: string }> = [
   { id: "ru", label: "Русский", locale: "ru-RU" },
   { id: "ko", label: "한국어", locale: "ko-KR" },
   { id: "zh", label: "简体中文", locale: "zh-CN" },
+  { id: "nl", label: "Nederlands", locale: "nl-NL" },
 ];
 
 export const DEFAULT_LANG: Lang = "fr";
@@ -914,6 +916,19 @@ const en = {
   "settings.allMonitorsHint": "Shows the dock on each connected screen, with the same widgets",
   "settings.appsScope.all": "All screens",
   "settings.appsScope.monitor": "This screen",
+  "apps.noAudio": "{name} is not playing sound",
+  "settings.winKeySearch": "Windows key opens Search",
+  "settings.winKeySearchHint": "A single press opens WinGlass search instead of Start. Shortcuts like Win+E still work.",
+  "settings.appsMax": "Apps on the dock",
+  "settings.appsMaxHint": "How many app icons the dock shows",
+  "settings.appsMax.all": "All",
+  "settings.appVolumeStep": "App volume step",
+  "settings.appVolumeStepHint": "Turn the wheel over an app icon on the dock to change that app's volume",
+  "settings.appOrder": "App order",
+  "settings.appOrderHint": "Drag an icon on the dock, or move it here",
+  "settings.appOrderReset": "Reset",
+  "settings.moveUp": "Move {name} up",
+  "settings.moveDown": "Move {name} down",
   "recipes.title": "Recipes",
   "recipes.desc": "A recipe is a dock layout and look in one file. Apply a starter or share yours.",
   "recipes.import": "Import",
@@ -1847,6 +1862,19 @@ const fr: Dictionary = {
   "settings.allMonitorsHint": "Affiche le dock sur chaque écran branché, avec les mêmes widgets",
   "settings.appsScope.all": "Tous les écrans",
   "settings.appsScope.monitor": "Cet écran",
+  "apps.noAudio": "{name} ne joue aucun son",
+  "settings.winKeySearch": "La touche Windows ouvre la recherche",
+  "settings.winKeySearchHint": "Un appui seul ouvre la recherche WinGlass au lieu de Démarrer. Les raccourcis comme Win+E fonctionnent toujours.",
+  "settings.appsMax": "Applications sur le dock",
+  "settings.appsMaxHint": "Nombre d'icônes d'applications affichées",
+  "settings.appsMax.all": "Toutes",
+  "settings.appVolumeStep": "Pas du volume des applications",
+  "settings.appVolumeStepHint": "La molette sur l'icône d'une application du dock change son volume",
+  "settings.appOrder": "Ordre des applications",
+  "settings.appOrderHint": "Glissez une icône sur le dock, ou déplacez-la ici",
+  "settings.appOrderReset": "Réinitialiser",
+  "settings.moveUp": "Monter {name}",
+  "settings.moveDown": "Descendre {name}",
   "recipes.title": "Recettes",
   "recipes.desc": "Une recette réunit la disposition et l'apparence du dock dans un fichier. Appliquez-en une ou partagez la vôtre.",
   "recipes.import": "Importer",
@@ -1897,4 +1925,4 @@ const fr: Dictionary = {
   "island.usbRemoved": "Clé USB retirée",
 };
 
-export const TRANSLATIONS: Record<Lang, Dictionary> = { en, fr, es, de, tr, ar, ja, pt, it, ru, ko, zh };
+export const TRANSLATIONS: Record<Lang, Dictionary> = { en, fr, es, de, tr, ar, ja, pt, it, ru, ko, zh, nl };
