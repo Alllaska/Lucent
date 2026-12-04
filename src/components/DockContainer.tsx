@@ -195,8 +195,9 @@ export function DockContainer() {
   // (the icon's tile colour), with no tint, rim, glint or haze that would shift it.
   const flat = theme.id === "black" || APP_ICON_THEMES.includes(theme.id);
   // Cover-art colours while music plays (Ambiance Musique), the chosen glass tint otherwise.
-  // Flat themes take no tint: no cover-art or glass-tint colour on their rim.
-  const ambient = flat ? GLASS_TINTS.clear : music.length > 0 ? music : (GLASS_TINTS[settings?.glassTint ?? "clear"] ?? GLASS_TINTS.clear);
+  // Flat themes take no glass tint; with Ambiance Musique the cover colours glow over their tile (CSS .lb-ambient),
+  // the shader still paints the tile flat.
+  const ambient = flat ? (music.length > 0 ? music : GLASS_TINTS.clear) : music.length > 0 ? music : (GLASS_TINTS[settings?.glassTint ?? "clear"] ?? GLASS_TINTS.clear);
   // Inverted on purpose (user request): the slider at 50 % gives the 200 % effect and the reverse; the label is unchanged.
   const refraction = 1 / Math.min(2, Math.max(0.5, settings?.glassRefraction ?? 1));
   const frost = useMemo(() => {
