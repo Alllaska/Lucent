@@ -834,6 +834,8 @@ export const zh: Dictionary = {
   "bt.off": "蓝牙已关闭",
   "bt.manage": "在 Windows 蓝牙设置中连接或删除",
   "bt.add": "添加设备",
+  "bt.nearby": "附近的设备",
+  "bt.pair": "配对",
   "preview.minimize": "最小化 {title}",
   "preview.maximize": "最大化 {title}",
   "apps.runAsAdmin": "以管理员身份运行",

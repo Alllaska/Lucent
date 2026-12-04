@@ -834,6 +834,8 @@ export const tr: Dictionary = {
   "bt.off": "Bluetooth kapalı",
   "bt.manage": "Windows Bluetooth ayarlarından bağlayın veya kaldırın",
   "bt.add": "Aygıt ekle",
+  "bt.nearby": "Yakındaki cihazlar",
+  "bt.pair": "Eşleştir",
   "preview.minimize": "{title} simge durumuna küçült",
   "preview.maximize": "{title} ekranı kapla",
   "apps.runAsAdmin": "Yönetici olarak çalıştır",

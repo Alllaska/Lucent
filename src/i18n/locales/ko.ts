@@ -834,6 +834,8 @@ export const ko: Dictionary = {
   "bt.off": "Bluetooth가 꺼져 있습니다",
   "bt.manage": "Windows Bluetooth 설정에서 연결하거나 제거하세요",
   "bt.add": "장치 추가",
+  "bt.nearby": "주변 기기",
+  "bt.pair": "페어링",
   "preview.minimize": "{title} 최소화",
   "preview.maximize": "{title} 최대화",
   "apps.runAsAdmin": "관리자 권한으로 실행",

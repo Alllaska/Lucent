@@ -834,6 +834,8 @@ export const ar: Dictionary = {
   "bt.off": "Bluetooth متوقف",
   "bt.manage": "اتصل به أو أزله من إعدادات Bluetooth في Windows",
   "bt.add": "إضافة جهاز",
+  "bt.nearby": "الأجهزة القريبة",
+  "bt.pair": "إقران",
   "preview.minimize": "تصغير {title}",
   "preview.maximize": "تكبير {title}",
   "apps.runAsAdmin": "تشغيل كمسؤول",

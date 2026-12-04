@@ -834,6 +834,8 @@ export const de: Dictionary = {
   "bt.off": "Bluetooth ist aus",
   "bt.manage": "In den Bluetooth-Einstellungen von Windows verbinden oder entfernen",
   "bt.add": "Gerät hinzufügen",
+  "bt.nearby": "Geräte in der Nähe",
+  "bt.pair": "Koppeln",
   "preview.minimize": "{title} minimieren",
   "preview.maximize": "{title} maximieren",
   "apps.runAsAdmin": "Als Administrator ausführen",

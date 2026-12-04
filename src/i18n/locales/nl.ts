@@ -847,6 +847,8 @@ export const nl: Dictionary = {
   "bt.off": "Bluetooth staat uit",
   "bt.manage": "Verbind of verwijder het in de Bluetooth-instellingen van Windows",
   "bt.add": "Een apparaat toevoegen",
+  "bt.nearby": "Apparaten in de buurt",
+  "bt.pair": "Koppelen",
   "preview.minimize": "{title} minimaliseren",
   "preview.maximize": "{title} maximaliseren",
   "apps.runAsAdmin": "Als administrator uitvoeren",

@@ -834,6 +834,8 @@ export const fa: Dictionary = {
   "bt.off": "بلوتوث خاموش است",
   "bt.manage": "در تنظیمات بلوتوث ویندوز متصل یا حذف کنید",
   "bt.add": "افزودن دستگاه",
+  "bt.nearby": "دستگاه‌های نزدیک",
+  "bt.pair": "جفت‌سازی",
   "preview.minimize": "کوچک کردن {title}",
   "preview.maximize": "بزرگ کردن {title}",
   "apps.runAsAdmin": "اجرا به‌عنوان مدیر",

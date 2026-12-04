@@ -25,6 +25,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { BluetoothView, WifiView } from "../components/SystemMenu";
 import { Popover, ProgressBar, Sparkline, StableValue, WidgetCard, usageColor } from "../components/ui";
 import { useI18n, type Translate, type TranslationKey } from "../i18n";
 import { formatBytesPerSecond, formatGb, formatPercent } from "../lib/format";
@@ -34,7 +35,7 @@ import type { SystemDetails, TelemetrySample, TopProcesses, WidgetProps } from "
 
 // ---------------------------------------------------------------- quick toggles
 
-function TogglePill(props: { icon: LucideIcon; label: string; on: boolean | null; busy: boolean; onClick: () => void; showLabel: boolean; title?: string }) {
+function TogglePill(props: { icon: LucideIcon; label: string; on: boolean | null; busy: boolean; onClick: () => void; showLabel: boolean; title?: string; expanded?: boolean }) {
   const { icon: Icon, label, on, busy, onClick, showLabel } = props;
   const { t } = useI18n();
   const unavailable = on === null;
@@ -44,6 +45,7 @@ function TogglePill(props: { icon: LucideIcon; label: string; on: boolean | null
       className="lb-icon-btn lb-focus flex h-full min-w-0 flex-1 flex-col gap-0.5 rounded-[10px]"
       title={title}
       aria-label={title}
+      aria-expanded={props.expanded}
       disabled={unavailable || busy}
       onClick={(e) => {
         e.stopPropagation();
@@ -114,9 +116,24 @@ export function QuickTogglesWidget({ span }: WidgetProps) {
   const settings = useSettings();
   const preview = usePreview();
   const { state, toggle, busy, last } = useRadios();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  // Left click on Wi-Fi / Bluetooth opens its list (radio switch in the header), like Windows' quick settings.
+  // `panel` outlives `open` so the list stays drawn while the flyout closes.
+  const [panel, setPanel] = useState<"wifi" | "bluetooth">("wifi");
+  const [open, setOpen] = useState(false);
+  const show = (kind: "wifi" | "bluetooth") => {
+    if (preview) return;
+    setOpen((o) => !(o && panel === kind));
+    setPanel(kind);
+  };
+  const openPage = (uri: string) => {
+    setOpen(false);
+    void ipc.openTarget(uri).catch(() => undefined);
+  };
+  const radio = (key: "wifi" | "bluetooth") => ({ on: state(key), busy: busy === key, onToggle: () => void toggle(key) });
 
   const showLabel = span === "3x1";
-  // Network pill: icon + tooltip follow the active connection; the click still toggles the Wi-Fi radio.
+  // Network pill: icon + tooltip follow the active connection; the click opens the Wi-Fi list.
   const networkType = last?.networkType ?? "wifi";
   const adapter = last?.networkAdapter ?? null;
   const network =
@@ -126,17 +143,19 @@ export function QuickTogglesWidget({ span }: WidgetProps) {
         ? { icon: WifiOff, label: t("toggle.wifi"), title: `${t("network.offline")} · ${state("wifi") ? t("toggle.on", { label: t("toggle.wifi") }) : t("toggle.off", { label: t("toggle.wifi") })}` }
         : { icon: Wifi, label: t("toggle.wifi"), title: adapter ? t("network.wifi", { name: adapter }) : undefined };
   return (
-    <WidgetCard span={span} padded={false} className="gap-1 p-1">
+    <>
+    <WidgetCard span={span} cardRef={cardRef} padded={false} className="gap-1 p-1">
       <TogglePill
         icon={network.icon}
         label={network.label}
         title={network.title}
         on={state("wifi")}
         busy={busy === "wifi"}
-        onClick={() => void toggle("wifi")}
+        onClick={() => show("wifi")}
         showLabel={showLabel}
+        expanded={open && panel === "wifi"}
       />
-      <TogglePill icon={Bluetooth} label={t("toggle.bluetooth")} on={state("bluetooth")} busy={busy === "bluetooth"} onClick={() => void toggle("bluetooth")} showLabel={showLabel} />
+      <TogglePill icon={Bluetooth} label={t("toggle.bluetooth")} on={state("bluetooth")} busy={busy === "bluetooth"} onClick={() => show("bluetooth")} showLabel={showLabel} expanded={open && panel === "bluetooth"} />
       <TogglePill icon={RadioTower} label={t("toggle.hotspot")} on={state("hotspot")} busy={busy === "hotspot"} onClick={() => void toggle("hotspot")} showLabel={showLabel} />
       <TogglePill
         icon={Moon}
@@ -147,6 +166,14 @@ export function QuickTogglesWidget({ span }: WidgetProps) {
         onClick={() => !preview && void patchSettings((s) => ({ ...s, doNotDisturb: !s.doNotDisturb }))}
       />
     </WidgetCard>
+    <Popover anchor={cardRef} open={open} onClose={() => setOpen(false)} width={320} testId="radio-flyout">
+      {panel === "wifi" ? (
+        <WifiView radioOn={state("wifi")} openPage={openPage} radio={radio("wifi")} />
+      ) : (
+        <BluetoothView radioOn={state("bluetooth")} openPage={openPage} radio={radio("bluetooth")} />
+      )}
+    </Popover>
+    </>
   );
 }
 

@@ -190,19 +190,35 @@ function WinxRow({ label, onClick, testId, chevron, expanded }: { label: string;
 
 const Separator = () => <div className="mx-1.5 my-1 h-px" style={{ background: "var(--lb-track)" }} />;
 
-/** Header of a sub-view: back arrow + title, optional action on the right. */
-function SubHeader({ title, onBack, action }: { title: string; onBack: () => void; action?: { label: string; icon: LucideIcon; onClick: () => void; spinning?: boolean } }) {
+/** The radio switch a sub-view shows in its header when it stands alone (Quick Toggles flyout). */
+export interface RadioSwitch {
+  on: boolean | null;
+  busy: boolean;
+  onToggle: () => void;
+}
+
+/** Header of a sub-view: back arrow + title (title alone without `onBack`), optional action and radio switch. */
+function SubHeader({ title, onBack, action, radio }: { title: string; onBack?: () => void; action?: { label: string; icon: LucideIcon; onClick: () => void; spinning?: boolean }; radio?: RadioSwitch }) {
   const Action = action?.icon;
   return (
     <div className="flex items-center gap-1">
-      <button data-testid="sub-back" className="lb-row lb-focus flex min-w-0 flex-1 items-center gap-2 border-none bg-transparent px-2 py-1.5 text-start" style={{ borderRadius: INNER }} onClick={onBack} autoFocus>
-        <ArrowLeft size={15} strokeWidth={STROKE} className="rtl-flip shrink-0 lb-muted" />
-        <span className="truncate text-[12px] font-semibold">{title}</span>
-      </button>
+      {onBack ? (
+        <button data-testid="sub-back" className="lb-row lb-focus flex min-w-0 flex-1 items-center gap-2 border-none bg-transparent px-2 py-1.5 text-start" style={{ borderRadius: INNER }} onClick={onBack} autoFocus>
+          <ArrowLeft size={15} strokeWidth={STROKE} className="rtl-flip shrink-0 lb-muted" />
+          <span className="truncate text-[12px] font-semibold">{title}</span>
+        </button>
+      ) : (
+        <span className="min-w-0 flex-1 truncate px-2 py-1.5 text-[13px] font-semibold">{title}</span>
+      )}
       {action && Action && (
         <button className="lb-icon-btn lb-focus h-7 w-7 shrink-0" style={{ borderRadius: INNER - 3 }} aria-label={action.label} title={action.label} onClick={action.onClick}>
           <Action size={14} strokeWidth={STROKE} className={action.spinning ? "animate-spin" : undefined} />
         </button>
+      )}
+      {radio && (
+        <span className="ms-1 me-1 flex shrink-0">
+          <LiquidGlassToggle size={20} label={title} onText="" offText="" checked={radio.on === true} disabled={radio.busy || radio.on === null} onChange={radio.onToggle} />
+        </span>
       )}
     </div>
   );
@@ -212,7 +228,7 @@ const signalIcon = (signal: number): LucideIcon => (signal >= 75 ? Wifi : signal
 
 /** « Wi-Fi … »: visible networks, connect with a saved (or open) profile, disconnect. A secured network
  *  Windows has no profile for needs its password typed in Windows' own Wi-Fi page. */
-function WifiView({ radioOn, onBack, openPage }: { radioOn: boolean | null; onBack: () => void; openPage: (uri: string) => void }) {
+export function WifiView({ radioOn, onBack, openPage, radio }: { radioOn: boolean | null; onBack?: () => void; openPage: (uri: string) => void; radio?: RadioSwitch }) {
   const { t } = useI18n();
   const [nets, setNets] = useState<WifiNetwork[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -279,7 +295,7 @@ function WifiView({ radioOn, onBack, openPage }: { radioOn: boolean | null; onBa
 
   return (
     <div role="dialog" aria-label={t("sysmenu.wifi")} data-testid="wifi-view">
-      <SubHeader title={t("sysmenu.wifi")} onBack={onBack} action={radioOn === false ? undefined : { label: t("net.rescan"), icon: RefreshCw, onClick: () => load(true), spinning: scanning }} />
+      <SubHeader title={t("sysmenu.wifi")} onBack={onBack} radio={radio} action={radioOn === false ? undefined : { label: t("net.rescan"), icon: RefreshCw, onClick: () => load(true), spinning: scanning }} />
       <Separator />
       {radioOn === false ? (
         note(t("net.wifiOff"))
@@ -332,12 +348,14 @@ function WifiView({ radioOn, onBack, openPage }: { radioOn: boolean | null; onBa
 
 const BT_ICONS: Record<string, LucideIcon> = { audio: Headphones, mouse: Mouse, keyboard: Keyboard, phone: Smartphone, controller: Gamepad2, computer: Laptop };
 
-/** « Bluetooth … »: paired devices and whether each is connected. Windows has no public API for another app
- *  to connect a paired device, so a row opens Windows' Bluetooth page. */
-function BluetoothView({ radioOn, onBack, openPage }: { radioOn: boolean | null; onBack: () => void; openPage: (uri: string) => void }) {
+/** « Bluetooth … »: paired devices and whether each is connected, then the devices nearby with « Pair ». Windows has
+ *  no public API for another app to connect a paired device, so a paired row opens Windows' Bluetooth page; a device
+ *  that needs a PIN to pair does too. */
+export function BluetoothView({ radioOn, onBack, openPage, radio }: { radioOn: boolean | null; onBack?: () => void; openPage: (uri: string) => void; radio?: RadioSwitch }) {
   const { t } = useI18n();
   const [devices, setDevices] = useState<BtDevice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pairing, setPairing] = useState<string | null>(null);
   const load = useCallback(() => {
     setError(null);
     ipc
@@ -345,24 +363,36 @@ function BluetoothView({ radioOn, onBack, openPage }: { radioOn: boolean | null;
       .then(setDevices)
       .catch((e) => setError(errorMessage(e)));
   }, []);
-  useEffect(() => load(), [load]);
+  // Reloaded when the radio comes on: nothing is listed nearby while it is off.
+  useEffect(() => load(), [load, radioOn]);
+  const pair = (d: BtDevice) => {
+    setPairing(d.id);
+    ipc
+      .bluetoothPair(d.id)
+      .then(load)
+      .catch((e) => (errorMessage(e) === "pin" ? openPage("ms-settings:bluetooth") : setError(errorMessage(e))))
+      .finally(() => setPairing(null));
+  };
+  const paired = devices?.filter((d) => d.paired) ?? [];
+  const nearby = radioOn === false ? [] : (devices?.filter((d) => !d.paired) ?? []);
 
   const empty = (text: string) => <div className="px-2.5 py-5 text-center text-[12px] lb-muted">{text}</div>;
 
   return (
     <div role="dialog" aria-label={t("sysmenu.bluetooth")} data-testid="bt-view">
-      <SubHeader title={t("sysmenu.bluetooth")} onBack={onBack} action={{ label: t("net.rescan"), icon: RefreshCw, onClick: load }} />
+      <SubHeader title={t("sysmenu.bluetooth")} onBack={onBack} radio={radio} action={{ label: t("net.rescan"), icon: RefreshCw, onClick: load }} />
       <Separator />
       {radioOn === false && <div className="px-2.5 pb-1 pt-1 text-[11px] lb-muted">{t("bt.off")}</div>}
       {error ? (
         empty(error)
       ) : !devices ? (
-        empty(t("net.scanning"))
-      ) : devices.length === 0 ? (
+        empty(t("common.loading"))
+      ) : paired.length === 0 && nearby.length === 0 ? (
         empty(t("bt.empty"))
       ) : (
-        <div className="max-h-[296px] overflow-y-auto" role="list" aria-label={t("bt.devices")}>
-          {devices.map((d) => {
+        <div className="max-h-[296px] overflow-y-auto">
+        <div role="list" aria-label={t("bt.devices")}>
+          {paired.map((d) => {
             const Icon = BT_ICONS[d.kind] ?? Bluetooth;
             return (
               <button
@@ -383,6 +413,29 @@ function BluetoothView({ radioOn, onBack, openPage }: { radioOn: boolean | null;
               </button>
             );
           })}
+        </div>
+        {nearby.length > 0 && (
+          <div role="list" aria-label={t("bt.nearby")}>
+            <div className="px-2 pb-0.5 pt-1.5 text-[10.5px] font-semibold uppercase tracking-wide lb-muted">{t("bt.nearby")}</div>
+            {nearby.map((d) => {
+              const Icon = BT_ICONS[d.kind] ?? Bluetooth;
+              return (
+                <div key={d.id} role="listitem" data-testid="bt-nearby" className="lb-row flex items-center gap-2.5 px-2 py-[5px]" style={{ borderRadius: INNER, opacity: pairing && pairing !== d.id ? 0.55 : 1 }}>
+                  <Icon size={16} strokeWidth={STROKE} className="shrink-0 lb-muted" />
+                  <span className="min-w-0 flex-1 truncate text-[12px] font-medium">{d.name}</span>
+                  <button
+                    className="lb-focus shrink-0 border-none px-2.5 py-1 text-[11px] font-semibold"
+                    style={{ borderRadius: INNER - 4, background: "var(--lb-accent)", color: "#fff" }}
+                    disabled={pairing !== null}
+                    onClick={() => pair(d)}
+                  >
+                    {pairing === d.id ? "…" : t("bt.pair")}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
         </div>
       )}
       <Separator />

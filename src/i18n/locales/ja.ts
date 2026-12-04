@@ -834,6 +834,8 @@ export const ja: Dictionary = {
   "bt.off": "Bluetooth はオフです",
   "bt.manage": "Windows の Bluetooth 設定で接続または削除します",
   "bt.add": "デバイスを追加",
+  "bt.nearby": "近くのデバイス",
+  "bt.pair": "ペアリング",
   "preview.minimize": "{title} を最小化",
   "preview.maximize": "{title} を最大化",
   "apps.runAsAdmin": "管理者として実行",

@@ -721,6 +721,8 @@ export interface BtDevice {
   name: string;
   kind: "audio" | "mouse" | "keyboard" | "phone" | "controller" | "computer" | "other";
   connected: boolean;
+  /** false = seen nearby, not paired yet. */
+  paired: boolean;
 }
 
 export interface Desktops {

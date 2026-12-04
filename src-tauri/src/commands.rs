@@ -1137,6 +1137,12 @@ pub async fn bluetooth_devices() -> Result<Vec<crate::win32::bluetooth::BtDevice
     blocking(crate::win32::bluetooth::devices).await
 }
 
+/// Pairs a nearby Bluetooth device (Quick Toggles / Start menu list).
+#[tauri::command]
+pub async fn bluetooth_pair(id: String) -> Result<(), String> {
+    blocking(move || crate::win32::bluetooth::pair(&id)).await
+}
+
 #[tauri::command]
 pub async fn virtual_desktops() -> Result<crate::win32::desktops::Desktops, String> {
     blocking(|| Ok(crate::win32::desktops::list())).await

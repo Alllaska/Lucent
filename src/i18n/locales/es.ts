@@ -834,6 +834,8 @@ export const es: Dictionary = {
   "bt.off": "El Bluetooth está desactivado",
   "bt.manage": "Conéctalo o quítalo en la configuración de Bluetooth de Windows",
   "bt.add": "Añadir un dispositivo",
+  "bt.nearby": "Dispositivos cercanos",
+  "bt.pair": "Vincular",
   "preview.minimize": "Minimizar {title}",
   "preview.maximize": "Maximizar {title}",
   "apps.runAsAdmin": "Ejecutar como administrador",
