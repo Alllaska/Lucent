@@ -130,6 +130,23 @@ fn set_state(state: u32) {
     }
 }
 
+/// Auto-hide on / off as asked, sent only when it really changes: each ABM_SETSTATE resizes the work area and
+/// Explorer re-flows the desktop icons (« mes raccourcis se mélangent »). The icons are put back where they were,
+/// on a short thread, or before returning when `wait` (quit, guardian: the process ends right after).
+fn change_state(state: u32, wait: bool) {
+    if get_state() & ABS_AUTOHIDE == state & ABS_AUTOHIDE {
+        return;
+    }
+    let icons = super::desktop_icons::snapshot();
+    set_state(state);
+    let Some(icons) = icons else { return };
+    if wait {
+        icons.settle(&[150, 450]);
+    } else {
+        let _ = std::thread::Builder::new().name("lucent-icons-settle".into()).spawn(move || icons.settle(&[250, 800, 2000]));
+    }
+}
+
 fn show_all() {
     for hwnd in find_taskbars() {
         unsafe {
@@ -152,7 +169,7 @@ pub fn repair_from_persisted() -> bool {
     match read_persisted() {
         Some(previous) => {
             show_all();
-            set_state(previous);
+            change_state(previous, true);
             clear_persisted();
             true
         }
@@ -165,7 +182,7 @@ pub fn repair_from_persisted() -> bool {
 pub fn init() {
     if let Some(previous) = read_persisted() {
         show_all();
-        set_state(previous);
+        change_state(previous, false);
         ORIGINAL_STATE.store(previous, Ordering::SeqCst);
     } else {
         let state = get_state();
@@ -197,14 +214,14 @@ pub fn apply(mode: TaskbarMode) {
             MODIFIED.store(true, Ordering::SeqCst);
             CURRENT_MODE.store(1, Ordering::SeqCst);
             show_all();
-            set_state(ABS_AUTOHIDE | (original & ABS_ALWAYSONTOP));
+            change_state(ABS_AUTOHIDE | (original & ABS_ALWAYSONTOP), false);
         }
         TaskbarMode::CompletelyHidden => {
             let original = capture_original_once();
             persist_original(original);
             MODIFIED.store(true, Ordering::SeqCst);
             CURRENT_MODE.store(2, Ordering::SeqCst);
-            set_state(ABS_AUTOHIDE | (original & ABS_ALWAYSONTOP));
+            change_state(ABS_AUTOHIDE | (original & ABS_ALWAYSONTOP), false);
             hide_all();
         }
     }
@@ -236,6 +253,14 @@ pub fn enforce_hidden() {
 /// Restore for good: the process is exiting.
 pub fn restore_for_exit() {
     QUITTING.store(true, Ordering::SeqCst);
+    if MODIFIED.load(Ordering::SeqCst) {
+        // A normal quit has time to keep the desktop icons in place; restore() below stays the plain, instant path.
+        show_all();
+        let original = ORIGINAL_STATE.load(Ordering::SeqCst);
+        if original != u32::MAX {
+            change_state(original, true);
+        }
+    }
     restore();
 }
 
@@ -244,10 +269,54 @@ pub fn restore() {
     show_all();
     if MODIFIED.swap(false, Ordering::SeqCst) {
         let original = ORIGINAL_STATE.load(Ordering::SeqCst);
-        if original != u32::MAX {
+        // Only when it differs: a needless ABM_SETSTATE still makes Explorer re-flow the desktop icons.
+        if original != u32::MAX && get_state() & ABS_AUTOHIDE != original & ABS_AUTOHIDE {
             set_state(original);
         }
     }
     CURRENT_MODE.store(0, Ordering::SeqCst);
     clear_persisted();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::win32::desktop_icons::{Layout, snapshot};
+
+    /// Each icon as its (column, row) cell: with « Align to grid » Explorer re-spaces the rows to the new height
+    /// (149 -> 155 px seen here), so pixels change while the arrangement does not.
+    fn cells(l: &Layout) -> Vec<(usize, usize)> {
+        let p = l.positions();
+        let rank = |v: Vec<i32>| {
+            let mut u = v.clone();
+            u.sort();
+            u.dedup();
+            v.iter().map(|x| u.binary_search(x).unwrap()).collect::<Vec<_>>()
+        };
+        let (xs, ys) = (rank(p.iter().map(|q| q.0).collect()), rank(p.iter().map(|q| q.1).collect()));
+        xs.into_iter().zip(ys).collect()
+    }
+
+    /// Live: flips auto-hide off and back on this PC (the taskbar shows for a moment): every desktop icon keeps its
+    /// cell after each flip, and a displaced icon is put back. State and icons are restored at the end.
+    #[test]
+    #[ignore]
+    fn live_desktop_icons_survive_an_auto_hide_flip() {
+        let original = get_state();
+        let before = snapshot().expect("desktop icons readable");
+        let wait = || std::thread::sleep(std::time::Duration::from_millis(1500));
+        change_state(original ^ ABS_AUTOHIDE, true);
+        wait();
+        let flipped = snapshot().map(|l| cells(&l)).unwrap_or_default();
+        change_state(original, true);
+        wait();
+        let back = snapshot().expect("readable");
+        set_state(original);
+        before.reapply();
+        let restored = snapshot().expect("readable");
+        assert_eq!(flipped, cells(&before), "icons changed cells after the first flip");
+        assert_eq!(cells(&back), cells(&before), "icons changed cells after flipping back");
+        assert_eq!(restored.positions(), before.positions(), "reapply puts every icon back exactly");
+        println!("{} icons kept their cells through both flips", before.positions().len());
+    }
 }

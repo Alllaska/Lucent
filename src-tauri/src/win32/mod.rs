@@ -1,6 +1,7 @@
 pub mod app_search;
 pub mod bluetooth;
 pub mod brightness;
+pub mod desktop_icons;
 pub mod desktops;
 pub mod clipboard;
 pub mod apps_enum;
