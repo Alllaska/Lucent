@@ -204,8 +204,6 @@ export const fa: Dictionary = {
   "theme.liquid-glass.desc": "عدسی خمیده شفاف، شکست نور زنده",
   "theme.matte-glass.name": "شیشه مایع مات",
   "theme.matte-glass.desc": "مات کرمی، رنگ مخملی",
-  "theme.midnight.name": "ابسیدین نیمه‌شب",
-  "theme.midnight.desc": "سنگ دودی، درخشش بنفش",
   "theme.white.name": "سفید یخی",
   "theme.white.desc": "مرمر درخشان",
   "theme.beige.name": "بژ",

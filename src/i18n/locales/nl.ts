@@ -204,8 +204,6 @@ export const nl: Dictionary = {
   "theme.liquid-glass.desc": "Heldere gebogen lens, live breking",
   "theme.matte-glass.name": "Mat Liquid Glass",
   "theme.matte-glass.desc": "Romig mat, fluweelachtige tint",
-  "theme.midnight.name": "Middernacht-obsidiaan",
-  "theme.midnight.desc": "Gerookte leisteen, violette glans",
   "theme.white.name": "IJswit",
   "theme.white.desc": "Lichtgevend albast",
   "theme.beige.name": "Beige",

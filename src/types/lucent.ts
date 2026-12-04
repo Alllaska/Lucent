@@ -7,7 +7,7 @@ import type { LucideIcon } from "lucide-react";
 
 /** beige + obsidian … cerulean: matte bars in the app-icon tile colours, each with its own app icon. */
 export type ThemeId =
-  | "liquid-glass" | "matte-glass" | "midnight" | "white" | "beige" | "black"
+  | "liquid-glass" | "matte-glass" | "white" | "beige" | "black"
   | "obsidian" | "cobalt" | "purple" | "teal" | "frost" | "rose" | "orange" | "cerulean";
 /** Extra small · Small (`compact`, its historic id) · Medium · Large. */
 export type SizePreset = "xs" | "compact" | "medium" | "large";

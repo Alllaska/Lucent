@@ -204,8 +204,6 @@ export const ru: Dictionary = {
   "theme.liquid-glass.desc": "Прозрачная изогнутая линза, живое преломление",
   "theme.matte-glass.name": "Матовое Liquid Glass",
   "theme.matte-glass.desc": "Кремовый иней, бархатный оттенок",
-  "theme.midnight.name": "Полуночный обсидиан",
-  "theme.midnight.desc": "Дымчатый сланец, фиолетовый отблеск",
   "theme.white.name": "Морозный белый",
   "theme.white.desc": "Сияющий алебастр",
   "theme.beige.name": "Бежевый",

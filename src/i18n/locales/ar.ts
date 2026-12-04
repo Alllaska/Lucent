@@ -204,8 +204,6 @@ export const ar: Dictionary = {
   "theme.liquid-glass.desc": "عدسة منحنية شفافة، انكسار مباشر",
   "theme.matte-glass.name": "Liquid Glass مطفأ",
   "theme.matte-glass.desc": "صقيع كريمي، لون مخملي",
-  "theme.midnight.name": "سبج منتصف الليل",
-  "theme.midnight.desc": "أردواز مدخّن، بريق بنفسجي",
   "theme.white.name": "أبيض ثلجي",
   "theme.white.desc": "مرمر مضيء",
   "theme.beige.name": "بيج",

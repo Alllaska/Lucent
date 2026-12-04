@@ -69,24 +69,6 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     shadow: "0 10px 40px rgb(0 0 0 / 0.36), inset 0 1px 0 rgb(255 255 255 / 0.12)",
     usesGlassShader: true,
   },
-  // Midnight Obsidian: smoked translucent slate, cool blue-violet glint along the top lip.
-  midnight: {
-    id: "midnight",
-    scheme: "dark",
-    surface: "oklch(19% 0.03 268 / 0.9)",
-    border: "1px solid oklch(74% 0.09 278 / 0.24)",
-    card: "oklch(25% 0.035 268 / 0.85)",
-    cardBorder: "transparent",
-    cardHover: "oklch(30% 0.045 270 / 0.92)",
-    text: "#E9ECFB",
-    muted: "rgb(205 212 245 / 0.64)",
-    faint: "rgb(205 212 245 / 0.36)",
-    track: "oklch(72% 0.08 276 / 0.18)",
-    backdrop: "none",
-    menu: "oklch(20% 0.03 268 / 0.96)",
-    shadow: "0 10px 40px rgb(4 6 22 / 0.55), inset 0 1px 0 oklch(82% 0.1 285 / 0.24)",
-    usesGlassShader: false,
-  },
   // Frost White: luminous alabaster, dark crisp type, soft shadow.
   white: {
     id: "white",
@@ -196,7 +178,7 @@ export function activeGlassStyle(s: { theme: ThemeId; glassFrostLevel?: number; 
 }
 
 export const THEME_ORDER: ThemeId[] = [
-  "liquid-glass", "matte-glass", "midnight", "white", "beige",
+  "liquid-glass", "matte-glass", "white", "beige",
   "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black",
 ];
 

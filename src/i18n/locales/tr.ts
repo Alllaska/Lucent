@@ -204,8 +204,6 @@ export const tr: Dictionary = {
   "theme.liquid-glass.desc": "Berrak kavisli mercek, canlı kırılma",
   "theme.matte-glass.name": "Mat Liquid Glass",
   "theme.matte-glass.desc": "Kremsi buz, kadifemsi ton",
-  "theme.midnight.name": "Gece Obsidyeni",
-  "theme.midnight.desc": "Füme arduvaz, mor parıltı",
   "theme.white.name": "Buz Beyazı",
   "theme.white.desc": "Işıltılı kaymaktaşı",
   "theme.beige.name": "Bej",

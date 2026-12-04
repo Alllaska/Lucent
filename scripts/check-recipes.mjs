@@ -19,13 +19,13 @@ const good = parseRecipe(
     format: "lucent-recipe",
     version: 1,
     name: "  Mine\u0007 ",
-    settings: { theme: "midnight", size: "huge", glassFrostLevel: 3, glassBulge: true, accent: "#f00", monitor: "\\\\.\\DISPLAY9", __proto__: { theme: "x" } },
+    settings: { theme: "obsidian", size: "huge", glassFrostLevel: 3, glassBulge: true, accent: "#f00", monitor: "\\\\.\\DISPLAY9", __proto__: { theme: "x" } },
     layout: [{ widgetId: "apps", span: "auto" }, { widgetId: "apps", span: "auto" }, { widgetId: "clock", span: "9x9" }, { widgetId: "evil", span: "1x1" }, { widgetId: "constructor" }, null, "x"],
   }),
   sizesOf,
 );
 assert.equal(good.name, "Mine");
-assert.deepEqual(good.settings, { theme: "midnight", glassBulge: true });
+assert.deepEqual(good.settings, { theme: "obsidian", glassBulge: true });
 assert.deepEqual(good.layout, [{ widgetId: "apps", span: "auto" }, { widgetId: "clock", span: "1x1" }]);
 
 assert.equal(code(() => parseRecipe("{", sizesOf)), "json");
@@ -45,7 +45,7 @@ const out = recipeFrom("x", "", current, [{ instanceId: "a", widgetId: "clock", 
 assert.deepEqual(out.settings, { theme: "white", size: "medium", position: "bottom", glassFrostLevel: 0.2 });
 assert.deepEqual(out.layout, [{ widgetId: "clock", span: "1x1" }]);
 const applied = applyRecipeSettings(current, good);
-assert.equal(applied.theme, "midnight");
+assert.equal(applied.theme, "obsidian");
 assert.equal(applied.monitor, "\\\\.\\DISPLAY2");
 assert.equal(applied.language, "fr");
 

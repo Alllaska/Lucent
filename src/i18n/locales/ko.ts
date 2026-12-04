@@ -204,8 +204,6 @@ export const ko: Dictionary = {
   "theme.liquid-glass.desc": "투명한 곡면 렌즈, 실시간 굴절",
   "theme.matte-glass.name": "매트 Liquid Glass",
   "theme.matte-glass.desc": "크림 같은 성에, 벨벳 색조",
-  "theme.midnight.name": "미드나잇 옵시디언",
-  "theme.midnight.desc": "스모크 슬레이트, 보랏빛 반짝임",
   "theme.white.name": "프로스트 화이트",
   "theme.white.desc": "빛나는 설화석고",
   "theme.beige.name": "베이지",

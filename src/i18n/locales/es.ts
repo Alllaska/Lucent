@@ -204,8 +204,6 @@ export const es: Dictionary = {
   "theme.liquid-glass.desc": "Lente curva transparente, refracción en vivo",
   "theme.matte-glass.name": "Liquid Glass mate",
   "theme.matte-glass.desc": "Escarcha cremosa, tono aterciopelado",
-  "theme.midnight.name": "Obsidiana medianoche",
-  "theme.midnight.desc": "Pizarra ahumada, destello violeta",
   "theme.white.name": "Blanco escarcha",
   "theme.white.desc": "Alabastro luminoso",
   "theme.beige.name": "Beige",

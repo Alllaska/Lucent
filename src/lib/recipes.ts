@@ -12,7 +12,7 @@ export const RECIPE_VERSION = 1;
 const MAX_ITEMS = 60;
 const MAX_BYTES = 256 * 1024;
 
-const THEME_IDS: ThemeId[] = ["liquid-glass", "matte-glass", "midnight", "white", "beige", "black", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean"];
+const THEME_IDS: ThemeId[] = ["liquid-glass", "matte-glass", "white", "beige", "black", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean"];
 const SIZE_IDS: SizePreset[] = ["xs", "compact", "medium", "large"];
 const POSITIONS: DockPosition[] = ["bottom", "top", "left", "right"];
 const TINTS: GlassTint[] = ["clear", "azure", "violet", "mint", "smoke", "rose", "amber", "ocean"];
@@ -132,7 +132,7 @@ export const STARTER_RECIPES: (Recipe & { id: string })[] = [
     version: RECIPE_VERSION,
     name: "Power-User Dev Bar",
     description: "Search, apps, GitHub, AI limits, CPU / GPU / RAM and virtual desktops",
-    settings: { theme: "midnight", size: "compact", position: "top", glassTint: "smoke", clearMode: false, autoHideDock: false },
+    settings: { theme: "obsidian", size: "compact", position: "top", glassTint: "smoke", clearMode: false, autoHideDock: false },
     layout: [
       { widgetId: "search", span: "2x1" },
       { widgetId: "apps", span: "auto" },

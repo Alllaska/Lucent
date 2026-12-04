@@ -204,8 +204,6 @@ export const ja: Dictionary = {
   "theme.liquid-glass.desc": "透明な曲面レンズ、ライブ屈折",
   "theme.matte-glass.name": "マット Liquid Glass",
   "theme.matte-glass.desc": "クリーミーなすりガラス、ベルベットの色合い",
-  "theme.midnight.name": "ミッドナイトオブシディアン",
-  "theme.midnight.desc": "スモークスレート、紫のきらめき",
   "theme.white.name": "フロストホワイト",
   "theme.white.desc": "輝くアラバスター",
   "theme.beige.name": "ベージュ",

@@ -204,8 +204,6 @@ export const zh: Dictionary = {
   "theme.liquid-glass.desc": "透明曲面透镜，实时折射",
   "theme.matte-glass.name": "磨砂 Liquid Glass",
   "theme.matte-glass.desc": "奶油般的磨砂，丝绒色调",
-  "theme.midnight.name": "午夜黑曜石",
-  "theme.midnight.desc": "烟熏石板，紫色微光",
   "theme.white.name": "霜白",
   "theme.white.desc": "明亮雪花石膏",
   "theme.beige.name": "米色",

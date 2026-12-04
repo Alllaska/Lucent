@@ -18,7 +18,7 @@ macro_rules! themes {
 }
 themes!("beige", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black");
 
-/// The tray and window PNGs of `theme`; a theme without its own icon (glass, midnight, …) gets beige.
+/// The tray and window PNGs of `theme`; a theme without its own icon (glass, white) gets beige.
 fn pngs(theme: &str) -> (&'static [u8], &'static [u8]) {
     let (_, tray, window) = THEMES.iter().find(|(id, ..)| *id == theme).unwrap_or(&THEMES[0]);
     (tray, window)
