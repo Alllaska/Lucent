@@ -1,4 +1,4 @@
-//! The app icon follows the dock theme: beige and the 8 matte icon-colour themes (obsidian … cerulean) each have their
+//! The app icon follows the dock theme: beige, the 8 matte icon-colour themes (obsidian … cerulean) and OLED black each have their
 //! own icon (`scripts/gen-app-icons.py`, from the renders in design/logo/themes), every other theme shows beige. Applied
 //! at run time to the tray icon and the windows' icon; the exe / installer icon stays the bundled beige one.
 //! Theme ids match `APP_ICON_THEMES` in src/engine/ThemeEngine.ts.
@@ -16,7 +16,7 @@ macro_rules! themes {
         )),*];
     };
 }
-themes!("beige", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean");
+themes!("beige", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black");
 
 /// The tray and window PNGs of `theme`; a theme without its own icon (glass, midnight, …) gets beige.
 fn pngs(theme: &str) -> (&'static [u8], &'static [u8]) {

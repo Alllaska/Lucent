@@ -201,7 +201,7 @@ export const THEME_ORDER: ThemeId[] = [
 ];
 
 /** Themes with their own app icon (beige = the original). PNGs in public/app-icons, made by scripts/gen-app-icons.py. */
-export const APP_ICON_THEMES: ThemeId[] = ["beige", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean"];
+export const APP_ICON_THEMES: ThemeId[] = ["beige", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black"];
 
 /** The in-app Lucent mark for `theme`; the glass and other themes get beige (the Rust side does the same). */
 export const appIconUrl = (theme: string | undefined): string =>

@@ -5,7 +5,7 @@ fitted into 992 px of a 1024 canvas like the original beige icon, and written as
   design/logo/themes/<id>.png                      1024 master
   src-tauri/icons/themes/<id>/{32x32,128x128,256x256,512x512}.png + icon.ico
   public/app-icons/<id>.png                         256 px (Settings, setup wizard, Start button)
-Cerulean has no render: it is the cobalt tile recoloured to #137EA8. Beige is the original icon and is not touched;
+Cerulean has no render: it is the cobalt tile recoloured to #137EA8. Black (OLED) is the obsidian render untouched. Beige is the original icon and is not touched;
 every flat render but frost then gets the beige icon's diagonal light (`beige_light`), so each tile reads as a tile.
 Prints each tile's colour: the matching bar themes in src/engine/ThemeEngine.ts use them.
 
@@ -213,9 +213,13 @@ def main() -> None:
         rgb = np.asarray(Image.open(SRC / f"{theme}.jpg").convert("RGB"), dtype=np.float32)
         masters[theme] = master(outline_cut(rgb))
     masters["cerulean"] = recolour(masters["cobalt"], tile_colour(masters["cobalt"]), CERULEAN)
+    # OLED black: the obsidian render as it is, a true #000 tile (its JPEG noise cleared), no light.
+    o = np.asarray(masters["obsidian"]).copy()
+    o[..., :3][o[..., :3].max(axis=-1) < 10] = 0
+    masters["black"] = Image.fromarray(o, "RGBA")
     # Frost's render already has its own light; the flat ones get the beige icon's.
     for theme in masters:
-        if theme != "frost":
+        if theme not in ("frost", "black"):
             # Obsidian becomes a very dark graphite tile, the only way its light can show.
             masters[theme] = beige_light(masters[theme], 20 if theme == "obsidian" else 0)
 

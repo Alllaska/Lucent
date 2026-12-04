@@ -957,7 +957,7 @@ html[data-preview="on"] .lb-mag-label {
   transition: opacity 280ms ease;
 }
 /* Matte themes: the ON track takes the theme tile, lifted on dark tiles and deepened on light ones so it stands off the menu. */
-[data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="cerulean"] {
+[data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="cerulean"], [data-theme="black"] {
   --lgt-on-bg: linear-gradient(180deg, color-mix(in oklch, var(--lb-surface), white 30%), color-mix(in oklch, var(--lb-surface), white 16%));
   --lgt-glow: color-mix(in oklch, var(--lb-surface), white 62%);
   --gel-top: color-mix(in oklch, var(--lb-surface), white 18%);
@@ -1489,7 +1489,7 @@ html[data-preview="on"] .lb-mag-label {
 :root {
   --th-ink: var(--lb-text);
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs {
   --lb-text: var(--th-ink);
   --lb-muted: color-mix(in oklch, var(--th-ink) 74%, transparent);
   --lb-faint: color-mix(in oklch, var(--th-ink) 60%, transparent);
@@ -1510,64 +1510,64 @@ html[data-preview="on"] .lb-mag-label {
   --lb-amber: oklch(58% 0.13 70);
 }
 /* No desktop behind a matte window: the capture and its smoke stay hidden. */
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs > [aria-hidden].absolute {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs > [aria-hidden].absolute {
   display: none;
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs::after {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs::after {
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--th-ink) 12%, transparent);
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) :is(.lgs-main, .lgs-side) {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) :is(.lgs-main, .lgs-side) {
   --lb-text: var(--th-ink);
   --lb-muted: color-mix(in oklch, var(--th-ink) 74%, transparent);
   --lb-faint: color-mix(in oklch, var(--th-ink) 60%, transparent);
   backdrop-filter: none;
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-main {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs-main {
   background: color-mix(in oklch, var(--lb-surface), var(--th-ink) 4%);
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--th-ink) 8%, transparent);
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgs-side,
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-main .lgs-glass {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs .lgs-side,
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs-main .lgs-glass {
   background: color-mix(in oklch, var(--lb-surface), var(--th-ink) 7%);
   border: 1px solid color-mix(in oklch, var(--th-ink) 10%, transparent);
   box-shadow: none;
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs :is(input:not([type="range"], [type="checkbox"], [type="color"], .bg-transparent), select, textarea),
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs label:has(> input.bg-transparent),
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-seg,
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgw-stage {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs :is(input:not([type="range"], [type="checkbox"], [type="color"], .bg-transparent), select, textarea),
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs label:has(> input.bg-transparent),
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs-seg,
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs .lgw-stage {
   background: color-mix(in oklch, var(--th-ink) 7%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--th-ink) 10%, transparent);
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-seg > button[aria-checked="true"],
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lb-glass-capsule {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs-seg > button[aria-checked="true"],
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs .lb-glass-capsule {
   background: var(--lb-surface);
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--th-ink) 22%, transparent);
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-btn {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs-btn {
   background: color-mix(in oklch, var(--th-ink) 7%, transparent);
   box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--th-ink) 14%, transparent);
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-primary {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs-primary {
   background: var(--th-ink);
   color: var(--lb-surface);
   box-shadow: none;
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-orb {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs-orb {
   border-color: color-mix(in oklch, var(--th-ink) 30%, transparent);
   background: transparent;
   box-shadow: none;
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgw-choice {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs .lgw-choice {
   border-color: color-mix(in oklch, var(--th-ink) 12%, transparent);
   background: transparent;
   box-shadow: none;
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgw-choice[aria-checked="true"] {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs .lgw-choice[aria-checked="true"] {
   border-color: color-mix(in oklch, var(--th-ink) 60%, transparent);
   background: color-mix(in oklch, var(--th-ink) 8%, transparent);
 }
-:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgw-dock {
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"], [data-theme="black"]) .lgs .lgw-dock {
   background: color-mix(in oklch, var(--th-ink) 16%, transparent);
   box-shadow: 0 0 0 1px color-mix(in oklch, var(--th-ink) 18%, transparent);
 }

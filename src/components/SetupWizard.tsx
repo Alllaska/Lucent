@@ -166,7 +166,7 @@ function StyleSlide({ s }: { s: Settings }) {
   const { t } = useI18n();
   return (
     <div role="radiogroup" aria-label={t("setup.style.title")} className="grid grid-cols-3 gap-2.5">
-      {APP_ICON_THEMES.map((id) => (
+      {APP_ICON_THEMES.filter((id) => id !== "black").map((id) => (
         <button
           key={id}
           role="radio"
