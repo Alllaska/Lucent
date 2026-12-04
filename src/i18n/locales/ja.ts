@@ -836,6 +836,7 @@ export const ja: Dictionary = {
   "bt.add": "デバイスを追加",
   "bt.nearby": "近くのデバイス",
   "bt.pair": "ペアリング",
+  "bt.searching": "デバイスを検索中…",
   "preview.minimize": "{title} を最小化",
   "preview.maximize": "{title} を最大化",
   "apps.runAsAdmin": "管理者として実行",

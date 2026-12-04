@@ -849,6 +849,7 @@ export const nl: Dictionary = {
   "bt.add": "Een apparaat toevoegen",
   "bt.nearby": "Apparaten in de buurt",
   "bt.pair": "Koppelen",
+  "bt.searching": "Zoeken naar apparaten…",
   "preview.minimize": "{title} minimaliseren",
   "preview.maximize": "{title} maximaliseren",
   "apps.runAsAdmin": "Als administrator uitvoeren",

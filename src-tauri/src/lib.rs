@@ -277,6 +277,7 @@ pub fn run() {
             commands::wifi_disconnect,
             commands::bluetooth_devices,
             commands::bluetooth_pair,
+            commands::bluetooth_nearby,
             commands::virtual_desktops,
             commands::switch_desktop,
             commands::app_window_command,

@@ -836,6 +836,7 @@ export const es: Dictionary = {
   "bt.add": "Añadir un dispositivo",
   "bt.nearby": "Dispositivos cercanos",
   "bt.pair": "Vincular",
+  "bt.searching": "Buscando dispositivos…",
   "preview.minimize": "Minimizar {title}",
   "preview.maximize": "Maximizar {title}",
   "apps.runAsAdmin": "Ejecutar como administrador",

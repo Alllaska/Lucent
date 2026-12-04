@@ -836,6 +836,7 @@ export const it: Dictionary = {
   "bt.add": "Aggiungi un dispositivo",
   "bt.nearby": "Dispositivi nelle vicinanze",
   "bt.pair": "Associa",
+  "bt.searching": "Ricerca dispositivi…",
   "preview.minimize": "Riduci a icona {title}",
   "preview.maximize": "Ingrandisci {title}",
   "apps.runAsAdmin": "Esegui come amministratore",

@@ -836,6 +836,7 @@ export const ko: Dictionary = {
   "bt.add": "장치 추가",
   "bt.nearby": "주변 기기",
   "bt.pair": "페어링",
+  "bt.searching": "기기 검색 중…",
   "preview.minimize": "{title} 최소화",
   "preview.maximize": "{title} 최대화",
   "apps.runAsAdmin": "관리자 권한으로 실행",

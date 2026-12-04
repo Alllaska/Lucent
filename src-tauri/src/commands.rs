@@ -1137,6 +1137,12 @@ pub async fn bluetooth_devices() -> Result<Vec<crate::win32::bluetooth::BtDevice
     blocking(crate::win32::bluetooth::devices).await
 }
 
+/// Unpaired Bluetooth devices seen nearby during a short scan (about 6 s).
+#[tauri::command]
+pub async fn bluetooth_nearby() -> Result<Vec<crate::win32::bluetooth::BtDevice>, String> {
+    blocking(crate::win32::bluetooth::nearby).await
+}
+
 /// Pairs a nearby Bluetooth device (Quick Toggles / Start menu list).
 #[tauri::command]
 pub async fn bluetooth_pair(id: String) -> Result<(), String> {

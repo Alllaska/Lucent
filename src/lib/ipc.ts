@@ -190,6 +190,7 @@ export const ipc = {
   wifiConnect: (ssid: string) => invoke<void>("wifi_connect", { ssid }),
   wifiDisconnect: () => invoke<void>("wifi_disconnect"),
   bluetoothDevices: () => invoke<BtDevice[]>("bluetooth_devices"),
+  bluetoothNearby: () => invoke<BtDevice[]>("bluetooth_nearby"),
   bluetoothPair: (id: string) => invoke<void>("bluetooth_pair", { id }),
   virtualDesktops: () => invoke<Desktops>("virtual_desktops"),
   /** index = go there; step = -1 / +1; neither = new desktop. */

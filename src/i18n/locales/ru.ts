@@ -836,6 +836,7 @@ export const ru: Dictionary = {
   "bt.add": "Добавить устройство",
   "bt.nearby": "Устройства поблизости",
   "bt.pair": "Подключить",
+  "bt.searching": "Поиск устройств…",
   "preview.minimize": "Свернуть {title}",
   "preview.maximize": "Развернуть {title}",
   "apps.runAsAdmin": "Запуск от имени администратора",

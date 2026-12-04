@@ -356,15 +356,28 @@ export function BluetoothView({ radioOn, onBack, openPage, radio }: { radioOn: b
   const [devices, setDevices] = useState<BtDevice[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pairing, setPairing] = useState<string | null>(null);
+  // Nearby devices come from a ~6 s scan, apart from the paired list (instant). null = scanning.
+  const [found, setFound] = useState<BtDevice[] | null>([]);
+  const scan = useRef(0);
   const load = useCallback(() => {
     setError(null);
     ipc
       .bluetoothDevices()
       .then(setDevices)
       .catch((e) => setError(errorMessage(e)));
-  }, []);
+    const id = ++scan.current; // a rescan or a closed view drops an older scan's answer
+    if (radioOn === false) return setFound([]);
+    setFound(null);
+    ipc
+      .bluetoothNearby()
+      .then((d) => scan.current === id && setFound(d))
+      .catch(() => scan.current === id && setFound([]));
+  }, [radioOn]);
   // Reloaded when the radio comes on: nothing is listed nearby while it is off.
-  useEffect(() => load(), [load, radioOn]);
+  useEffect(() => {
+    load();
+    return () => void scan.current++;
+  }, [load]);
   const pair = (d: BtDevice) => {
     setPairing(d.id);
     ipc
@@ -374,7 +387,8 @@ export function BluetoothView({ radioOn, onBack, openPage, radio }: { radioOn: b
       .finally(() => setPairing(null));
   };
   const paired = devices?.filter((d) => d.paired) ?? [];
-  const nearby = radioOn === false ? [] : (devices?.filter((d) => !d.paired) ?? []);
+  const scanning = found === null && radioOn !== false;
+  const nearby = radioOn === false ? [] : (found ?? []);
 
   const empty = (text: string) => <div className="px-2.5 py-5 text-center text-[12px] lb-muted">{text}</div>;
 
@@ -387,7 +401,7 @@ export function BluetoothView({ radioOn, onBack, openPage, radio }: { radioOn: b
         empty(error)
       ) : !devices ? (
         empty(t("common.loading"))
-      ) : paired.length === 0 && nearby.length === 0 ? (
+      ) : paired.length === 0 && nearby.length === 0 && !scanning ? (
         empty(t("bt.empty"))
       ) : (
         <div className="max-h-[296px] overflow-y-auto">
@@ -414,9 +428,10 @@ export function BluetoothView({ radioOn, onBack, openPage, radio }: { radioOn: b
             );
           })}
         </div>
-        {nearby.length > 0 && (
-          <div role="list" aria-label={t("bt.nearby")}>
+        {(nearby.length > 0 || scanning) && (
+          <div role="list" aria-label={t("bt.nearby")} aria-busy={scanning}>
             <div className="px-2 pb-0.5 pt-1.5 text-[10.5px] font-semibold uppercase tracking-wide lb-muted">{t("bt.nearby")}</div>
+            {scanning && <div className="px-2 py-[5px] text-[11px] lb-muted">{t("bt.searching")}</div>}
             {nearby.map((d) => {
               const Icon = BT_ICONS[d.kind] ?? Bluetooth;
               return (

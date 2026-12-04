@@ -836,6 +836,7 @@ export const fa: Dictionary = {
   "bt.add": "افزودن دستگاه",
   "bt.nearby": "دستگاه‌های نزدیک",
   "bt.pair": "جفت‌سازی",
+  "bt.searching": "در حال جستجوی دستگاه‌ها…",
   "preview.minimize": "کوچک کردن {title}",
   "preview.maximize": "بزرگ کردن {title}",
   "apps.runAsAdmin": "اجرا به‌عنوان مدیر",

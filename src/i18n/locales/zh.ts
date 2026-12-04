@@ -836,6 +836,7 @@ export const zh: Dictionary = {
   "bt.add": "添加设备",
   "bt.nearby": "附近的设备",
   "bt.pair": "配对",
+  "bt.searching": "正在搜索设备…",
   "preview.minimize": "最小化 {title}",
   "preview.maximize": "最大化 {title}",
   "apps.runAsAdmin": "以管理员身份运行",

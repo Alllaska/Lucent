@@ -836,6 +836,7 @@ export const tr: Dictionary = {
   "bt.add": "Aygıt ekle",
   "bt.nearby": "Yakındaki cihazlar",
   "bt.pair": "Eşleştir",
+  "bt.searching": "Cihazlar aranıyor…",
   "preview.minimize": "{title} simge durumuna küçült",
   "preview.maximize": "{title} ekranı kapla",
   "apps.runAsAdmin": "Yönetici olarak çalıştır",

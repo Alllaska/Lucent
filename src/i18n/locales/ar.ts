@@ -836,6 +836,7 @@ export const ar: Dictionary = {
   "bt.add": "إضافة جهاز",
   "bt.nearby": "الأجهزة القريبة",
   "bt.pair": "إقران",
+  "bt.searching": "جارٍ البحث عن الأجهزة…",
   "preview.minimize": "تصغير {title}",
   "preview.maximize": "تكبير {title}",
   "apps.runAsAdmin": "تشغيل كمسؤول",
