@@ -169,7 +169,7 @@ impl Default for PrayerConfig {
 pub const DEFAULT_FROST_LEVEL: f64 = 0.2;
 
 /// Current settings document revision.
-pub const SCHEMA: u32 = 7;
+pub const SCHEMA: u32 = 8;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -376,6 +376,11 @@ impl Settings {
             // Revision 7: the first-launch Setup Wizard. An existing install has been set up already.
             settings.has_completed_setup = true;
         }
+        if stored < 8 {
+            // Revision 8: the Windows taskbar is hidden for everyone once (Lucent 2.0.2), whatever was picked before.
+            // A choice made after that, the emergency hotkey included, is kept.
+            settings.taskbar_mode = "completely_hidden".into();
+        }
         settings.glass_frost_level = if settings.glass_frost_level.is_finite() { settings.glass_frost_level.clamp(0.0, 1.0) } else { DEFAULT_FROST_LEVEL };
         settings.dock_radius = if settings.dock_radius.is_finite() { settings.dock_radius.clamp(8.0, 34.0) } else { 22.0 };
         settings.glass_refraction = if settings.glass_refraction.is_finite() { settings.glass_refraction.clamp(0.5, 2.0) } else { 1.0 };
@@ -456,14 +461,16 @@ mod tests {
         let (s, changed) = Settings::parse(r#"{"theme":"liquid-glass","taskbarMode":"auto_hide"}"#);
         assert!(changed);
         assert_eq!(s.taskbar_mode, "completely_hidden");
-        // An explicit "native" (e.g. after the emergency hotkey) is never overridden.
-        let (s, _) = Settings::parse(r#"{"taskbarMode":"native"}"#);
-        assert_eq!(s.taskbar_mode, "native");
-        // A current document keeps whatever the user picked, including auto-hide.
-        let current = serde_json::to_string(&Settings { taskbar_mode: "auto_hide".into(), ..Settings::default() }).unwrap();
-        let (s, changed) = Settings::parse(&current);
-        assert!(!changed);
-        assert_eq!(s.taskbar_mode, "auto_hide");
+        // Revision 8 hides it for everyone once, an older "native" included.
+        let (s, _) = Settings::parse(r#"{"schema":7,"taskbarMode":"native"}"#);
+        assert_eq!(s.taskbar_mode, "completely_hidden");
+        // A current document keeps whatever the user picked, auto-hide and native (emergency hotkey) included.
+        for mode in ["auto_hide", "native"] {
+            let current = serde_json::to_string(&Settings { taskbar_mode: mode.into(), ..Settings::default() }).unwrap();
+            let (s, changed) = Settings::parse(&current);
+            assert!(!changed);
+            assert_eq!(s.taskbar_mode, mode);
+        }
     }
 
     #[test]
@@ -521,7 +528,7 @@ mod tests {
         let (s, _) = Settings::parse(r#"{"schema":5,"glassFrostLevel":0.45}"#);
         assert_eq!(s.glass_frost_level, 0.45);
         // A current document keeps its level (clamped) and theme.
-        let (s, changed) = Settings::parse(r#"{"schema":7,"theme":"midnight","glassFrostLevel":3.0}"#);
+        let (s, changed) = Settings::parse(r#"{"schema":8,"theme":"midnight","glassFrostLevel":3.0}"#);
         assert!(!changed);
         assert_eq!((s.theme.as_str(), s.glass_frost_level), ("midnight", 1.0));
         assert!(!s.uses_glass_capture());
