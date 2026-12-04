@@ -144,8 +144,9 @@ export function formatNumericDate(date: Date): string {
   return date.toLocaleDateString(getLocale(), { month: "numeric", day: "numeric", year: "numeric" });
 }
 
+/** Full date + time to the minute (the clock tile's tooltip refreshes once a minute: no stale seconds). */
 export function formatDateTime(date: Date): string {
-  return date.toLocaleString(getLocale());
+  return date.toLocaleString(getLocale(), { dateStyle: "full", timeStyle: "short" });
 }
 
 export function relativeDayWord(date: Date, now = new Date()): "today" | "tomorrow" | null {
@@ -184,17 +185,19 @@ export function formatRelativeDay(date: Date, now = new Date()): string {
 /** "In 5 min" / "Dans 5 min", "In 2h 10m", "Now", "Started 3 min ago" */
 /** `short` drops the "In" / "Dans" prefix for 1x1 cards: "5 min", "2h 10m". */
 export function formatCountdown(minutes: number, short = false): string {
+  // Whole minutes rounded up once, then split: rounding the remainder alone printed « 1h 60m » at 119.6 min.
+  const total = Math.ceil(minutes);
   if (short && minutes > 0) {
-    if (minutes < 60) return `${Math.max(1, Math.ceil(minutes))} min`;
-    const hours = Math.floor(minutes / 60);
-    if (hours < 24) return `${hours}h ${Math.round(minutes % 60).toString().padStart(2, "0")}m`;
+    if (minutes < 60) return `${Math.max(1, total)} min`;
+    const hours = Math.floor(total / 60);
+    if (hours < 24) return `${hours}h ${(total % 60).toString().padStart(2, "0")}m`;
     return `${Math.round(hours / 24)} ${t("fmt.unitDay")}`;
   }
   if (minutes <= 0 && minutes > -1) return t("fmt.now");
   if (minutes < 0) return t("fmt.startedAgo", { n: Math.round(-minutes) });
-  if (minutes < 60) return t("fmt.inMinutes", { n: Math.max(1, Math.ceil(minutes)) });
-  const h = Math.floor(minutes / 60);
-  const m = Math.round(minutes % 60);
+  if (minutes < 60) return t("fmt.inMinutes", { n: Math.max(1, total) });
+  const h = Math.floor(total / 60);
+  const m = total % 60;
   if (h < 24) return m > 0 ? t("fmt.inHoursMinutes", { h, m: getLang() === "fr" ? m.toString().padStart(2, "0") : m }) : t("fmt.inHours", { h });
   return t("fmt.inDays", { d: Math.round(h / 24) });
 }

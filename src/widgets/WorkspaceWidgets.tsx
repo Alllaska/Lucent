@@ -1,6 +1,6 @@
 // « Bureaux virtuels » (Task View desktops: dots, click to switch, wheel to step, new desktop) and
 // « Étagère » (a file shelf: drop files from Explorer on the tile, copy them back out to paste anywhere).
-// The shelf only keeps paths in WinGlass's database: files are never moved, copied or deleted by it.
+// The shelf only keeps paths in Lucent's database: files are never moved, copied or deleted by it.
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { Check, ClipboardCopy, ExternalLink, File, Folder, Inbox, Layers, Plus, Trash2, X } from "lucide-react";
@@ -9,7 +9,7 @@ import { Popover, WidgetCard } from "../components/ui";
 import { useI18n } from "../i18n";
 import { usePolled } from "../lib/hooks";
 import { errorMessage, ipc } from "../lib/ipc";
-import type { Desktops, ShelfItem, WidgetProps } from "../types/winglass";
+import type { Desktops, ShelfItem, WidgetProps } from "../types/lucent";
 
 const SAMPLE_DESKTOPS: Desktops = { names: ["", "Dev", ""], current: 1 };
 const MAX_DOTS = 9;

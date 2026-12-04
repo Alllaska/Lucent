@@ -273,7 +273,7 @@ impl Funnel {
             let instance = GetModuleHandleW(None).ok()?;
             CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                w!("WinGlassGenie"),
+                w!("LucentGenie"),
                 w!(""),
                 WS_POPUP,
                 l,
@@ -304,35 +304,73 @@ impl Funnel {
         let (ox, oy) = (self.origin.0 as f32, self.origin.1 as f32);
         let buf = unsafe { std::slice::from_raw_parts_mut(self.dib.bits, (w * h) as usize) };
         let (prev_t, prev_b) = self.drawn.get();
-        for row in prev_t.max(0)..prev_b.min(h) {
-            buf[(row * w) as usize..((row + 1) * w) as usize].fill(0);
-        }
         let shape = Shape::at(self.win, self.icon, p);
-        let base = &self.snap.levels[0];
-        let (mut top, mut bottom) = (h, 0);
-        if let Some((span_t, span_b)) = span(&shape) {
-            // Source rows per screen row (the whole window is squeezed into / stretched over the span).
-            let squeeze_v = base.h as f32 / (span_b - span_t);
-            let rows = ((span_t - oy).floor() as i32).max(0)..((span_b - oy).ceil() as i32).min(h);
-            for row in rows {
-                let y = oy + row as f32;
-                // Top / bottom edges: the part of this pixel row inside the funnel.
-                let cover_y = ((y + 1.0).min(span_b) - y.max(span_t)).clamp(0.0, 1.0);
-                if cover_y <= 0.0 {
-                    continue;
-                }
-                let Some((v, l, r)) = row_of(&shape, (y + 0.5).clamp(span_t + 1e-3, span_b - 1e-3)) else { continue };
-                let (l, r) = (l - ox, r - ox);
-                if r - l < 0.25 {
-                    continue;
-                }
-                top = top.min(row);
-                bottom = bottom.max(row + 1);
-                let squeeze_h = base.w as f32 / (r - l);
-                let line = &mut buf[(row * w) as usize..((row + 1) * w) as usize];
-                draw_row(&self.snap, line, v, l, r, squeeze_h.max(squeeze_v), cover_y);
+        let snap: &Snap = &self.snap;
+        let base = &snap.levels[0];
+        let span = span(&shape);
+        // Rows to draw this frame; every row in [lo, hi) is either cleared (drawn last frame) or drawn.
+        let (draw_t, draw_b) = span.map_or((0, 0), |(t, b)| (((t - oy).floor() as i32).max(0), ((b - oy).ceil() as i32).min(h)));
+        let (lo, hi) = (prev_t.max(0).min(draw_t), prev_b.min(h).max(draw_b));
+        // One screen row: cleared if it was drawn last frame, then drawn if the funnel covers it.
+        let do_row = |row: i32, line: &mut [u32]| -> bool {
+            if row >= prev_t && row < prev_b {
+                line.fill(0);
             }
-        }
+            let Some((span_t, span_b)) = span else { return false };
+            if row < draw_t || row >= draw_b {
+                return false;
+            }
+            let y = oy + row as f32;
+            // Top / bottom edges: the part of this pixel row inside the funnel.
+            let cover_y = ((y + 1.0).min(span_b) - y.max(span_t)).clamp(0.0, 1.0);
+            if cover_y <= 0.0 {
+                return false;
+            }
+            let Some((v, l, r)) = row_of(&shape, (y + 0.5).clamp(span_t + 1e-3, span_b - 1e-3)) else { return false };
+            let (l, r) = (l - ox, r - ox);
+            if r - l < 0.25 {
+                return false;
+            }
+            // Source px per screen px, across and down (the whole window is squeezed into the span).
+            let squeeze = (base.w as f32 / (r - l)).max(base.h as f32 / (span_b - span_t));
+            draw_row(snap, line, v, l, r, squeeze, cover_y);
+            true
+        };
+        // Rows are independent: split them over the cores (a 1440p frame is ~3.7 M bilinear pixels).
+        let (top, bottom) = if hi > lo {
+            let rows = (hi - lo) as usize;
+            let threads = workers().min(rows * w as usize / 150_000).max(1);
+            let per = rows.div_ceil(threads);
+            let band = &mut buf[(lo * w) as usize..(hi * w) as usize];
+            let run = |first: i32, chunk: &mut [u32]| {
+                let (mut t, mut b) = (h, 0);
+                for (k, line) in chunk.chunks_exact_mut(w as usize).enumerate() {
+                    let row = first + k as i32;
+                    if do_row(row, line) {
+                        t = t.min(row);
+                        b = b.max(row + 1);
+                    }
+                }
+                (t, b)
+            };
+            if threads == 1 {
+                run(lo, band)
+            } else {
+                std::thread::scope(|s| {
+                    let jobs: Vec<_> = band
+                        .chunks_mut(per * w as usize)
+                        .enumerate()
+                        .map(|(i, chunk)| {
+                            let run = &run;
+                            s.spawn(move || run(lo + (i * per) as i32, chunk))
+                        })
+                        .collect();
+                    jobs.into_iter().filter_map(|j| j.join().ok()).fold((h, 0), |(t, b), (ct, cb)| (t.min(ct), b.max(cb)))
+                })
+            }
+        } else {
+            (h, 0)
+        };
         self.drawn.set((top, bottom.max(top)));
         let dirty = RECT { left: 0, top: prev_t.min(top).max(0), right: w, bottom: prev_b.max(bottom).min(h) };
         self.present(opacity(p), (dirty.bottom > dirty.top).then_some(dirty));
@@ -422,7 +460,7 @@ pub fn preview(area: Rf, icon: Rf) {
     if RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
-    let spawned = std::thread::Builder::new().name("winglass-genie-preview".into()).spawn(move || {
+    let spawned = std::thread::Builder::new().name("lucent-genie-preview".into()).spawn(move || {
         unsafe {
             use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
@@ -443,6 +481,13 @@ pub fn preview(area: Rf, icon: Rf) {
     if spawned.is_err() {
         RUNNING.store(false, Ordering::SeqCst);
     }
+}
+
+/// Threads a frame may use: the cores minus one for the game / app in front, at most 8.
+fn workers() -> usize {
+    static N: Lazy<usize> =
+        Lazy::new(|| std::thread::available_parallelism().map_or(1, |n| n.get().saturating_sub(1).clamp(1, 8)));
+    *N
 }
 
 fn premultiply(px: u32, a: f32) -> u32 {
@@ -582,22 +627,22 @@ mod live {
         }
     }
 
-    /// Funnel on a throw-away window. `WINGLASS_LIVE_X` = left edge of the screen to draw on (second
+    /// Funnel on a throw-away window. `LUCENT_LIVE_X` = left edge of the screen to draw on (second
     /// screen: -2560). Slow motion (3 s) with the per-frame cost printed.
     #[test]
     #[ignore = "draws on the real desktop"]
     fn live_funnel() {
-        let x0: i32 = std::env::var("WINGLASS_LIVE_X").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        let x0: i32 = std::env::var("LUCENT_LIVE_X").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         unsafe {
             let instance = GetModuleHandleW(None).unwrap();
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(proc_),
                 hInstance: instance.into(),
-                lpszClassName: w!("WinGlassFunnelTest"),
+                lpszClassName: w!("LucentFunnelTest"),
                 hbrBackground: HBRUSH((COLOR_HIGHLIGHT.0 + 1) as usize as *mut core::ffi::c_void),
                 ..Default::default()
             });
-            let hwnd = CreateWindowExW(WS_EX_NOACTIVATE, w!("WinGlassFunnelTest"), w!("Funnel test"), WS_OVERLAPPEDWINDOW, x0 + 640, 200, 1280, 800, None, None, Some(instance.into()), None).unwrap();
+            let hwnd = CreateWindowExW(WS_EX_NOACTIVATE, w!("LucentFunnelTest"), w!("Funnel test"), WS_OVERLAPPEDWINDOW, x0 + 640, 200, 1280, 800, None, None, Some(instance.into()), None).unwrap();
             // Never activated: the user may be playing on the main screen.
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             pump(800);
@@ -617,8 +662,8 @@ mod live {
                 cost += t.elapsed();
                 frames += 1;
                 let _ = windows::Win32::Graphics::Dwm::DwmFlush();
-                // Two stills (mid-flight) for a visual check, when WINGLASS_LIVE_PNG names a folder.
-                if let Ok(dir) = std::env::var("WINGLASS_LIVE_PNG") {
+                // Two stills (mid-flight) for a visual check, when LUCENT_LIVE_PNG names a folder.
+                if let Ok(dir) = std::env::var("LUCENT_LIVE_PNG") {
                     for (i, at) in [1.2f32, 1.9].iter().enumerate() {
                         let k = start.elapsed().as_secs_f32();
                         if k >= *at && k < at + 0.012 {

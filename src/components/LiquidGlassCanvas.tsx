@@ -12,7 +12,7 @@
 //           diamonds). The deepest pyramid level is read back (a few dozen texels) for the mean
 //           luminance behind the pill, eased over ~300ms.
 //   pass 2  composite, all from one deformed SDF `d` so rim, bevel, glint and shadow stay cohesive:
-//             · curved meniscus: an 18px convex bevel, height h = sqrt(1 − (1 − s)²); UVs bend
+//             · curved meniscus: a 26px convex bevel, height h = sqrt(1 − (1 − s)²); UVs bend
 //               inward along −∇d by (1 − h)^1.85 · refraction, so desktop lines bow and wrap round
 //               the capsule edge while the flat centre stays undistorted. The rim looks through the
 //               barely blurred first pyramid level (clear glass), the flat through the frost.
@@ -32,7 +32,8 @@
 import { convertFileSrc } from "@tauri-apps/api/core";
 import { useEffect, useRef } from "react";
 import { brightDiffusion, type FrostPreset } from "../engine/ThemeEngine";
-import { subscribe } from "../lib/ipc";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { isExtraDock, subscribe } from "../lib/ipc";
 import { MAG_HEADROOM, getGlassHover, onGlassHover } from "../lib/magnify";
 
 /** Transparent CSS px around the pill inside the canvas: bulge, stretch and drop shadow room. */
@@ -121,7 +122,8 @@ uniform vec4 u_inner;         // pill rect inside the captured frame: xy = offse
 uniform float u_refract;      // inward rim displacement, device px
 uniform float u_clarity;      // 0..1, sharp desktop share at the rim
 uniform float u_rim;          // specular strength
-uniform float u_pure;         // 1 = pure black body (Pure OLED Black)
+uniform float u_pure;         // 1 = flat body in u_body (Pure OLED Black, the matte app-icon themes)
+uniform vec3 u_body;          // the solid theme's surface colour (black when not solid)
 uniform float u_vibrancy;     // saturation boost
 uniform float u_lum;          // eased mean luminance behind the pill, 0..1
 uniform float u_hoverActive;  // 0..1 envelope
@@ -199,8 +201,8 @@ void main() {
   float prox = u_hoverActive * exp(-0.5 * dxc * dxc / (sigma() * sigma()));
   vec2 puv = (p + hp) / pill_size;
 
-  // Curved meniscus: glass height rises from 0 at the rim to 1 on the flat, 18px in.
-  float s = clamp(-d / (18.0 * u_dpr), 0.0, 1.0);
+  // Curved meniscus: glass height rises from 0 at the rim to 1 on the flat, 26px in.
+  float s = clamp(-d / (26.0 * u_dpr), 0.0, 1.0);
   float h = sqrt(max(0.0, 1.0 - (1.0 - s) * (1.0 - s)));
   float rimF = 1.0 - h;
   float bend = pow(rimF, 1.85);
@@ -293,7 +295,7 @@ void main() {
   col = mix(col, u_amb[1], ambLayer(puv, 0.52, 0.30) * u_ambientMix);
   col = mix(col, u_amb[0], ambLayer(puv, 0.10, 0.40) * u_ambientMix);
 
-  col = mix(col, vec3(0.0), u_pure);
+  col = mix(col, u_body, u_pure);
   float alpha = 1.0 - smoothstep(-0.75 * u_dpr, 0.75 * u_dpr, d);
   // Drop shadow cast by the same deformed capsule (light from above), premultiplied black.
   // Two layers like a real object on a surface: a tight contact shadow for separation and a wide,
@@ -375,6 +377,8 @@ class GlassRenderer {
   private srcH = 0;
   /** Pill rect inside the source frame, in source pixels (top-left origin). */
   private inner: [number, number, number, number] = [0, 0, 0, 0];
+  /** What `pure` paints: the solid surface colour, 0..1 sRGB, exact (no vibrancy, veil or rim on top). */
+  body: [number, number, number] = [0, 0, 0];
   /** `levels` downsample targets, `levels - 1` upsample targets, then two half-res Gaussian targets. */
   private chain: Target[] = [];
   private chainKey = "";
@@ -492,11 +496,13 @@ class GlassRenderer {
     for (let i = 0; i < levels; i++) {
       const target = this.chain[i];
       this.pass(this.down, input, inW, inH, target, frost.offset, i === 0);
+      // Luminance from a level every preset has (levels >= 2): read from the deepest one, it followed the
+      // blur that `brightDiffusion` picks from it, and the bar looped between clear and frosted over apps.
+      if (i === 1) this.measureLuminance(target);
       input = target.tex;
       inW = target.w;
       inH = target.h;
     }
-    this.measureLuminance(this.chain[levels - 1]);
     // …and back up to half resolution.
     const pyramid = 2 * levels - 1;
     for (let i = levels; i < pyramid; i++) {
@@ -527,7 +533,7 @@ class GlassRenderer {
     return input;
   }
 
-  /** Mean luminance of the pill area from the deepest (tiny) pyramid level: one small readback per new frame. */
+  /** Mean luminance of the pill area from the second (quarter-size) pyramid level: one small readback per new frame. */
   private measureLuminance(t: Target): void {
     const gl = this.gl;
     const size = t.w * t.h * 4;
@@ -588,6 +594,7 @@ class GlassRenderer {
     gl.uniform1f(u("u_clarity"), frost.clarity);
     gl.uniform1f(u("u_rim"), frost.rim);
     gl.uniform1f(u("u_pure"), frost.pure ?? 0);
+    gl.uniform3f(u("u_body"), ...this.body);
     gl.uniform1f(u("u_vibrancy"), frost.vibrancy);
     gl.uniform1f(u("u_lum"), Math.max(0, lum));
     gl.uniform1f(u("u_hoverActive"), hover.active * this.bulge);
@@ -630,6 +637,8 @@ class GlassRenderer {
 }
 
 const CAPTURE_URL = convertFileSrc("capture", "glass");
+/** Extra docks (`dock-1`…) read their own screen's capture. */
+const CAPTURE_DOCK = isExtraDock ? `&dock=${encodeURIComponent(getCurrentWindow().label)}` : "";
 
 /** `X-Inner: x,y,w,h`, the pill inside the frame; the whole frame when absent or malformed. */
 function parseInner(header: string | null, width: number, height: number): [number, number, number, number] {
@@ -732,7 +741,7 @@ export function LiquidGlassCanvas(props: {
     try {
       renderer = new GlassRenderer(canvas);
     } catch (err) {
-      console.warn("[winglass] liquid glass disabled:", err);
+      console.warn("[lucent] liquid glass disabled:", err);
       activeCb.current(false);
       return;
     }
@@ -815,7 +824,7 @@ export function LiquidGlassCanvas(props: {
       inflight = true;
       const seq = wanted;
       try {
-        const resp = await fetch(`${CAPTURE_URL}?t=${seq}`, { cache: "no-store" });
+        const resp = await fetch(`${CAPTURE_URL}?t=${seq}${CAPTURE_DOCK}`, { cache: "no-store" });
         if (resp.status === 200) {
           const w = Number(resp.headers.get("X-Width"));
           const h = Number(resp.headers.get("X-Height"));
@@ -827,27 +836,30 @@ export function LiquidGlassCanvas(props: {
         }
         fetched = seq;
       } catch (err) {
-        console.warn("[winglass] glass frame fetch failed", err);
+        console.warn("[lucent] glass frame fetch failed", err);
       } finally {
         inflight = false;
         if (wanted !== fetched) void pull();
       }
     };
 
-    const resize = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const rect = canvas.getBoundingClientRect();
-      const w = Math.max(1, Math.round(rect.width * dpr));
-      const h = Math.max(1, Math.round(rect.height * dpr));
+    // Device-pixel layout size: unlike getBoundingClientRect it ignores the pill's slide-away scale (0.94), which
+    // left the buffer under-resolved after a reveal, and it also fires when the dock moves to a screen of another scale.
+    const resize = (entries: ResizeObserverEntry[]) => {
+      const box = entries[entries.length - 1]?.devicePixelContentBoxSize?.[0];
+      if (!box) return;
+      const w = Math.max(1, Math.round(box.inlineSize));
+      const h = Math.max(1, Math.round(box.blockSize));
       if (canvas.width !== w || canvas.height !== h) {
         canvas.width = w;
         canvas.height = h;
-        scheduleDraw();
+        // Resizing clears the buffer: repaint before this frame is shown (an rAF draw left the bar transparent for one).
+        if (raf) cancelAnimationFrame(raf);
+        draw(performance.now());
       }
     };
     const ro = new ResizeObserver(resize);
-    ro.observe(canvas);
-    resize();
+    ro.observe(canvas, { box: "device-pixel-content-box" });
 
     // Cursor droplet: composite-only redraws, one per animation frame at most.
     const offHover = onGlassHover(() => {
@@ -888,6 +900,7 @@ export function LiquidGlassCanvas(props: {
     const renderer = rendererRef.current;
     if (!solid || !renderer) return;
     const [r, g, b] = cssRgb(solid);
+    renderer.body = [r, g, b];
     const w = 32;
     const h = 16;
     const px = new Uint8Array(w * h * 4);

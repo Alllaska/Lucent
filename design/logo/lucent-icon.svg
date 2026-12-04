@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <title>Lucent</title>
+  <!-- Liquid-Glass Capsule: vector twin of the app icon (raster master: design/logo/lucent-icon-1024.png,
+       every size generated with `npx tauri icon design/logo/lucent-icon-1024.png`). -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.15" y2="1">
+      <stop offset="0" stop-color="#f8f5f1"/>
+      <stop offset="1" stop-color="#ece5dd"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.62"/>
+      <stop offset="0.5" stop-color="#f6f1ec" stop-opacity="0.30"/>
+      <stop offset="1" stop-color="#efe7df" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.5" stop-color="#cfcad8"/>
+      <stop offset="1" stop-color="#d9b9a6"/>
+    </linearGradient>
+    <linearGradient id="prism" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0.12" stop-color="#ffb980" stop-opacity="0"/>
+      <stop offset="0.5" stop-color="#ffe2a8" stop-opacity="0.95"/>
+      <stop offset="0.88" stop-color="#a9dcff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-60%" width="140%" height="220%">
+      <feGaussianBlur stdDeviation="22"/>
+    </filter>
+  </defs>
+  <rect x="16" y="16" width="992" height="992" rx="218" fill="url(#tile)"/>
+  <rect x="17.5" y="17.5" width="989" height="989" rx="216.5" fill="none" stroke="#000" stroke-opacity="0.07" stroke-width="3"/>
+  <!-- Soft contact shadow under the floating capsule. -->
+  <rect x="170" y="420" width="684" height="330" rx="165" fill="#6b5a4c" fill-opacity="0.16" filter="url(#soft)"/>
+  <!-- The capsule: refractive body, rim, inner lens ring, top highlight, warm prism along the lower edge. -->
+  <rect x="124" y="336" width="776" height="388" rx="194" fill="url(#body)" stroke="url(#rim)" stroke-width="12"/>
+  <rect x="166" y="378" width="692" height="304" rx="152" fill="none" stroke="#ffffff" stroke-opacity="0.75" stroke-width="5"/>
+  <rect x="210" y="372" width="604" height="92" rx="46" fill="#ffffff" fill-opacity="0.38"/>
+  <path d="M300 718H724" stroke="url(#prism)" stroke-width="10" stroke-linecap="round"/>
+</svg>

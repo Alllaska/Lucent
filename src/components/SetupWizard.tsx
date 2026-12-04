@@ -8,14 +8,14 @@
 import { AppWindow, Droplet, Gamepad2, Music } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { LiquidGlassToggle } from "./LiquidGlassToggle";
-import { GLASS_TINTS, GLASS_TINT_ORDER, SIZES, SIZE_ORDER } from "../engine/ThemeEngine";
+import { appIconUrl, GLASS_TINTS, GLASS_TINT_ORDER, SIZES, SIZE_ORDER } from "../engine/ThemeEngine";
 import { I18nProvider, LANGUAGES, useI18n, type TranslationKey } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { ipc } from "../lib/ipc";
-import type { Language, Settings, WindowAnimationStyle } from "../types/winglass";
+import type { Language, Settings, WindowAnimationStyle } from "../types/lucent";
 
 const STEPS = 4;
-const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "pt", "de", "nl", "it", "ru", "tr", "ar", "ja", "ko", "zh"];
+const LANGUAGE_ORDER: Language[] = ["en", "fr", "es", "pt", "de", "nl", "it", "ru", "tr", "ar", "fa", "ja", "ko", "zh"];
 const MOTIONS: Exclude<WindowAnimationStyle, "none">[] = ["genie", "pop", "glide"];
 const HEADS: Array<[TranslationKey, TranslationKey]> = [
   ["setup.lang.title", "setup.lang.subtitle"],
@@ -79,9 +79,9 @@ function Wizard({ s, onLanguage }: { s: Settings; onLanguage: (id: Language) => 
     <div className="flex h-full w-full p-3">
       <main className="lb-glass-rim relative flex h-full w-full flex-col overflow-hidden rounded-[32px] px-8 pb-6 pt-5" style={cardStyle}>
         <header data-tauri-drag-region className="flex items-center gap-2">
-          <img src="/favicon.svg" alt="" width={24} height={24} className="rounded-[7px]" draggable={false} />
+          <img src={appIconUrl(s.theme)} alt="" width={24} height={24} className="rounded-[7px]" draggable={false} />
           <span data-tauri-drag-region className="flex-1 text-[14px] font-bold tracking-tight">
-            WinGlass
+            Lucent
           </span>
           <span className="text-[11.5px] font-semibold tabular-nums lb-muted">
             {step + 1} / {STEPS}

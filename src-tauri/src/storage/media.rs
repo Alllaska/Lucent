@@ -1,5 +1,5 @@
 //! « Cadre image » files: GIF / PNG / JPEG / WebP the user picked, copied into
-//! `%APPDATA%\winglass\widget_media\` and served read-only as `wgmedia://localhost/<name>`
+//! `%APPDATA%\lucent\widget_media\` and served read-only as `wgmedia://localhost/<name>`
 //! (SQLite only keeps the file name, never the bytes).
 
 use std::path::PathBuf;
@@ -93,10 +93,10 @@ mod tests {
     fn only_our_own_file_names_are_served() {
         assert!(valid_name("frame-1764512345678901.gif"));
         assert!(valid_name("frame-1.webp"));
-        for bad in ["../winglass.db", "frame-1.exe", "frame-.gif", "frame-1/../x.gif", "x.gif", "frame-12a.png", r"..\frame-1.gif"] {
+        for bad in ["../lucent.db", "frame-1.exe", "frame-.gif", "frame-1/../x.gif", "x.gif", "frame-12a.png", r"..\frame-1.gif"] {
             assert!(!valid_name(bad), "{bad}");
         }
-        assert_eq!(response("/../winglass.db").status(), StatusCode::NOT_FOUND);
+        assert_eq!(response("/../lucent.db").status(), StatusCode::NOT_FOUND);
     }
 
     #[test]

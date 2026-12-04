@@ -8,7 +8,7 @@ import { Popover, WidgetCard } from "../components/ui";
 import { useI18n, type Translate } from "../i18n";
 import { formatRelativeDay, formatTime } from "../lib/format";
 import { errorMessage, ipc, subscribe } from "../lib/ipc";
-import type { ClipItem, WidgetProps } from "../types/winglass";
+import type { ClipItem, WidgetProps } from "../types/lucent";
 
 function sampleClips(t: Translate): ClipItem[] {
   const now = Date.now();
@@ -23,7 +23,7 @@ function sampleClips(t: Translate): ClipItem[] {
     pinned,
     at: now - minutesAgo * 60_000,
   });
-  return [text(1, t("clipboard.sample"), 2), text(2, "npm run tauri dev", 14), text(3, "https://github.com/Ayoub-Yone/WinGlass", 60, true)];
+  return [text(1, t("clipboard.sample"), 2), text(2, "npm run tauri dev", 14), text(3, "https://github.com/Ayoub-Yone/Lucent", 60, true)];
 }
 
 /** Live list: first call starts the backend listener, then `clipboard:changed` keeps it current. */

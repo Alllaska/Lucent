@@ -53,7 +53,7 @@ static CACHE: Lazy<Mutex<HashMap<String, ProviderResult>>> = Lazy::new(|| Mutex:
 pub(crate) static CLIENT: Lazy<Client> = Lazy::new(|| {
     Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent(concat!("WinGlass/", env!("CARGO_PKG_VERSION"), " (Windows)"))
+        .user_agent(concat!("Lucent/", env!("CARGO_PKG_VERSION"), " (Windows)"))
         .build()
         .expect("build HTTP client")
 });
@@ -252,6 +252,25 @@ async fn fetch_chatgpt(ctx: &Ctx) -> R<Outcome> {
     Ok(Outcome::Data(json!({ "provider": "ChatGPT", "plan": plan, "tiers": tiers })))
 }
 
+const GEMINI_NO_PROJECT: &str = "Google has not set up Gemini Code Assist for this account yet: run `gemini` once and send it a message, then refresh. Work or school accounts also need a Google Cloud project id (paste it below).";
+
+/// `cloudaicompanionProject` from loadCodeAssist: a plain id, or `{ "id": ... }` in newer answers.
+fn code_assist_project(load: &Value) -> Option<String> {
+    let p = load.get("cloudaicompanionProject")?;
+    p.as_str().or_else(|| p.get("id").and_then(|i| i.as_str())).filter(|s| !s.is_empty()).map(String::from)
+}
+
+/// Google's raw 403 ("You do not have a valid license of this product") as something a user can act on.
+fn gemini_error(e: String) -> String {
+    if e.starts_with("HTTP 403") && (e.contains("license") || e.contains("PERMISSION_DENIED") || e.contains("project")) {
+        GEMINI_NO_PROJECT.into()
+    } else if e.starts_with("HTTP 401") {
+        "Gemini sign-in expired: click « Sign in with Gemini » again".into()
+    } else {
+        e
+    }
+}
+
 async fn fetch_gemini(ctx: &Ctx) -> R<Outcome> {
     let mut token = ctx.secret("gemini_oauth_token");
     if token.is_none() && ctx.settings.providers.use_local_cli_credentials {
@@ -266,25 +285,34 @@ async fn fetch_gemini(ctx: &Ctx) -> R<Outcome> {
     let Some(token) = token else {
         return Ok(Outcome::Unconfigured("Sign in with Gemini (or add an OAuth token) in Settings › Accounts".into()));
     };
-    let mut project = ctx.secret("gemini_project_id");
-    if project.is_none() {
-        let load = send_json(
-            CLIENT
-                .post("https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist")
-                .bearer_auth(&token)
-                .json(&json!({ "metadata": { "ideType": "IDE_UNSPECIFIED", "platform": "PLATFORM_UNSPECIFIED", "pluginType": "GEMINI" } })),
-        )
-        .await?;
-        project = load.get("cloudaicompanionProject").and_then(|p| p.as_str()).map(String::from);
+    // Same project lookup as the Gemini CLI: the pasted id, then GOOGLE_CLOUD_PROJECT (work / school
+    // accounts need one), then the project Google set up for the account (loadCodeAssist).
+    let mut project = ctx
+        .secret("gemini_project_id")
+        .or_else(|| std::env::var("GOOGLE_CLOUD_PROJECT").ok())
+        .or_else(|| std::env::var("GOOGLE_CLOUD_PROJECT_ID").ok())
+        .filter(|p| !p.trim().is_empty());
+    let mut metadata = json!({ "ideType": "IDE_UNSPECIFIED", "platform": "PLATFORM_UNSPECIFIED", "pluginType": "GEMINI" });
+    let mut load_body = json!({ "metadata": metadata });
+    if let Some(p) = &project {
+        metadata["duetProject"] = json!(p);
+        load_body = json!({ "cloudaicompanionProject": p, "metadata": metadata });
     }
-    let body = match &project {
-        Some(p) => json!({ "project": p }),
-        None => json!({}),
+    let load = send_json(CLIENT.post("https://cloudcode-pa.googleapis.com/v1internal:loadCodeAssist").bearer_auth(&token).json(&load_body))
+        .await
+        .map_err(gemini_error)?;
+    if project.is_none() {
+        project = code_assist_project(&load);
+    }
+    // Without a project the quota call answers 403 "no valid license": say what to do instead.
+    let Some(project) = project else {
+        return Err(GEMINI_NO_PROJECT.into());
     };
     let v = send_json(
-        CLIENT.post("https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota").bearer_auth(&token).json(&body),
+        CLIENT.post("https://cloudcode-pa.googleapis.com/v1internal:retrieveUserQuota").bearer_auth(&token).json(&json!({ "project": project })),
     )
-    .await?;
+    .await
+    .map_err(gemini_error)?;
     let buckets = v.get("buckets").and_then(|b| b.as_array()).cloned().unwrap_or_default();
     let mut best: HashMap<&str, (f64, Option<String>)> = HashMap::new();
     for b in &buckets {
@@ -1099,10 +1127,10 @@ fn simulate(id: &str, settings: &Settings) -> Option<Value> {
         "dodo" => sim_revenue("Dodo Payments", 1180.0, goal),
         "datafast" => sim_revenue("DataFast", 2980.0, goal),
         "gmail" => json!({ "unread": 4, "today": 9, "account": "you@example.com" }),
-        "x" => json!({ "followers": 12480 + (wave(900.0, 0.0) * 8.0) as i64, "deltaToday": 37, "handle": "@winglass", "metric": "followers" }),
-        "youtube" => json!({ "followers": 48210, "deltaToday": 112, "handle": "winglass", "metric": "subscribers" }),
-        "instagram" => json!({ "followers": 9031, "deltaToday": 14, "handle": "@winglass", "metric": "followers" }),
-        "tiktok" => json!({ "followers": 23640, "deltaToday": 85, "handle": "@winglass", "metric": "followers" }),
+        "x" => json!({ "followers": 12480 + (wave(900.0, 0.0) * 8.0) as i64, "deltaToday": 37, "handle": "@lucent", "metric": "followers" }),
+        "youtube" => json!({ "followers": 48210, "deltaToday": 112, "handle": "lucent", "metric": "subscribers" }),
+        "instagram" => json!({ "followers": 9031, "deltaToday": 14, "handle": "@lucent", "metric": "followers" }),
+        "tiktok" => json!({ "followers": 23640, "deltaToday": 85, "handle": "@lucent", "metric": "followers" }),
         "github" => {
             let weeks: Vec<Vec<f64>> = (0..52)
                 .map(|w| (0..7).map(|d| {
@@ -1114,7 +1142,7 @@ fn simulate(id: &str, settings: &Settings) -> Option<Value> {
             let total: f64 = weeks.iter().flatten().sum();
             json!({ "login": "octocat", "weeks": weeks, "total": total, "notifications": 7, "notificationsMore": false })
         }
-        "leetcode" => json!({ "username": "winglass", "solved": 412, "easy": 160, "medium": 210, "hard": 42, "streak": 14, "maxStreak": 61 }),
+        "leetcode" => json!({ "username": "lucent", "solved": 412, "easy": 160, "medium": 210, "hard": 42, "streak": 14, "maxStreak": 61 }),
         "api_counter" => json!({ "value": 128400 + (Utc::now().timestamp() % 3600), "deltaToday": 2314, "label": settings.providers.api_counter_label }),
         "weather" => {
             let now = Local::now();
@@ -1220,7 +1248,7 @@ pub async fn refresh(app: &AppHandle, id: &str) -> ProviderResult {
 }
 
 /// Sequential on purpose: unconfigured providers return instantly, and serial requests keep
-/// winglass a polite API citizen.
+/// lucent a polite API citizen.
 pub async fn refresh_all(app: &AppHandle) {
     for id in PROVIDERS {
         refresh(app, id).await;
@@ -1258,5 +1286,26 @@ mod tiktok_tests {
         assert_eq!(tiktok_followers(page), Some(162924512.0));
         assert_eq!(tiktok_followers(r#""stats":{"followerCount":9031,"#), Some(9031.0));
         assert_eq!(tiktok_followers(r#""statusCode":10221"#), None);
+    }
+}
+
+#[cfg(test)]
+mod gemini_tests {
+    use super::*;
+
+    #[test]
+    fn project_is_read_as_string_or_object() {
+        assert_eq!(code_assist_project(&json!({ "cloudaicompanionProject": "p-1" })).as_deref(), Some("p-1"));
+        assert_eq!(code_assist_project(&json!({ "cloudaicompanionProject": { "id": "p-2" } })).as_deref(), Some("p-2"));
+        assert_eq!(code_assist_project(&json!({ "currentTier": { "id": "free-tier" } })), None);
+        assert_eq!(code_assist_project(&json!({ "cloudaicompanionProject": "" })), None);
+    }
+
+    #[test]
+    fn license_403_becomes_a_readable_message() {
+        let raw = r#"HTTP 403: { "error": { "code": 403, "message": "You do not have a valid license of this product."#.to_string();
+        assert_eq!(gemini_error(raw), GEMINI_NO_PROJECT);
+        assert!(gemini_error("HTTP 401: x".into()).contains("Sign in"));
+        assert_eq!(gemini_error("network error: x".into()), "network error: x");
     }
 }

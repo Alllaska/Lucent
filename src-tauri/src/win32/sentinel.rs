@@ -47,7 +47,7 @@ pub enum SentinelEvent {
     TaskbarRecreated,
     /// A volume arrived or left (WM_DEVICECHANGE): the USB widget re-lists its drives.
     DevicesChanged,
-    /// The laptop panel's brightness changed outside WinGlass (Fn keys, Windows' slider), in percent.
+    /// The laptop panel's brightness changed outside Lucent (Fn keys, Windows' slider), in percent.
     BrightnessChanged(u32),
     ForegroundChanged(isize),
 }
@@ -60,7 +60,7 @@ static LAST_EXTERNAL_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
 /// Sentinel thread id (0 = not running), for `stop`.
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
 
-/// Last foreground window that does not belong to winglass.
+/// Last foreground window that does not belong to lucent.
 pub fn last_external_foreground() -> isize {
     LAST_EXTERNAL_FOREGROUND.load(Ordering::SeqCst)
 }
@@ -124,7 +124,7 @@ unsafe extern "system" fn foreground_hook(
     _thread: u32,
     _time: u32,
 ) {
-    // OBJID_WINDOW == 0; WINEVENT_SKIPOWNPROCESS already filters winglass's own windows.
+    // OBJID_WINDOW == 0; WINEVENT_SKIPOWNPROCESS already filters lucent's own windows.
     if id_object == 0 && !hwnd.is_invalid() {
         LAST_EXTERNAL_FOREGROUND.store(hwnd.0 as isize, Ordering::SeqCst);
         dispatch(SentinelEvent::ForegroundChanged(hwnd.0 as isize));
@@ -147,10 +147,10 @@ pub fn stop() {
 pub fn start(callback: Callback) {
     let _ = CALLBACK.set(callback);
     std::thread::Builder::new()
-        .name("winglass-sentinel".into())
+        .name("lucent-sentinel".into())
         .spawn(|| unsafe {
             let instance = GetModuleHandleW(None).unwrap_or_default();
-            let class_name = w!("WinGlassSentinelWindow");
+            let class_name = w!("LucentSentinelWindow");
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(wnd_proc),
                 hInstance: instance.into(),
@@ -167,7 +167,7 @@ pub fn start(callback: Callback) {
             let hwnd = match CreateWindowExW(
                 WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
                 class_name,
-                w!("winglass sentinel"),
+                w!("lucent sentinel"),
                 WS_POPUP,
                 -32000,
                 -32000,
@@ -180,7 +180,7 @@ pub fn start(callback: Callback) {
             ) {
                 Ok(h) => h,
                 Err(err) => {
-                    eprintln!("[winglass] sentinel window creation failed: {err}");
+                    eprintln!("[lucent] sentinel window creation failed: {err}");
                     return;
                 }
             };
@@ -194,7 +194,7 @@ pub fn start(callback: Callback) {
                 MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT,
                 u32::from(b'R'),
             ) {
-                eprintln!("[winglass] could not register Ctrl+Alt+Shift+R: {err}");
+                eprintln!("[lucent] could not register Ctrl+Alt+Shift+R: {err}");
             }
 
             // Out of context: Windows posts the event to this thread's queue, nothing is loaded

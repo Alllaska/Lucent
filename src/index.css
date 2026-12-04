@@ -108,6 +108,28 @@ textarea {
 .lb-noscroll {
   scrollbar-width: none;
 }
+
+/* Dock widget strip: a 20 px alpha fade on the end(s) still hiding widgets instead of a hard clip (Mode Clear
+   capsules showed it most). DockContainer sets `data-fade` from the scroll position; logical, so RTL fades left. */
+.lb-strip[data-fade] {
+  --fade-to: to right;
+  --fade-s: 0px;
+  --fade-e: 0px;
+  -webkit-mask-image: linear-gradient(var(--fade-to), #0000, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), #0000);
+  mask-image: linear-gradient(var(--fade-to), #0000, #000 var(--fade-s), #000 calc(100% - var(--fade-e)), #0000);
+}
+.lb-strip[data-fade~="start"] {
+  --fade-s: 20px;
+}
+.lb-strip[data-fade~="end"] {
+  --fade-e: 20px;
+}
+[dir="rtl"] .lb-strip[data-fade] {
+  --fade-to: to left;
+}
+.lb-pill[data-orient="vertical"] .lb-strip[data-fade] {
+  --fade-to: to bottom;
+}
 .lb-noscroll::-webkit-scrollbar {
   display: none;
 }
@@ -315,9 +337,10 @@ html[data-window="settings"][data-closing="true"] #root > * {
   /* Expo-out: arrives fast, settles softly (no overshoot wobble on a 140 ms snap). */
   animation: lb-pop-in 210ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-/* « Micro »: recording dot while an app is listening. */
+/* « Micro »: recording dot while an app is listening (a whole call long). Stepped like every loop on the dock:
+   ~15 updates/s instead of re-presenting the transparent dock window at the display rate. */
 .lb-mic-dot {
-  animation: lb-mic-pulse 1.6s ease-in-out infinite;
+  animation: lb-mic-pulse 1.6s steps(12) infinite;
 }
 @keyframes lb-mic-pulse {
   50% {
@@ -335,6 +358,8 @@ html[data-window="settings"][data-closing="true"] #root > * {
   *::before,
   *::after {
     animation-duration: 1ms !important;
+    /* Without it an infinite animation (mic dot, quota alert) restarted every 1 ms: a flicker. */
+    animation-iteration-count: 1 !important;
     transition-duration: 1ms !important;
   }
 }
@@ -343,7 +368,8 @@ html[data-window="settings"][data-closing="true"] #root > * {
 .lb-sweep {
   transform-box: view-box;
   transform-origin: 50% 50%;
-  animation: lb-sweep 60s linear infinite;
+  /* 30 updates/s (0.2° each): smooth to the eye, not one frame per refresh at 240 Hz. */
+  animation: lb-sweep 60s steps(1800) infinite;
 }
 @keyframes lb-sweep {
   to { transform: rotate(360deg); }
@@ -488,7 +514,8 @@ html[data-hidden="true"] *::after {
   position: absolute;
   z-index: 2;
   pointer-events: none;
-  transform: translate(-50%, calc(-100% - 9px));
+  /* `left` is set (clamped inside the card) by HiddenTrayButton. */
+  transform: translateY(calc(-100% - 9px));
   white-space: nowrap;
   padding: 4px 10px;
   border-radius: 8px;
@@ -499,6 +526,9 @@ html[data-hidden="true"] *::after {
   border: 1px solid rgba(255, 255, 255, 0.08);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
 }
+.lb-tray-tip[data-below] {
+  transform: translateY(9px);
+}
 .lb-menu-row:hover {
   background: var(--lb-card-hover);
 }
@@ -507,13 +537,24 @@ html[data-hidden="true"] *::after {
 .lb-card[data-alert="warn"] {
   box-shadow: inset 0 0 0 1.5px rgba(255, 159, 10, 0.8), 0 0 14px rgba(255, 159, 10, 0.28);
 }
+/* The pulse fades a ring in and out (opacity, on the compositor): a box-shadow keyframe repainted the card every
+   frame for as long as the alert lasted. */
 .lb-card[data-alert="critical"] {
-  box-shadow: inset 0 0 0 1.5px rgba(255, 69, 58, 0.9), 0 0 16px rgba(255, 69, 58, 0.35);
-  animation: lb-alert-pulse 2.4s ease-in-out infinite;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 69, 58, 0.55), 0 0 10px rgba(255, 69, 58, 0.22);
+}
+.lb-card[data-alert="critical"]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 69, 58, 0.95), inset 0 0 12px rgba(255, 69, 58, 0.32);
+  /* Stepped (~15 updates/s): it can stay on for hours. */
+  animation: lb-alert-pulse 2.4s steps(18) infinite;
 }
 @keyframes lb-alert-pulse {
   50% {
-    box-shadow: inset 0 0 0 1.5px rgba(255, 69, 58, 0.55), 0 0 6px rgba(255, 69, 58, 0.15);
+    opacity: 0;
   }
 }
 
@@ -536,8 +577,33 @@ html[data-hidden="true"] *::after {
 .lb-winbtn:hover {
   background: var(--lb-card-hover);
 }
-.lb-winbtn:active {
+.lb-winbtn:active:not(:has(.lb-winbtn-grip:active)) {
   transform: scale(0.94);
+}
+/* Resize grip on the button's end edge: a 6 px hit strip, a short bar shows on hover. */
+.lb-winbtn-grip {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: 6px;
+  cursor: ew-resize;
+  touch-action: none;
+  z-index: 2;
+}
+.lb-winbtn-grip::after {
+  content: "";
+  position: absolute;
+  inset-block: 30%;
+  inset-inline-start: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--lb-muted);
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+.lb-winbtn:hover .lb-winbtn-grip::after,
+.lb-winbtn-grip:active::after {
+  opacity: 1;
 }
 
 /* ---------------------------------------------------------------- Ambiance Musique */
@@ -679,12 +745,15 @@ html[data-hidden="true"] *::after {
 .lb-seek:focus-visible .lb-seek-track {
   height: 5px;
 }
+/* Scaled, never resized, and never transitioned: any running transition re-presents the whole dock window at the
+   display rate for as long as music plays (a width one also re-laid out the fill every frame). SeekBar ticks about
+   once per 0.4 px of travel instead, which reads as continuous. The bar is always LTR. */
 .lb-seek-fill {
   height: 100%;
   border-radius: inherit;
   background: var(--lb-text);
   opacity: 0.85;
-  transition: width 500ms linear;
+  transform-origin: left center;
 }
 .lb-media-cover .lb-seek-track {
   background: rgb(255 255 255 / 0.22);
@@ -764,9 +833,9 @@ html[data-hidden="true"] *::after {
 
 /* ---------------------------------------------------------------- Window previews (app icon hover) */
 
-/* Slides between adjacent icons instead of re-opening. */
+/* Slides between adjacent icons instead of re-opening (transform: no layout per frame). */
 .lb-preview {
-  transition: left 220ms cubic-bezier(0.2, 0.9, 0.3, 1);
+  transition: transform 220ms cubic-bezier(0.2, 0.9, 0.3, 1);
 }
 .lb-preview-card {
   background: var(--lb-menu);
@@ -1468,6 +1537,13 @@ html[data-eco="true"] .lb-frame-preset {
 /* Square side-dock tiles: icon over a short value, centred; secondary lines live in the tooltip / flyout. */
 .lb-pill[data-orient="vertical"] .lb-card[data-fit] {
   width: var(--lb-unit);
+}
+/* Fixed-width squares need no StableValue sizer, and their value is centred. */
+.lb-pill[data-orient="vertical"] .lb-stable {
+  text-align: center;
+}
+.lb-pill[data-orient="vertical"] .lb-stable > [aria-hidden] {
+  display: none;
 }
 .lb-pill[data-orient="vertical"] .lb-card {
   justify-content: center;

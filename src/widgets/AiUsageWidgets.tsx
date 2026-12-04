@@ -11,7 +11,7 @@ import { formatMoney, formatPercent, formatResetIn, formatTime, formatWeekdaySho
 import { ipc } from "../lib/ipc";
 import { useNow, usePreview, useProvider, useSettings } from "../lib/hooks";
 import { aiAlertLevel } from "../engine/AutomationEngine";
-import type { AiUsageData, ProviderId, UsageTier, WidgetProps } from "../types/winglass";
+import type { AiUsageData, ProviderId, UsageTier, WidgetProps } from "../types/lucent";
 
 const GREEN = "#22C55E";
 const CORAL = "#EF4444";
@@ -163,7 +163,7 @@ function UsageDetail({ id, name, data, now, onClose }: { id: ProviderId; name: s
   const chart = chartTier(data.tiers);
   const refresh = () => {
     setBusy(true);
-    void ipc.refreshProvider(id).finally(() => setBusy(false));
+    void ipc.refreshProvider(id).catch(() => undefined).finally(() => setBusy(false));
   };
   return (
     <div className="flex flex-col gap-3">
@@ -237,7 +237,7 @@ function AiUsageWidget(props: WidgetProps & { providerId: ProviderId; name: stri
   const view = useProvider<AiUsageData>(providerId);
   const settings = useSettings();
   const preview = usePreview();
-  const now = useNow(30_000);
+  const now = useNow(60_000); // minute-level reset countdowns; aligned ticks
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   const glyph = <BrandGlyph id={providerId} size={span === "1x1" ? 26 : 24} />;

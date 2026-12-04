@@ -1,10 +1,10 @@
 [package]
-name = "winglass"
+name = "lucent"
 version = "1.2.0"
 description = "Floating smart widget dock for Windows"
 authors = ["Ayoub-Yone"]
 license = "MIT"
-repository = "https://github.com/Ayoub-Yone/WinGlass"
+repository = "https://github.com/Ayoub-Yone/Lucent"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
@@ -13,7 +13,7 @@ edition = "2024"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "winglass_lib"
+name = "lucent_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -56,3 +56,8 @@ strip = true
 # server. `tauri dev` runs with --no-default-features, so development still gets hot reload.
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
+
+# The genie draws every frame on the CPU: unoptimized it took 13 ms a frame (240 Hz needs 4.2), so even
+# `tauri dev` builds this crate optimized. Dependencies stay at the default.
+[profile.dev.package.lucent]
+opt-level = 3

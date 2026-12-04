@@ -25,7 +25,7 @@ export function setActiveLang(lang: Lang): void {
   if (typeof document !== "undefined") {
     document.documentElement.lang = lang;
     // Arabic reads right to left: the whole UI mirrors (flex rows, text, logical CSS properties).
-    document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+    document.documentElement.dir = lang === "ar" || lang === "fa" ? "rtl" : "ltr";
   }
 }
 

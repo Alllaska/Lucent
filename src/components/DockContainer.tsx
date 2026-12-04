@@ -23,21 +23,21 @@ import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { LiquidGlassCanvas } from "./LiquidGlassCanvas";
 import { WindowsButton } from "./SystemMenu";
 import { LiveIsland } from "./LiveIsland";
-import { openSettings } from "./ui";
+import { openSettings, WidgetBoundary } from "./ui";
 import { createPortal } from "react-dom";
 import { getHub, useHub } from "../engine/DataHub";
-import { GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, concentric, frostPreset } from "../engine/ThemeEngine";
+import { APP_ICON_THEMES, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, concentric, frostPreset } from "../engine/ThemeEngine";
 import { LANGUAGES, useI18n } from "../i18n";
-import { pushCapture, useHitRegion } from "../lib/hitRegions";
+import { pushDragCapture, useHitRegion } from "../lib/hitRegions";
 import { GLASS_BULGE, MAG_HEADROOM, attachMagnifier } from "../lib/magnify";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { broadcast, ipc, isExtraDock, subscribe } from "../lib/ipc";
+import { broadcast, ipc, isExtraDock, subscribe, type HitRect } from "../lib/ipc";
 import { setMiniPlayerSpot } from "../widgets/MediaController";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { clamp } from "../lib/format";
 import { useAmbientColors } from "../lib/useAmbient";
 import { getWidget, sanitizeLayout, widgetName } from "../widgets/WidgetRegistry";
-import type { LayoutItem, Span } from "../types/winglass";
+import type { LayoutItem, Span } from "../types/lucent";
 import { isRtl } from "../lib/rtl";
 
 const SPRING = "transform 280ms cubic-bezier(0.2, 0.9, 0.3, 1.15)";
@@ -171,6 +171,7 @@ export function DockContainer() {
   const [magnifying, setMagnifying] = useState(false);
   const itemRefs = useRef(new Map<string, HTMLDivElement>());
   const pending = useRef<Pending | null>(null);
+  const finishRef = useRef<(e?: { pointerId: number; screenX: number; screenY: number }) => void>(() => undefined);
   const scrollTarget = useRef<number | null>(null);
   const scrollAnim = useRef(0);
 
@@ -184,19 +185,25 @@ export function DockContainer() {
   // « Effet de bulle »: solid themes also run the shader (over a flat colour) so their capsule can swell.
   const bulgeOn = settings?.glassBulge ?? true;
   const glass = !clear && (theme.usesGlassShader || bulgeOn);
-  // The live capture follows the main dock only: extra docks paint the theme's surface.
-  const solid = theme.usesGlassShader && !isExtraDock ? undefined : theme.surface;
+  // Extra docks paint the theme's surface unless « Verre liquide sur tous les écrans » gives them their own capture.
+  // Snapshot mode (« Visible dans les captures ») has none for them (extra_loop): waiting for a frame left them on the
+  // CSS fallback, without the shader and its bulge.
+  const liveHere = !isExtraDock || ((settings?.glassAllMonitors ?? false) && !(settings?.captureVisible ?? false));
+  const solid = theme.usesGlassShader && liveHere ? undefined : theme.surface;
   const music = useAmbientColors(settings?.musicAmbiance ?? false);
+  // Pure OLED Black and the app-icon themes: the shader keeps the bulge but paints the bar flat in theme.surface
+  // (the icon's tile colour), with no tint, rim, glint or haze that would shift it.
+  const flat = theme.id === "black" || APP_ICON_THEMES.includes(theme.id);
   // Cover-art colours while music plays (Ambiance Musique), the chosen glass tint otherwise.
-  // Pure OLED Black takes no tint: no cover-art or glass-tint colour on its rim.
-  const ambient = theme.id === "black" ? GLASS_TINTS.clear : music.length > 0 ? music : (GLASS_TINTS[settings?.glassTint ?? "clear"] ?? GLASS_TINTS.clear);
-  const refraction = settings?.glassRefraction ?? 1;
+  // Flat themes take no tint: no cover-art or glass-tint colour on their rim.
+  const ambient = flat ? GLASS_TINTS.clear : music.length > 0 ? music : (GLASS_TINTS[settings?.glassTint ?? "clear"] ?? GLASS_TINTS.clear);
+  // Inverted on purpose (user request): the slider at 50 % gives the 200 % effect and the reverse; the label is unchanged.
+  const refraction = 1 / Math.min(2, Math.max(0.5, settings?.glassRefraction ?? 1));
   const frost = useMemo(() => {
     const preset = frostPreset(settings?.theme, settings?.glassFrostLevel);
-    // Pure OLED Black keeps the bulge but no rim, glint or haze: the shader paints it #000.
-    const pure = settings?.theme === "black" ? { rim: 0, pure: 1 } : {};
+    const pure = flat ? { rim: 0, pure: 1 } : {};
     return { ...preset, refraction: preset.refraction * refraction, ...pure };
-  }, [settings?.theme, settings?.glassFrostLevel, refraction]);
+  }, [settings?.theme, settings?.glassFrostLevel, refraction, flat]);
   // Settings › Apparence dial; cards stay concentric (radius − padding − 1, never below 8).
   // Never rounder than a full capsule: the SDF and the concentric cards both assume r <= height / 2.
   const dockRadius = Math.min(settings?.dockRadius ?? size.radius, size.height / 2);
@@ -226,27 +233,72 @@ export function DockContainer() {
   // ------------------------------------------------------------ liquid glass capture rect
 
   useEffect(() => {
-    if (!glass) return;
+    if (!glass || !liveHere) return;
     const pill = pillRef.current;
     if (!pill) return;
-    const report = () => {
-      const dpr = window.devicePixelRatio || 1;
-      const r = pill.getBoundingClientRect();
+    let sent: number[] | null = null;
+    const report = (force = false) => {
       // Nothing is captured while hidden behind a fullscreen app.
       if (getHub().fullscreen) return;
-      void ipc.setGlassRect([r.left * dpr, r.top * dpr, r.width * dpr, r.height * dpr]).catch(() => undefined);
+      // Sliding in / out or snap-dragged, the pill is not where it rests: its transformed box sent a wrong capture
+      // rect for up to 2 s. Skipped; `transitionend` reports the resting box.
+      if (!new DOMMatrixReadOnly(getComputedStyle(pill).transform).isIdentity) return;
+      const dpr = window.devicePixelRatio || 1;
+      const r = pill.getBoundingClientRect();
+      const next: HitRect = [r.left * dpr, r.top * dpr, r.width * dpr, r.height * dpr];
+      // Each new rect forces a full re-capture: sub-4 px jitter is not worth one, the 2 s tick still lands it exactly.
+      const last = sent;
+      if (!force && last && next.every((v, i) => Math.abs(v - last[i]) < 4)) return;
+      sent = next;
+      void ipc.setGlassRect(next).catch(() => undefined);
     };
-    const ro = new ResizeObserver(report);
+    const settled = (e: TransitionEvent) => {
+      if (e.target === pill && e.propertyName === "transform") report();
+    };
+    const ro = new ResizeObserver(() => report());
     ro.observe(pill);
     report();
-    const off = subscribe("dock:layout", () => window.setTimeout(report, 50));
-    const t = window.setInterval(report, 2000);
+    pill.addEventListener("transitionend", settled);
+    const off = subscribe("dock:layout", () => window.setTimeout(() => report(), 50));
+    const t = window.setInterval(() => report(true), 2000);
     return () => {
       ro.disconnect();
+      pill.removeEventListener("transitionend", settled);
       off();
       window.clearInterval(t);
     };
-  }, [glass, position, settings?.size]);
+  }, [glass, liveHere, position, settings?.size]);
+
+  // ------------------------------------------------------------ strip edge fade
+
+  // `.lb-strip[data-fade]` (index.css): a 20 px fade on whichever end still hides widgets, not a hard clip.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const update = () => {
+      const max = vertical ? el.scrollHeight - el.clientHeight : el.scrollWidth - el.clientWidth;
+      const pos = Math.abs(vertical ? el.scrollTop : el.scrollLeft); // RTL scrollLeft runs 0 -> -max
+      const fade = `${pos > 1 ? "start " : ""}${max - pos > 1 ? "end" : ""}`.trim();
+      if (fade) el.dataset.fade = fade;
+      else delete el.dataset.fade;
+    };
+    // Past the bar's max width the strip stops growing, so its items are watched too (a widget widening inside it).
+    const ro = new ResizeObserver(update);
+    const watch = () => {
+      ro.disconnect();
+      ro.observe(el);
+      for (const child of el.children) ro.observe(child);
+    };
+    const mo = new MutationObserver(watch);
+    mo.observe(el, { childList: true });
+    el.addEventListener("scroll", update, { passive: true });
+    watch();
+    return () => {
+      ro.disconnect();
+      mo.disconnect();
+      el.removeEventListener("scroll", update);
+    };
+  }, [vertical]);
 
   // ------------------------------------------------------------ wheel -> horizontal scroll with inertia
 
@@ -302,7 +354,8 @@ export function DockContainer() {
       const vertical = Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx);
       if (!horizontal && !vertical) return;
       p.started = true;
-      p.release = pushCapture();
+      // A drag whose pointerup never reaches the pill (capture lost, window blurred) still ends.
+      p.release = pushDragCapture((ev) => finishRef.current(ev instanceof PointerEvent ? ev : undefined));
       pillRef.current?.setPointerCapture(e.pointerId);
       const tearable = vertical && p.itemId && layout.find((it) => it.instanceId === p.itemId)?.widgetId === "media";
       if (tearable && p.itemId) {
@@ -339,13 +392,14 @@ export function DockContainer() {
     });
   };
 
-  const finishPointer = (e: ReactPointerEvent<HTMLDivElement>) => {
+  // No event: the drag was cut short (window blur, watchdog); it is cancelled rather than dropped somewhere.
+  const finishPointer = (e?: { pointerId: number; screenX: number; screenY: number }) => {
     const p = pending.current;
     pending.current = null;
     if (!p?.started) return;
     swallowNextClick();
     try {
-      pillRef.current?.releasePointerCapture(e.pointerId);
+      if (e) pillRef.current?.releasePointerCapture(e.pointerId);
     } catch {
       /* capture already released */
     }
@@ -353,7 +407,7 @@ export function DockContainer() {
     if (current?.kind === "tear") {
       setDrag(null);
       p.release?.();
-      if (Math.abs(current.dy) > TEAR_DISTANCE) {
+      if (e && Math.abs(current.dy) > TEAR_DISTANCE) {
         // Open under the cursor, kept above the bottom drop zone so it does not dock straight back.
         const dpr = window.devicePixelRatio || 1;
         const y = Math.min(e.screenY - 30, window.screen.height - 320);
@@ -365,7 +419,7 @@ export function DockContainer() {
     if (current?.kind === "snap") {
       setDrag(null);
       p.release?.();
-      if (Math.abs(current.dy) > 40) void ipc.snapDockToCursor().catch(() => undefined);
+      if (e && Math.abs(current.dy) > 40) void ipc.snapDockToCursor().catch(() => undefined);
       return;
     }
     if (current?.kind === "reorder" && layout) {
@@ -390,6 +444,7 @@ export function DockContainer() {
     p.release?.();
     setDrag(null);
   };
+  finishRef.current = finishPointer;
 
   const itemStyle = (index: number, id: string): CSSProperties => {
     // The tile stays in place, faded: the bar's scroller would clip it once out; the ghost below follows the cursor.
@@ -560,8 +615,9 @@ export function DockContainer() {
   const snapTarget = drag?.kind === "snap" && Math.abs(drag.dy) > 40 ? edgeForScreenY(drag.screenY) : null;
 
   return (
+    // Full-window wrapper: never a click target itself (only the pill and its flyouts take the pointer).
     <div
-      className="flex h-full w-full justify-center"
+      className="pointer-events-none flex h-full w-full justify-center"
       style={{
         alignItems: vertical ? "center" : position === "bottom" ? "flex-end" : "flex-start",
         justifyContent: vertical ? (position === "left" ? "flex-start" : "flex-end") : undefined,
@@ -573,7 +629,7 @@ export function DockContainer() {
     >
       <div
         ref={pillRef}
-        className={`lb-pill relative flex items-center${vertical ? " flex-col" : ""}${clear ? " lb-clear" : ""}`}
+        className={`lb-pill pointer-events-auto relative flex items-center${vertical ? " flex-col" : ""}${clear ? " lb-clear" : ""}`}
         data-orient={vertical ? "vertical" : undefined}
         data-ambient={ambient.length > 0 ? "on" : "off"}
         data-glass={glass && glassActive ? (solid ? "solid" : "live") : undefined}
@@ -590,7 +646,7 @@ export function DockContainer() {
             key={solid ? "solid" : "live"}
             radius={dockRadius}
             frost={frost}
-            ambient={theme.id === "black" ? GLASS_TINTS.clear : solid ? music : ambient}
+            ambient={flat ? GLASS_TINTS.clear : solid ? music : ambient}
             tintFill={music.length > 0 ? 0 : 1}
             bulge={bulgeOn}
             solid={solid}
@@ -611,7 +667,7 @@ export function DockContainer() {
         {/* Vertical headroom inside the horizontal scroller so magnified icons are not clipped. */}
         <div
           ref={scrollRef}
-          className={`lb-noscroll relative flex items-center ${vertical ? "min-h-0 flex-col overflow-y-auto" : "min-w-0 overflow-x-auto"}`}
+          className={`lb-strip lb-noscroll relative flex items-center ${vertical ? "min-h-0 flex-col overflow-y-auto" : "min-w-0 overflow-x-auto"}`}
           style={
             vertical
               ? { gap: "var(--lb-gap)", width: `calc(100% + ${2 * MAG_HEADROOM}px)`, paddingInline: MAG_HEADROOM, marginInline: -MAG_HEADROOM }
@@ -637,7 +693,9 @@ export function DockContainer() {
                 className={`relative flex shrink-0 items-center ${vertical ? "w-full justify-center" : "h-full"}`}
                 style={itemStyle(index, item.instanceId)}
               >
-                <Component instance={item} span={span} />
+                <WidgetBoundary span={span}>
+                  <Component instance={item} span={span} />
+                </WidgetBoundary>
               </div>
             );
           })}

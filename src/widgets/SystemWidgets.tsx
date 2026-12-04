@@ -25,12 +25,12 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Popover, ProgressBar, Sparkline, WidgetCard, usageColor } from "../components/ui";
+import { Popover, ProgressBar, Sparkline, StableValue, WidgetCard, usageColor } from "../components/ui";
 import { useI18n, type Translate, type TranslationKey } from "../i18n";
 import { formatBytesPerSecond, formatGb, formatPercent } from "../lib/format";
 import { errorMessage, ipc } from "../lib/ipc";
 import { patchSettings, usePolled, usePreview, useSettings, useTelemetry } from "../lib/hooks";
-import type { SystemDetails, TelemetrySample, TopProcesses, WidgetProps } from "../types/winglass";
+import type { SystemDetails, TelemetrySample, TopProcesses, WidgetProps } from "../types/lucent";
 
 // ---------------------------------------------------------------- quick toggles
 
@@ -69,33 +69,44 @@ export function useRadios() {
   const { t } = useI18n();
   const preview = usePreview();
   const [busy, setBusy] = useState<string | null>(null);
-  const [optimistic, setOptimistic] = useState<Record<string, boolean>>({});
-  const radios = telemetry[telemetry.length - 1]?.radios ?? { wifi: null, bluetooth: null, hotspot: null };
+  // Positions set by a click, held until a sample agrees: the backend re-reads radios only every 5th
+  // sample (10 s in eco mode), so a fixed 3 s hold bounced the switch back to the old state.
+  const [optimistic, setOptimistic] = useState<Partial<Record<RadioKey, { on: boolean; at: number }>>>({});
+  const last = telemetry[telemetry.length - 1];
+  const radios = last?.radios ?? { wifi: null, bluetooth: null, hotspot: null };
 
-  const state = (key: RadioKey) => (key in optimistic ? optimistic[key] : radios[key]);
+  const state = (key: RadioKey) => optimistic[key]?.on ?? radios[key];
+  const release = (keys: RadioKey[]) =>
+    setOptimistic((o) => {
+      const copy = { ...o };
+      keys.forEach((k) => delete copy[k]);
+      return copy;
+    });
+
+  // Telemetry is the source of truth again once it agrees, or after 15 s (Windows ignored the change).
+  useEffect(() => {
+    const settled = (Object.keys(optimistic) as RadioKey[]).filter((k) => radios[k] === optimistic[k]?.on || Date.now() - (optimistic[k]?.at ?? 0) > 15_000);
+    if (settled.length > 0) release(settled);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `radios` is derived from `last`
+  }, [last, optimistic]);
 
   const toggle = async (key: RadioKey) => {
     if (preview) return;
     const next = !state(key);
     setBusy(key);
-    setOptimistic((o) => ({ ...o, [key]: next }));
+    setOptimistic((o) => ({ ...o, [key]: { on: next, at: Date.now() } }));
     try {
       if (key === "hotspot") await ipc.setHotspot(next);
       else await ipc.setRadio(key, next);
     } catch (err) {
+      release([key]);
       void ipc.pushToast({ id: `toggle-${key}`, kind: "system", title: t("toggle.failed", { label: t(`toggle.${key}`) }), subtitle: errorMessage(err) });
     } finally {
       setBusy(null);
-      // Let the next telemetry sample become the source of truth again.
-      window.setTimeout(() => setOptimistic((o) => {
-        const copy = { ...o };
-        delete copy[key];
-        return copy;
-      }), 3000);
     }
   };
 
-  return { state, toggle, busy, last: telemetry[telemetry.length - 1] };
+  return { state, toggle, busy, last };
 }
 
 export function QuickTogglesWidget({ span }: WidgetProps) {
@@ -163,6 +174,9 @@ function networkStatus(s: TelemetrySample, t: Translate): { icon: LucideIcon; te
   if (s.networkType === "disconnected") return { icon: WifiOff, text: t("network.offline") };
   return { icon: Wifi, text: name ? t("network.wifi", { name }) : t("toggle.wifi") };
 }
+
+/** The widest reading each 1x1 capsule can show, so its value slot never grows (see `StableValue`). */
+const WIDEST = { cpuPercent: 100, gpuPercent: 100, ramUsedGb: 88.8, cpuTempC: 100, netDownBps: 999.9 * 2 ** 20, netUpBps: 999.9 * 2 ** 20, batteryPercent: 100 } as TelemetrySample;
 
 const METRICS: Record<string, MetricSpec> = {
   cpu: { icon: Cpu, label: "metric.cpu", color: "var(--lb-accent)", value: (s) => s.cpuPercent, format: (s) => formatPercent(s.cpuPercent), max: () => 100 },
@@ -434,7 +448,9 @@ function HardwareMetricWidget(props: WidgetProps & { metric: keyof typeof METRIC
       <div className={`flex min-w-0 items-center gap-2 ${span === "1x1" ? "" : "w-full"}`}>
         <Icon size={16} className="shrink-0" style={{ color: last?.networkType === "disconnected" && network ? "var(--lb-red)" : spec.color }} />
         <div className="min-w-0 leading-tight">
-          <div className="truncate font-semibold tabular-nums">{last ? spec.format(last, t) : "—"}</div>
+          <div className="truncate font-semibold tabular-nums">
+            {span === "1x1" ? <StableValue widest={spec.format(WIDEST, t)}>{last ? spec.format(last, t) : "—"}</StableValue> : last ? spec.format(last, t) : "—"}
+          </div>
           {/* 1x1 capsules hug icon + value; the label stays in the tooltip. */}
           {metric !== "network" && span !== "1x1" && (
             <div className="truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>
@@ -477,14 +493,29 @@ const SAMPLE_TOP: TopProcesses = {
   ],
 };
 
+/** Top CPU and Top RAM tiles share one sample: each costs two `\Process(*)` reads half a second apart. */
+let topShared: { at: number; sample: Promise<TopProcesses> } | null = null;
+function loadTop(): Promise<TopProcesses> {
+  const now = performance.now();
+  if (!topShared || now - topShared.at > 2000) topShared = { at: now, sample: ipc.topProcesses() };
+  return topShared.sample;
+}
+
+/** The flyout reads telemetry itself: a Top apps tile keeps the 1 Hz sampler running only while it is open. */
+function LiveMonitorPanel({ open }: { open: boolean }) {
+  const history = useTelemetry();
+  // History older than a minute is from before the sampler last parked: not « the last minute ».
+  const newest = history[history.length - 1]?.ts ?? 0;
+  return <SystemMonitorPanel history={history.filter((s) => s.ts > newest - 60_000)} open={open} />;
+}
+
 /** « Top processeur » / « Top mémoire »: the heaviest apps inline (2 on 2x1, 3 on 3x1); click = system monitor. */
 function TopAppsWidget({ span, kind }: WidgetProps & { kind: "cpu" | "ram" }) {
   const { t } = useI18n();
   const preview = usePreview();
   const [open, setOpen] = useState(false);
   const cardRef = useRef<HTMLDivElement | null>(null);
-  const history = useTelemetry();
-  const [live] = usePolled(ipc.topProcesses, 3000, !preview);
+  const [live] = usePolled(loadTop, 3000, !preview);
   const top = preview ? SAMPLE_TOP : live;
   const rows = (kind === "cpu" ? top?.cpu.map((p) => ({ name: p.name, value: formatPercent(p.percent) })) : top?.memory.map((p) => ({ name: p.name, value: formatGb(p.bytes / GIB) }))) ?? [];
   const shown = rows.slice(0, span === "3x1" ? 3 : 2);
@@ -517,7 +548,7 @@ function TopAppsWidget({ span, kind }: WidgetProps & { kind: "cpu" | "ram" }) {
         </div>
       </WidgetCard>
       <Popover anchor={cardRef} open={open} onClose={() => setOpen(false)} width={400} testId="system-monitor-flyout">
-        <SystemMonitorPanel history={history} open={open} />
+        <LiveMonitorPanel open={open} />
       </Popover>
     </>
   );

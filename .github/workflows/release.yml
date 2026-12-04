@@ -24,6 +24,8 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
           tagName: ${{ github.ref_name }}
-          releaseName: WinGlass ${{ github.ref_name }}
+          releaseName: Lucent ${{ github.ref_name }}
           releaseDraft: false
           includeUpdaterJson: true
+          # The updater must run the NSIS setup: its hook retires a pre-rename WinGloss / WinGlass install.
+          updaterJsonPreferNsis: true

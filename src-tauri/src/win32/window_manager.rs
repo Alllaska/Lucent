@@ -24,7 +24,7 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON, VK_XBUTTON1, VK_XBUTTON2};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClassNameW, GetClientRect, GetCursorPos, SetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    GetClassNameW, GetClientRect, GetCursorPos, SetCursorPos, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId, IsWindow,
     GWL_EXSTYLE, GWL_STYLE, GetWindowLongPtrW, HWND_TOPMOST, IsZoomed, LWA_ALPHA, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOMOVE,
     SWP_NOSIZE, SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, ShowWindow, WS_CAPTION, WS_THICKFRAME, WS_EX_APPWINDOW, WS_EX_LAYERED,
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
@@ -253,7 +253,7 @@ fn sync_extra_docks(app: &AppHandle, settings: &crate::storage::settings::Settin
         let app = app.clone();
         std::thread::spawn(move || {
             let mut builder = WebviewWindowBuilder::new(&app, &label, WebviewUrl::App("index.html?window=dock&extra=1".into()))
-                .title("WinGlass")
+                .title("Lucent")
                 .decorations(false)
                 .transparent(true)
                 .always_on_top(true)
@@ -311,9 +311,9 @@ pub fn modal_spec(label: &str, lang: Lang) -> Option<(f64, f64, &'static str)> {
         "picker" => Some((920.0, 640.0, tr(lang, Text::PickerTitle))),
         "settings" => Some((1000.0, 680.0, tr(lang, Text::SettingsTitle))),
         // The Setup Wizard's copy is English by design (it previews the language picked on slide 1).
-        "setup" => Some((760.0, 640.0, "WinGlass Setup")),
+        "setup" => Some((760.0, 640.0, "Lucent Setup")),
         // Music tile detached from the dock (« Détacher »): dragged anywhere, position kept by the page.
-        "mini-player" => Some((330.0, 60.0, "WinGlass Music")),
+        "mini-player" => Some((330.0, 60.0, "Lucent Music")),
         _ => None,
     }
 }
@@ -396,6 +396,7 @@ fn build_modal(app: &AppHandle, label: &str, tab: Option<&str>, width: f64, heig
         builder = builder.additional_browser_args(&args);
     }
     let window = builder.build().map_err(|e| format!("could not create the {label} window: {e}"))?;
+    crate::app_icon::apply_to(&window);
     if label == "settings" {
         track_panel(&window.as_ref().window());
     }
@@ -439,6 +440,11 @@ pub fn overlays_hidden() -> bool {
     OVERLAYS_HIDDEN.load(Ordering::SeqCst)
 }
 
+/// The pointer is on a Lucent window's interactive area, or one holds a flyout / menu / text field open.
+pub fn dock_in_use() -> bool {
+    HIT_REGIONS.lock().values().any(|e| e.hold || e.interactive == Some(true))
+}
+
 pub fn push_toast(app: &AppHandle, spec: serde_json::Value) {
     {
         let mut slot = TOAST.lock();
@@ -459,7 +465,7 @@ fn build_toast_window(app: &AppHandle) {
         return;
     }
     let mut builder = WebviewWindowBuilder::new(app, "toast", WebviewUrl::App("index.html?window=toast".into()))
-        .title("WinGlass notifications")
+        .title("Lucent notifications")
         .inner_size(440.0, 380.0)
         .decorations(false)
         .transparent(true)
@@ -479,7 +485,7 @@ fn build_toast_window(app: &AppHandle) {
             layout_windows(app);
             prepare_overlay(&window);
         }
-        Err(err) => eprintln!("[winglass] could not create the toast window: {err}"),
+        Err(err) => eprintln!("[lucent] could not create the toast window: {err}"),
     }
 }
 
@@ -619,8 +625,12 @@ fn hwnd_rect(hwnd: isize) -> Option<RECT> {
 /// The dock's interactive rects in screen coordinates, and whether the dock asks to stay open
 /// (open flyout, menu, drag, focused text field; whole-window capture counts as a hold).
 fn dock_hit_state() -> (Vec<RECT>, bool) {
+    hit_state_of("dock")
+}
+
+fn hit_state_of(label: &str) -> (Vec<RECT>, bool) {
     let map = HIT_REGIONS.lock();
-    let Some(entry) = map.get("dock") else { return (Vec::new(), false) };
+    let Some(entry) = map.get(label) else { return (Vec::new(), false) };
     let hold = entry.hold || entry.capture_all;
     let Some((origin, scale)) = client_mapping(entry.hwnd, entry.css_width) else { return (Vec::new(), hold) };
     (entry.rects.iter().map(|r| screen_rect(r, origin, scale)).collect(), hold)
@@ -674,7 +684,8 @@ fn hit_test_tick() -> bool {
     let mut near = false;
     // Decide under the lock, act after releasing it: the Tauri call dispatches to the main
     // thread, which may itself be waiting for this lock inside `set_hit_regions`.
-    let mut changes: Vec<(isize, bool)> = Vec::new();
+    // (hwnd, interactive, the cursor just entered)
+    let mut states: Vec<(isize, bool, bool)> = Vec::new();
     {
         let mut map = HIT_REGIONS.lock();
         for entry in map.values_mut() {
@@ -688,20 +699,27 @@ fn hit_test_tick() -> bool {
                 false
             };
             near |= interactive;
-            if entry.interactive != Some(interactive) {
-                entry.interactive = Some(interactive);
-                if entry.hwnd != 0 {
-                    changes.push((entry.hwnd, interactive));
-                }
+            let entered = interactive && entry.interactive != Some(true);
+            entry.interactive = Some(interactive);
+            if entry.hwnd != 0 {
+                states.push((entry.hwnd, interactive, entered));
             }
         }
     }
-    for (hwnd, interactive) in changes {
-        set_click_through(HWND(hwnd as *mut core::ffi::c_void), !interactive);
+    for (hwnd, interactive, entered) in states {
+        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
+        if !unsafe { IsWindow(Some(hwnd)) }.as_bool() {
+            continue;
+        }
+        // Re-asserted on every tick, not only when the cached state flips: a click-through style lost to
+        // anything else (a tao flag setter, WebView2) left the whole dock window, popover space included
+        // (~half of a 1080p screen), swallowing clicks while the cache still said click-through.
+        // Cheap: one GetWindowLongPtrW, and a write only when the bit is wrong.
+        set_click_through(hwnd, !interactive);
         // The move that brought the cursor in went to the window below (we were still click-through).
         // Re-post the cursor where it is so the webview gets a pointermove even if the mouse stops now;
         // otherwise the hovered icon only magnifies after the next physical move.
-        if interactive {
+        if entered {
             unsafe {
                 let _ = SetCursorPos(cursor.x, cursor.y);
             }
@@ -715,7 +733,7 @@ pub fn start_hit_testing() {
         return;
     }
     std::thread::Builder::new()
-        .name("winglass-hittest".into())
+        .name("lucent-hittest".into())
         .spawn(|| loop {
             let near = hit_test_tick();
             std::thread::sleep(if near { HIT_TEST_EVERY } else { HIT_TEST_IDLE_EVERY });
@@ -936,6 +954,7 @@ static FG_WAKE: Lazy<(Mutex<bool>, Condvar)> = Lazy::new(|| (Mutex::new(false), 
 
 /// Called from the WinEvent hook: re-evaluate fullscreen immediately instead of on the next tick.
 pub fn notify_foreground_changed() {
+    super::win_key::foreground_changed();
     let (lock, cvar) = &*FG_WAKE;
     *lock.lock() = true;
     cvar.notify_one();
@@ -1128,10 +1147,53 @@ impl EdgeDwell {
     }
 }
 
+/// How long a dock's hold may outlive the pointer, the mouse buttons and focus before the watchdog releases it.
+pub const STALE_HOLD: Duration = Duration::from_secs(10);
+
+/// Pure: true once `idle` has held continuously for `STALE_HOLD`, then the count starts over, so a hold that
+/// survives its release is retried every period rather than on every tick.
+#[derive(Debug, Default)]
+pub struct StaleHold {
+    since: Option<Instant>,
+}
+
+impl StaleHold {
+    pub fn step(&mut self, idle: bool, now: Instant) -> bool {
+        if !idle {
+            self.since = None;
+            return false;
+        }
+        let since = *self.since.get_or_insert(now);
+        if now.duration_since(since) < STALE_HOLD {
+            return false;
+        }
+        self.since = Some(now);
+        true
+    }
+}
+
 fn any_mouse_button_down() -> bool {
     [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON, VK_XBUTTON1, VK_XBUTTON2]
         .iter()
         .any(|vk| unsafe { GetAsyncKeyState(vk.0 as i32) } as u16 & 0x8000 != 0)
+}
+
+/// Watchdog input for one dock: it holds (flyout, preview, menu, drag capture) while the cursor is away from all its
+/// rects, no mouse button is down and none of our windows is in front (a focused text field holds legitimately).
+fn hold_is_idle(label: &str, hwnd: HWND) -> bool {
+    let (rects, held) = hit_state_of(label);
+    if !held || rects.is_empty() {
+        return false;
+    }
+    let mut cursor = POINT::default();
+    if unsafe { GetCursorPos(&mut cursor) }.is_err() {
+        return false;
+    }
+    let scale = super::os::dpi_for_window(hwnd).max(96) as f64 / 96.0;
+    let margin = (AUTO_HIDE_MARGIN * scale).round() as i32;
+    !near_any(cursor, &rects, margin)
+        && !any_mouse_button_down()
+        && !foreground_info(unsafe { GetForegroundWindow() }).is_some_and(|f| f.own_process)
 }
 
 /// Horizontal span the dock window would cover on `monitor` (centered, `MAX_WIDTH_RATIO`).
@@ -1181,9 +1243,26 @@ fn sample_auto_hide(app: &AppHandle, dock_hwnd: HWND, edge: DockEdge) -> Option<
             }
         }
     }
-    let sample = AutoHideSample { away: !rects.is_empty() && !near_any(cursor, &rects, margin), at_edge, hold: held || modal_open };
+    let sample = AutoHideSample { away: !rects.is_empty() && !near_any(cursor, &rects, margin), at_edge, hold: held || modal_open || super::genie::busy() };
     let near = at_edge || near_any(cursor, &rects, POLL_NEAR_PX) || near_edge(cursor, monitor, edge, POLL_NEAR_PX);
     Some((sample, move_to, near))
+}
+
+/// Same sample for an extra dock: its own rects and its own monitor's edge (it never moves).
+fn sample_extra(window: &WebviewWindow, edge: DockEdge) -> Option<(AutoHideSample, bool)> {
+    let hwnd = HWND(window.hwnd().ok()?.0);
+    let mut cursor = POINT::default();
+    unsafe { GetCursorPos(&mut cursor) }.ok()?;
+    let monitor = monitor_rect_of(hwnd)?;
+    let rect = hwnd_rect(hwnd.0 as isize)?;
+    let (rects, held) = hit_state_of(window.label());
+    let scale = super::os::dpi_for_window(hwnd).max(96) as f64 / 96.0;
+    let margin = (AUTO_HIDE_MARGIN * scale).round() as i32;
+    let span = if edge.vertical() { (rect.top, rect.bottom) } else { (rect.left, rect.right) };
+    let at_edge = at_reveal_edge(cursor, monitor, span, edge);
+    let sample = AutoHideSample { away: !rects.is_empty() && !near_any(cursor, &rects, margin), at_edge, hold: held || super::genie::busy() };
+    let near = at_edge || near_any(cursor, &rects, POLL_NEAR_PX) || near_edge(cursor, monitor, edge, POLL_NEAR_PX);
+    Some((sample, near))
 }
 
 /// Put the dock on another monitor (same edge) and remember it, like a drag-snap does.
@@ -1216,7 +1295,7 @@ fn show_overlays(dock: &WebviewWindow, toast: Option<&WebviewWindow>) {
 /// enforcement and display-change relayout.
 pub fn start_fullscreen_watch(app: AppHandle) {
     std::thread::Builder::new()
-        .name("winglass-fullscreen".into())
+        .name("lucent-fullscreen".into())
         .spawn(move || {
             let mut hidden = false;
             let mut last_monitor: Option<(i32, i32, u32, u32, u64)> = None;
@@ -1232,6 +1311,8 @@ pub fn start_fullscreen_watch(app: AppHandle) {
             let mut peek = false;
             let mut peek_away: Option<Instant> = None;
             let mut extra_hidden: HashMap<String, bool> = HashMap::new();
+            let mut extra_auto: HashMap<String, AutoHide> = HashMap::new();
+            let mut stale: HashMap<String, StaleHold> = HashMap::new();
             let mut last_monitor_count = 0usize;
             loop {
                 let auto_on = app.state::<AppState>().settings.read().auto_hide_dock;
@@ -1345,7 +1426,7 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                         let sample = sample.map(|(s, move_to, near)| {
                             // Mid-slide the state machine needs its fine steps; otherwise poll by distance.
                             auto_poll = if near || matches!(auto.phase, AutoHidePhase::Leaving(_)) { AUTO_HIDE_POLL } else { AUTO_HIDE_IDLE_POLL };
-                            if let Some(name) = move_to {
+                            if let Some(name) = move_to.filter(|_| extra_docks(&app).is_empty()) {
                                 // Second screen: the dock follows the cursor to the edge it touches.
                                 move_dock_to(&app, name);
                             }
@@ -1365,6 +1446,45 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                                 emit_hidden(&app, false, false);
                             }
                             None => {}
+                        }
+                        // Every extra dock slides away on its own, from its own rects and screen edge.
+                        let docks = extra_docks(&app);
+                        extra_auto.retain(|label, _| docks.iter().any(|w| w.label() == label));
+                        for window in docks {
+                            let label = window.label().to_string();
+                            if extra_hidden.get(&label).copied().unwrap_or(false) {
+                                continue;
+                            }
+                            let machine = extra_auto.entry(label.clone()).or_default();
+                            let sample = if auto_on { sample_extra(&window, edge) } else { Some((AutoHideSample::default(), true)) };
+                            let Some((s, near)) = sample else { continue };
+                            if near || matches!(machine.phase, AutoHidePhase::Leaving(_)) {
+                                auto_poll = AUTO_HIDE_POLL;
+                            }
+                            match machine.step(auto_on, s, Instant::now()) {
+                                Some(AutoHideEffect::StartHide) => {
+                                    let _ = app.emit("dock:autohide-extra", (label, true));
+                                }
+                                Some(AutoHideEffect::Reveal) => {
+                                    show_no_activate(&window);
+                                    let _ = app.emit("dock:autohide-extra", (label, false));
+                                }
+                                _ => {}
+                            }
+                        }
+                        // Watchdog: a hold whose close event never came (pointerleave lost when the window went
+                        // click-through, a drag that lost its pointerup) froze auto-hide, and a stuck capture kept
+                        // the whole dock window eating clicks. The dock closes what it has open (hitRegions.ts).
+                        let now = Instant::now();
+                        let mut docks: Vec<(String, HWND)> = vec![("dock".to_string(), dock_hwnd)];
+                        docks.extend(extra_docks(&app).iter().filter_map(|w| Some((w.label().to_string(), HWND(w.hwnd().ok()?.0)))));
+                        stale.retain(|label, _| docks.iter().any(|(l, _)| l == label));
+                        for (label, hwnd) in docks {
+                            let idle = hold_is_idle(&label, hwnd);
+                            if stale.entry(label.clone()).or_default().step(idle, now) {
+                                eprintln!("[lucent] released a stale hold in {label}");
+                                let _ = app.emit("dock:release-holds", label);
+                            }
                         }
                         if foreground_changed {
                             // The app that just lost the foreground may have been topmost: keep the
@@ -1418,6 +1538,24 @@ pub fn start_fullscreen_watch(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stale_hold_fires_after_a_full_idle_period_then_rearms() {
+        let t0 = Instant::now();
+        let ms = Duration::from_millis;
+        let mut s = StaleHold::default();
+        assert!(!s.step(true, t0));
+        assert!(!s.step(true, t0 + STALE_HOLD - ms(1)));
+        assert!(s.step(true, t0 + STALE_HOLD));
+        // Re-armed: the next release is one full period later, not on the next 35 ms tick.
+        assert!(!s.step(true, t0 + STALE_HOLD + ms(35)));
+        assert!(s.step(true, t0 + STALE_HOLD * 2));
+        // The pointer back, a button down or focus on our window starts the count over.
+        assert!(!s.step(false, t0 + STALE_HOLD * 2 + ms(500)));
+        assert!(!s.step(true, t0 + STALE_HOLD * 2 + ms(600)));
+        assert!(!s.step(true, t0 + STALE_HOLD * 3 + ms(599)));
+        assert!(s.step(true, t0 + STALE_HOLD * 3 + ms(600)));
+    }
 
     #[test]
     fn hit_rects_scale_from_the_client_width_and_are_padded() {
@@ -1589,7 +1727,7 @@ mod tests {
     }
 
     #[test]
-    fn maximized_windows_winglass_and_other_monitors_never_hide_the_dock() {
+    fn maximized_windows_lucent_and_other_monitors_never_hide_the_dock() {
         let maximized = ForegroundInfo { zoomed: true, has_caption: true, has_thick_frame: true, ..fg("ConsoleWindowClass", MON) };
         assert!(!should_hide_for(Some(&maximized), MON, false));
         // Regression: a game left running keeps QUNS at D3D-fullscreen; a maximized window in
@@ -1628,7 +1766,7 @@ mod tests {
         unsafe {
             let (w_, h_) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
             let make = |style| {
-                CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("winglass-test"), style, 0, 0, w_, h_, None, None, None, None)
+                CreateWindowExW(WINDOW_EX_STYLE(0), w!("STATIC"), w!("lucent-test"), style, 0, 0, w_, h_, None, None, None, None)
                     .expect("create test window")
             };
             let popup = make(WS_POPUP);

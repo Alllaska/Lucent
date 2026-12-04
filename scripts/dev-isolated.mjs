@@ -1,5 +1,5 @@
 // `npm run dev:isolated`: `tauri dev` with its own %APPDATA% (.dev-data/), so a dev run never opens the real
-// winglass.db. Needed when launched from a sandboxed shell (MSIX): its per-file copy-on-write of
+// lucent.db. Needed when launched from a sandboxed shell (MSIX): its per-file copy-on-write of
 // %APPDATA% paired a db with a WAL from another moment and corrupted the database (2026-12-02).
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";

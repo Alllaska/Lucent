@@ -7,7 +7,7 @@ import { useI18n } from "../i18n";
 import { clamp, formatCountdown, formatDuration, formatHour, formatTime } from "../lib/format";
 import { useNow, usePolled, usePreview, useProvider } from "../lib/hooks";
 import { ipc } from "../lib/ipc";
-import type { CalendarData, CalendarEvent, SunTimes, WidgetProps } from "../types/winglass";
+import type { CalendarData, CalendarEvent, SunTimes, WidgetProps } from "../types/lucent";
 
 const HOUR = 3_600_000;
 
@@ -31,7 +31,7 @@ function timelineWindow(dayStart: number, events: { start: number; end: number }
 export function DayTimelineWidget({ span }: WidgetProps) {
   const { t } = useI18n();
   const view = useProvider<CalendarData>("calendar");
-  const nowMs = useNow(30_000);
+  const nowMs = useNow(60_000); // minute countdown; aligned ticks flip it on time
   const now = new Date(nowMs);
   const dayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const dayEnd = dayStart + 24 * HOUR;

@@ -10,7 +10,7 @@ import { formatFullDate, formatTime } from "../lib/format";
 import { errorMessage, ipc } from "../lib/ipc";
 import { patchSettings, useNow, usePreview, useProvider, useSettings } from "../lib/hooks";
 import { PHASE_TINT, countdown, localDay, nextPrayer, prayerPhase, prayerSlots, type PrayerSlot } from "../lib/prayer";
-import type { GeoPlace, Mosque, PrayerData, PrayerKey, PrayerSettings, WidgetProps } from "../types/winglass";
+import type { GeoPlace, Mosque, PrayerData, PrayerKey, PrayerSettings, WidgetProps } from "../types/lucent";
 
 export const PRAYER_METHODS: Array<{ id: number; label: string }> = [
   { id: 3, label: "MWL" },
@@ -228,8 +228,9 @@ export function PrayerTimesWidget({ span }: WidgetProps) {
   const view = useProvider<PrayerData>("prayer");
   const settings = useSettings();
   const preview = usePreview();
-  const now = useNow(1000);
   const [open, setOpen] = useState(false);
+  // Seconds show only on the 3x1 countdown and in the flyout; the other tiles read minutes (aligned ticks).
+  const now = useNow(span === "3x1" || open ? 1000 : 60_000);
   const [picking, setPicking] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   const prefs = settings?.prayer;

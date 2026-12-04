@@ -16,7 +16,7 @@ import { clamp } from "../lib/format";
 import { useHitRegion } from "../lib/hitRegions";
 import { MAG_HEADROOM } from "../lib/magnify";
 import { ipc } from "../lib/ipc";
-import type { AppEntry, WindowPreview } from "../types/winglass";
+import type { AppEntry, WindowPreview } from "../types/lucent";
 
 /** Thumbnail box (CSS px); the backend renders at 2x for HiDPI. */
 const THUMB_W = 200;
@@ -144,16 +144,17 @@ export function WindowPreviewCard(props: {
   useEffect(() => () => void ipc.setLiveThumbnails([]).catch(() => undefined), []);
 
   const bottom = position === "bottom";
+  // Placed with a transform so the slide to a neighbouring icon runs on the compositor (`.lb-preview`).
   const style: React.CSSProperties = bottom
-    ? { left: left ?? 0, bottom: window.innerHeight - anchor.top, paddingBottom: LIFT }
-    : { left: left ?? 0, top: anchor.bottom, paddingTop: LIFT };
+    ? { bottom: window.innerHeight - anchor.top, paddingBottom: LIFT }
+    : { top: anchor.bottom, paddingTop: LIFT };
 
   return createPortal(
     <div
       ref={ref}
       data-testid="window-preview"
       className="lb-preview fixed z-50"
-      style={{ ...style, width: cardWidth, visibility: left === null ? "hidden" : "visible" }}
+      style={{ ...style, left: 0, transform: `translateX(${left ?? 0}px)`, width: cardWidth, visibility: left === null ? "hidden" : "visible" }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
       onPointerDown={(e) => e.stopPropagation()}

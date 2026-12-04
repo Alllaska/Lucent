@@ -3,11 +3,11 @@
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    if let Some(pos) = args.iter().position(|a| a == winglass_lib::GUARDIAN_FLAG) {
+    if let Some(pos) = args.iter().position(|a| a == lucent_lib::GUARDIAN_FLAG) {
         if let Some(pid) = args.get(pos + 1).and_then(|p| p.parse::<u32>().ok()) {
-            winglass_lib::run_guardian(pid);
+            lucent_lib::run_guardian(pid);
         }
         return;
     }
-    winglass_lib::run()
+    lucent_lib::run()
 }

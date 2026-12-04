@@ -1,5 +1,5 @@
 // The Windows button at the far left of the dock, right against the app icons, and its menu laid out
-// like the Windows 11 Start menu in glass: app search on top, the WinGlass pins as an « Épinglé » grid,
+// like the Windows 11 Start menu in glass: app search on top, the Lucent pins as an « Épinglé » grid,
 // option rows with liquid glass switches (network, Bluetooth, Mode Clear, Ambiance Musique, Do not
 // disturb) and Windows settings, and the user + power footer (lock, sleep, restart and shut down, the last two behind an
 // in-menu confirmation). Closes on an outside click or Escape.
@@ -7,6 +7,7 @@
 import {
   ArrowLeft,
   Bluetooth,
+  ImagePlus,
   ChevronRight,
   LayoutGrid,
   EthernetPort,
@@ -39,17 +40,22 @@ import {
   WifiOff,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { convertFileSrc } from "@tauri-apps/api/core";
 import { AppIcon } from "./AppIcon";
+import { ContextMenu, type MenuItem } from "./ContextMenu";
 import { LiquidGlassToggle } from "./LiquidGlassToggle";
 import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { Popover, openSettings } from "./ui";
 import { useI18n } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { errorMessage, ipc, isExtraDock } from "../lib/ipc";
+import { acquireWinKey, errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
 import { useRadios } from "../widgets/SystemWidgets";
-import { THEMES } from "../engine/ThemeEngine";
-import type { AppHit, BtDevice, WifiNetwork } from "../types/winglass";
+import { EXTENSIONS, StillFrame, mayAnimate } from "../widgets/MediaFrameWidget";
+import { useHub } from "../engine/DataHub";
+import { clamp } from "../lib/format";
+import { APP_ICON_THEMES, appCapsuleUrl, appIconUrl, ICON_TILE_BACKGROUND, THEMES } from "../engine/ThemeEngine";
+import type { AppHit, BtDevice, ThemeId, WifiNetwork } from "../types/lucent";
 
 /** Icons share one stroke weight across the button and the menu. */
 const STROKE = 1.75;
@@ -74,56 +80,31 @@ const SURFACE: CSSProperties = {
 
 type PowerKind = "lock" | "sleep" | "restart" | "shutdown";
 
-/** Superellipse (n = 5) tile: Apple-style continuous-curvature corners instead of circular ones. */
-function squircle(x: number, y: number, s: number, n = 5, steps = 48): string {
-  const a = s / 2;
-  const pts: string[] = [];
-  for (let i = 0; i < steps; i++) {
-    const t = (i / steps) * 2 * Math.PI;
-    const c = Math.cos(t);
-    const si = Math.sin(t);
-    pts.push(`${(x + a + a * Math.sign(c) * Math.abs(c) ** (2 / n)).toFixed(2)},${(y + a + a * Math.sign(si) * Math.abs(si) ** (2 / n)).toFixed(2)}`);
-  }
-  return `M${pts.join("L")}Z`;
-}
-
-const TILE = 8.3;
-const TILES = [
-  [1, 1],
-  [10.7, 1],
-  [1, 10.7],
-  [10.7, 10.7],
-].map(([x, y]) => squircle(x, y, TILE));
-
-/** WinGlass "Spatial Glass Tiles" mark (same design as the app icon, public/favicon.svg): four
- *  translucent frosted panes with a luminance gradient, a specular rim and a faint cyan edge glint.
- *  Follows the text color, so it turns graphite on the light theme. */
-export function WindowsGlyph({ size }: { size: number }) {
+/** Lucent "Liquid-Glass Capsule" mark (same design as the app icon, public/favicon.svg): one floating
+ *  horizontal glass pill with a bright top rim, a soft inner highlight and a faint warm prism along its lower
+ *  edge. Follows the text color, so it turns graphite on the light theme. */
+export function BrandGlyph() {
   return (
-    <svg width={size} height={size} viewBox="0 0 20 20" aria-hidden style={{ overflow: "visible" }}>
+    <svg viewBox="0 0 24 12" aria-hidden style={{ width: "70%", height: "auto", overflow: "visible" }}>
       <defs>
-        <linearGradient id="lb-win-pane" x1="0" y1="0" x2="0.3" y2="1">
-          <stop offset="0%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.62 }} />
-          <stop offset="55%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.34 }} />
-          <stop offset="100%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.22 }} />
+        <linearGradient id="lb-cap-body" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.24 }} />
+          <stop offset="100%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.07 }} />
         </linearGradient>
-        <radialGradient id="lb-win-gloss" cx="0.28" cy="0" r="0.85">
-          <stop offset="0%" stopColor="#fff" stopOpacity="0.45" />
-          <stop offset="55%" stopColor="#fff" stopOpacity="0" />
-        </radialGradient>
-        <linearGradient id="lb-win-rim" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" style={{ stopColor: "var(--lb-text)", stopOpacity: 1 }} />
-          <stop offset="100%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.4 }} />
+        <linearGradient id="lb-cap-rim" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.95 }} />
+          <stop offset="55%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.32 }} />
+          <stop offset="100%" style={{ stopColor: "var(--lb-text)", stopOpacity: 0.6 }} />
+        </linearGradient>
+        <linearGradient id="lb-cap-prism" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="15%" stopColor="#ffb86b" stopOpacity="0" />
+          <stop offset="50%" stopColor="#ffd9a0" stopOpacity="0.85" />
+          <stop offset="85%" stopColor="#9fdcff" stopOpacity="0" />
         </linearGradient>
       </defs>
-      {TILES.map((d) => (
-        <g key={d}>
-          <path d={d} fill="url(#lb-win-pane)" />
-          <path d={d} fill="url(#lb-win-gloss)" />
-          <path d={d} transform="translate(-0.22 -0.22)" fill="none" stroke="#7ff1ff" strokeOpacity="0.45" strokeWidth="0.45" />
-          <path d={d} fill="none" stroke="url(#lb-win-rim)" strokeWidth="0.7" />
-        </g>
-      ))}
+      <rect x="0.6" y="0.6" width="22.8" height="10.8" rx="5.4" fill="url(#lb-cap-body)" stroke="url(#lb-cap-rim)" strokeWidth="1.1" />
+      <rect x="3" y="2.3" width="18" height="3.6" rx="1.8" fill="#fff" fillOpacity="0.26" />
+      <path d="M6.5 11.15H17.5" stroke="url(#lb-cap-prism)" strokeWidth="0.9" strokeLinecap="round" />
     </svg>
   );
 }
@@ -175,7 +156,7 @@ function OptionRow(props: { icon: LucideIcon; label: string; title: string; chec
   );
 }
 
-/** Footer icon button (WinGlass settings, native options, power). */
+/** Footer icon button (Lucent settings, native options, power). */
 function FooterButton({ icon: Icon, label, onClick, testId, expanded }: { icon: LucideIcon; label: string; onClick: () => void; testId: string; expanded?: boolean }) {
   return (
     <button data-testid={testId} title={label} aria-label={label} aria-expanded={expanded} className="lb-icon-btn lb-focus h-9 w-9" style={{ borderRadius: INNER }} onClick={onClick}>
@@ -629,7 +610,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
           <span className="truncate text-[12.5px] font-medium">{userName}</span>
         </button>
         <span className="flex-1" />
-        <FooterButton testId="sysmenu-winglass-settings" icon={SlidersHorizontal} label={t("sysmenu.winglassSettings")} onClick={() => { onClose(); openSettings("general"); }} />
+        <FooterButton testId="sysmenu-lucent-settings" icon={SlidersHorizontal} label={t("sysmenu.lucentSettings")} onClick={() => { onClose(); openSettings("general"); }} />
         <FooterButton testId="sysmenu-winx" icon={LayoutGrid} label={t("sysmenu.winx")} onClick={() => setView("winx")} />
         <FooterButton testId="sysmenu-power" icon={Power} label={t("sysmenu.power")} expanded={powerMenu} onClick={() => { setPowerMenu((o) => !o); setConfirm(null); }} />
       </div>
@@ -720,27 +701,152 @@ function MenuGlass() {
   );
 }
 
+/** Natural width / height of `url` (null until loaded, or with no url); the decoded picture is dropped at once. */
 export function WindowsButton() {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLButtonElement | null>(null);
   const settings = useSettings();
   const glass = settings ? (THEMES[settings.theme]?.usesGlassShader ?? false) && !settings.clearMode : false;
+  const winKey = settings?.winKeyMenu === true && !isExtraDock;
+  // « La touche Windows ouvre le menu Lucent »: a lone Win press opens this menu like Start (the backend
+  // already brought the dock to the front, so the search box gets the caret). Safety fallback, on purpose:
+  // a second lone press while it is open goes to Windows Start and this menu closes (`winkey:native`).
+  useEffect(() => (winKey ? acquireWinKey() : undefined), [winKey]);
+  useEffect(() => (winKey ? subscribe("winkey:press", () => setOpen(true)) : undefined), [winKey]);
+  useEffect(() => (winKey ? subscribe("winkey:native", () => setOpen(false)) : undefined), [winKey]);
+  useEffect(() => {
+    if (winKey) void ipc.setWinMenuState(open).catch(() => undefined);
+  }, [winKey, open]);
+  useEffect(() => (winKey ? () => void ipc.setWinMenuState(null).catch(() => undefined) : undefined), [winKey]);
+
+  // Custom picture (right-click menu): a GIF / PNG / JPG / WebP stored like the Image Frame widget's
+  // (`widget_media`, served by wgmedia://, settings keep only the file name). Square tile or a wide banner.
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+  const [hover, setHover] = useState(false);
+  const fileRef = useRef<HTMLInputElement | null>(null);
+  const position = useHub((s) => s.position);
+  const hidden = useHub((s) => s.fullscreen);
+  const image = settings?.startButtonImagePath ?? null;
+  const url = image ? convertFileSrc(image, "wgmedia") : null;
+  const sideDock = position === "left" || position === "right";
+  // No custom picture: on an app-icon theme (beige, obsidian … cerulean) the icon of that colour, its tile matching the
+  // bar; on the other themes the monochrome BrandGlyph that follows the text colour.
+  const iconTheme = APP_ICON_THEMES.includes(settings?.theme as ThemeId) ? settings?.theme : null;
+  const shown = url ?? (iconTheme ? appIconUrl(iconTheme) : null);
+  const fit = settings?.startButtonFit === "contain" ? "contain" : "cover";
+  // App-icon theme: the button is the icon's tile (CSS, so it stretches when the button is widened) with the capsule
+  // centred at its own size; the tile's corners are the icon's, 22 % of its height.
+  const iconTile = {
+    background: ICON_TILE_BACKGROUND,
+    borderColor: "transparent",
+    boxShadow: "none",
+    borderRadius: "calc((var(--lb-height) - 2 * var(--lb-padding) - 2px) * 0.22)",
+  };
+  // Width in square tiles, dragged from the button's end edge (live while dragging, saved on release).
+  const [dragRatio, setDragRatio] = useState<number | null>(null);
+  const ratio = sideDock ? 1 : (dragRatio ?? clamp(settings?.startButtonWidth ?? 1, 1, 4));
+  const startDrag = (e: ReactPointerEvent<HTMLSpanElement>) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const handle = e.currentTarget;
+    handle.setPointerCapture(e.pointerId);
+    const tile = (ref.current?.getBoundingClientRect().width ?? 1) / ratio;
+    const x0 = e.clientX;
+    const dir = document.dir === "rtl" ? -1 : 1;
+    let last = ratio;
+    const move = (ev: PointerEvent) => {
+      last = Math.round(clamp(ratio + (dir * (ev.clientX - x0)) / tile, 1, 4) * 20) / 20;
+      setDragRatio(last);
+    };
+    const up = () => {
+      handle.removeEventListener("pointermove", move);
+      handle.removeEventListener("pointerup", up);
+      handle.removeEventListener("pointercancel", up);
+      void patchSettings((s) => ({ ...s, startButtonWidth: last })).finally(() => setDragRatio(null));
+    };
+    handle.addEventListener("pointermove", move);
+    handle.addEventListener("pointerup", up);
+    handle.addEventListener("pointercancel", up);
+  };
+  const eco = settings?.ecoMode === true;
+
+  const fail = (message: string) =>
+    void ipc.pushToast({ id: "start-button-image", kind: "system", title: t("startbtn.change"), subtitle: message }).catch(() => undefined);
+  const upload = async (file: File) => {
+    const ext = EXTENSIONS[file.type];
+    if (!ext) return fail(t("frame.badType"));
+    try {
+      const name = await ipc.mediaFrameSave(new Uint8Array(await file.arrayBuffer()), ext, image);
+      await patchSettings((s) => ({ ...s, startButtonImagePath: name }));
+    } catch (e) {
+      fail(errorMessage(e));
+    }
+  };
+  const reset = () => {
+    if (image) void ipc.mediaFrameDelete(image).catch(() => undefined);
+    void patchSettings((s) => ({ ...s, startButtonImagePath: null }));
+  };
+  const menuItems: MenuItem[] = [
+    { id: "image", label: t("startbtn.change"), icon: ImagePlus, onSelect: () => fileRef.current?.click() },
+    { id: "cover", label: t("frame.cover"), checked: shown !== null && fit === "cover", disabled: !shown, separatorBefore: true, onSelect: () => void patchSettings((s) => ({ ...s, startButtonFit: "cover" })) },
+    { id: "contain", label: t("frame.contain"), checked: shown !== null && fit === "contain", disabled: !shown, onSelect: () => void patchSettings((s) => ({ ...s, startButtonFit: "contain" })) },
+    ...(url ? [{ id: "reset", label: t("startbtn.reset"), icon: RotateCcw, separatorBefore: true, onSelect: reset }] : []),
+  ];
+
   return (
     <>
       <button
         ref={ref}
         data-testid="windows-button"
         data-no-drag
-        className="lb-winbtn lb-focus flex shrink-0 items-center justify-center"
+        className={`lb-winbtn lb-focus flex shrink-0 items-center justify-center${shown ? " overflow-hidden" : ""}`}
+        style={{ ...(ratio !== 1 ? { width: `calc((var(--lb-height) - 2 * var(--lb-padding) - 2px) * ${ratio})` } : null), ...(shown && !url ? iconTile : null) }}
         title={t("sysmenu.button")}
         aria-label={t("sysmenu.button")}
         aria-haspopup="dialog"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
+        onContextMenu={(e) => {
+          // The Start button's own menu, not the dock's.
+          e.preventDefault();
+          e.stopPropagation();
+          setMenu({ x: e.clientX, y: e.clientY });
+        }}
+        onPointerEnter={() => setHover(true)}
+        onPointerLeave={() => setHover(false)}
       >
-        <WindowsGlyph size={18} />
+        {!shown ? (
+          // The mark keeps its square-tile size when the button is stretched.
+          <span className="flex aspect-square h-full shrink-0 items-center justify-center">
+            <BrandGlyph />
+          </span>
+        ) : !url ? (
+          <img src={appCapsuleUrl(iconTheme ?? undefined)} alt="" draggable={false} className="aspect-square h-full shrink-0" />
+        ) : hidden ? null : eco && !hover && mayAnimate(shown) ? (
+          // « Mode économie »: an animated picture plays only under the pointer, like the Image Frame.
+          <StillFrame url={shown} fit={fit} ratio={ratio} />
+        ) : (
+          <img src={shown} alt="" draggable={false} className="absolute inset-0 h-full w-full" style={{ objectFit: fit, padding: fit === "contain" ? 3 : 0 }} />
+        )}
+        {!sideDock && (
+          // Drag this edge to widen / narrow the button, like resizing a widget.
+          <span aria-hidden className="lb-winbtn-grip" onPointerDown={startDrag} onClick={(e) => e.stopPropagation()} />
+        )}
       </button>
+      {/* Outside the menu: the file dialog blurs the dock, which closes the menu before the input's change event. */}
+      <input
+        ref={fileRef}
+        type="file"
+        accept="image/gif,image/png,image/jpeg,image/webp"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          e.target.value = "";
+          if (file) void upload(file);
+        }}
+      />
+      {menu && <ContextMenu x={menu.x} y={menu.y} items={menuItems} preferUp={position === "bottom"} onClose={() => setMenu(null)} />}
       <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={MENU_WIDTH} surface={SURFACE} testId="system-menu-popover">
         {glass && <MenuGlass />}
         <div className="relative">

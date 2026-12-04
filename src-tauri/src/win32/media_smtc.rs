@@ -568,10 +568,25 @@ fn run(app: AppHandle, rx: Receiver<Request>) {
             if let Some(latest) = LATEST.get() {
                 *latest.lock() = state.clone();
             }
-            let _ = app.emit("media:state", &state);
+            let mut state = state;
+            // An unchanged cover (a data URL, often 50-300 KB) stays out of the event: every timeline or play / pause
+            // update re-sent it to each webview, which parsed it on its main thread. `coverKept`: keep the one you have.
+            let cover_kept = state.thumbnail.is_some() && last_sent.as_ref().is_some_and(|l| l.thumbnail == state.thumbnail);
+            let cover = if cover_kept { state.thumbnail.take() } else { None };
+            let _ = app.emit("media:state", MediaEvent { state: &state, cover_kept });
+            state.thumbnail = state.thumbnail.take().or(cover);
             last_sent = Some(state);
         }
     }
+}
+
+/// `media:state` payload: the state, its cover left out when `cover_kept`.
+#[derive(Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+struct MediaEvent<'a> {
+    #[serde(flatten)]
+    state: &'a MediaState,
+    cover_kept: bool,
 }
 
 pub fn start(app: AppHandle) {
@@ -579,7 +594,7 @@ pub fn start(app: AppHandle) {
     let _ = SENDER.set(parking_lot::Mutex::new(tx));
     let _ = LATEST.set(parking_lot::Mutex::new(MediaState::default()));
     std::thread::Builder::new()
-        .name("winglass-media".into())
+        .name("lucent-media".into())
         .spawn(move || run(app, rx))
         .expect("spawn media thread");
 }
@@ -587,6 +602,15 @@ pub fn start(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_kept_cover_stays_out_of_the_media_event() {
+        let state = MediaState { available: true, title: "Song".into(), ..Default::default() };
+        let json = serde_json::to_value(MediaEvent { state: &state, cover_kept: true }).unwrap();
+        assert_eq!(json["coverKept"], true);
+        assert_eq!(json["title"], "Song");
+        assert!(json["thumbnail"].is_null());
+    }
 
     fn cand(aumid: &str, status: Status, is_current: bool) -> Candidate {
         Candidate { aumid: aumid.into(), status, is_current }

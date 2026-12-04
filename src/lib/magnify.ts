@@ -1,4 +1,4 @@
-import type { DockPosition } from "../types/winglass";
+import type { DockPosition } from "../types/lucent";
 
 // iOS 26-style dock magnification for icon strips (pinned & running apps).
 //
@@ -279,7 +279,10 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
     // The pill may still be sliding / scaling in (auto-hide reveal): geometry measured mid-slide
     // put the icons off the capsule, so maxIconScale capped them at 1×. Re-measure until it rests.
     const m = measuredPill;
-    if (!m || Math.abs(pr.top - m.top) > 0.5 || Math.abs(pr.left - m.left) > 0.5 || Math.abs(pr.width - m.width) > 0.5) measure();
+    // `settled`: everything back at rest (the loop stops). `moving`: something still heads for its target;
+    // with the cursor resting on the dock and nothing moving, the loop idles until the next pointer event.
+    let moving = !m || Math.abs(pr.top - m.top) > 0.5 || Math.abs(pr.left - m.left) > 0.5 || Math.abs(pr.width - m.width) > 0.5;
+    if (moving) measure();
     const bulge = opts.bulge();
     let settled = true;
     let best: { t: Tracked; shift: number; strip: Strip } | null = null;
@@ -293,7 +296,7 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
       const over = inside && along >= s.left - s.slot * 0.25 && along <= s.right + s.slot * 0.25;
       const wTarget = over ? 1 : 0;
       s.weight += (wTarget - s.weight) * k;
-      if (Math.abs(wTarget - s.weight) > 0.002) settled = false;
+      if (Math.abs(wTarget - s.weight) > 0.002) moving = true;
       if (over) radiusTarget = s.slot * 0.6;
 
       const cx = Math.min(s.right, Math.max(s.left, along));
@@ -303,7 +306,8 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
         const cap = maxIconScale(t.iconCenterY, t.iconHalf, crossStart(pr), crossEnd(pr), edge, vertical ? 0 : bulge, MAG_LIFT);
         const target = 1 + (Math.min(profile, cap) - 1) * s.weight;
         t.scale += (target - t.scale) * k;
-        if (Math.abs(target - t.scale) > 0.002 || Math.abs(t.scale - 1) > 0.002) settled = false;
+        if (Math.abs(target - t.scale) > 0.002) moving = true;
+        if (Math.abs(t.scale - 1) > 0.002) settled = false;
       }
       const lay = layoutStrip(s.items.map((t) => t.left), s.items.map((t) => t.width), s.items.map((t) => t.scale), cx);
       s.items.forEach((t, i) => {
@@ -316,15 +320,17 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
 
     glass += (glassTarget - glass) * k;
     glassRadius += (radiusTarget - glassRadius) * k;
-    if (Math.abs(glassTarget - glass) > 0.003) settled = false;
+    if (Math.abs(glassTarget - glass) > 0.003 || Math.abs(radiusTarget - glassRadius) > 0.05) moving = true;
     const gx = cursorX - pr.left;
     // Entering from rest: start the spring under the cursor instead of sweeping in from afar.
     if (glass < 0.02 && glassTarget > 0) [glassX, glassVel] = [gx, 0];
     else [glassX, glassVel] = springStep(glassX, glassVel, gx, GLASS_OMEGA, dt);
-    if (Math.abs(glassVel) > 2) settled = false;
+    if (Math.abs(glassVel) > 2) moving = true;
     const half = Math.max(1, pr.height / 2);
     const gy = Math.max(-1, Math.min(1, ((cursorY - (pr.top + half)) / half) * liftDir));
     glassY += (gy - glassY) * k;
+    if (Math.abs(gy - glassY) > 0.003) moving = true;
+    if (moving) settled = false;
     // The shader's droplet runs along a horizontal capsule only: a vertical dock keeps a still rim.
     publishGlass({ active: vertical ? 0 : glass, x: glassX, vel: glassVel, y: glassY, radius: glassRadius, edge });
 
@@ -344,6 +350,12 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
 
     if (!inside && settled) {
       stop();
+      return;
+    }
+    // Cursor resting on the dock: the frame above is final. Looping on re-published the same glass state, so
+    // the shader redrew the dock at the display rate for as long as the pointer stayed on it.
+    if (!moving) {
+      last = 0;
       return;
     }
     raf = requestAnimationFrame(frame);

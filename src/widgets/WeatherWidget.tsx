@@ -22,7 +22,7 @@ import { useI18n, type TranslationKey } from "../i18n";
 import { formatHour, formatWeekdayShort } from "../lib/format";
 import { errorMessage, ipc } from "../lib/ipc";
 import { patchSettings, usePreview, useProvider } from "../lib/hooks";
-import type { GeoPlace, WeatherData, WidgetProps } from "../types/winglass";
+import type { GeoPlace, WeatherData, WidgetProps } from "../types/lucent";
 
 export function weatherIcon(code: number | null, isDay = true): LucideIcon {
   if (code === null) return Cloud;

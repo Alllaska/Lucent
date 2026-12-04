@@ -1,4 +1,4 @@
-//! Backend-side strings (tray menu, window titles, native toasts) in the 13 UI languages. Everything
+//! Backend-side strings (tray menu, window titles, native toasts) in the 14 UI languages. Everything
 //! else is localized in the webviews (`src/i18n/translations.ts`); keep the two in sync when wording
 //! changes. The table is `[[&str; TEXTS]; LANGS]`: a missing translation does not compile.
 
@@ -17,11 +17,12 @@ pub enum Lang {
     Ko,
     Zh,
     Nl,
+    Fa,
 }
 
 /// Settings codes (`Settings.language`), same order as `Lang`.
-const CODES: [&str; 13] = ["fr", "en", "es", "de", "tr", "ar", "ja", "pt", "it", "ru", "ko", "zh", "nl"];
-const LANGS: [Lang; 13] = [Lang::Fr, Lang::En, Lang::Es, Lang::De, Lang::Tr, Lang::Ar, Lang::Ja, Lang::Pt, Lang::It, Lang::Ru, Lang::Ko, Lang::Zh, Lang::Nl];
+const CODES: [&str; 14] = ["fr", "en", "es", "de", "tr", "ar", "ja", "pt", "it", "ru", "ko", "zh", "nl", "fa"];
+const LANGS: [Lang; 14] = [Lang::Fr, Lang::En, Lang::Es, Lang::De, Lang::Tr, Lang::Ar, Lang::Ja, Lang::Pt, Lang::It, Lang::Ru, Lang::Ko, Lang::Zh, Lang::Nl, Lang::Fa];
 
 impl Lang {
     /// Case-insensitive like the UI's `normalizeLang`; French for anything unknown.
@@ -43,7 +44,7 @@ pub enum Text {
 }
 
 /// One row per `Lang`, one column per `Text`, in declaration order.
-const TABLE: [[&str; 8]; 13] = [
+const TABLE: [[&str; 8]; 14] = [
     // fr
     [
         "Paramètres…",
@@ -51,9 +52,9 @@ const TABLE: [[&str; 8]; 13] = [
         "Restaurer la barre des tâches",
         "Restaurer la barre des tâches et quitter",
         "Ajouter des widgets",
-        "Paramètres WinGlass",
+        "Paramètres Lucent",
         "Barre des tâches Windows restaurée",
-        "Ctrl + Alt + Maj + R · WinGlass reste ouvert",
+        "Ctrl + Alt + Maj + R · Lucent reste ouvert",
     ],
     // en
     [
@@ -62,9 +63,9 @@ const TABLE: [[&str; 8]; 13] = [
         "Restore Windows Taskbar",
         "Restore Windows Taskbar & Quit",
         "Add Widgets",
-        "WinGlass Settings",
+        "Lucent Settings",
         "Windows taskbar restored",
-        "Ctrl + Alt + Shift + R · WinGlass keeps running",
+        "Ctrl + Alt + Shift + R · Lucent keeps running",
     ],
     // es
     [
@@ -73,9 +74,9 @@ const TABLE: [[&str; 8]; 13] = [
         "Restaurar la barra de tareas",
         "Restaurar la barra de tareas y salir",
         "Añadir widgets",
-        "Configuración de WinGlass",
+        "Configuración de Lucent",
         "Barra de tareas de Windows restaurada",
-        "Ctrl + Alt + Mayús + R · WinGlass sigue abierto",
+        "Ctrl + Alt + Mayús + R · Lucent sigue abierto",
     ],
     // de
     [
@@ -84,9 +85,9 @@ const TABLE: [[&str; 8]; 13] = [
         "Taskleiste wiederherstellen",
         "Taskleiste wiederherstellen und beenden",
         "Widgets hinzufügen",
-        "WinGlass-Einstellungen",
+        "Lucent-Einstellungen",
         "Windows-Taskleiste wiederhergestellt",
-        "Strg + Alt + Umschalt + R · WinGlass läuft weiter",
+        "Strg + Alt + Umschalt + R · Lucent läuft weiter",
     ],
     // tr
     [
@@ -95,9 +96,9 @@ const TABLE: [[&str; 8]; 13] = [
         "Görev çubuğunu geri yükle",
         "Görev çubuğunu geri yükle ve çık",
         "Widget ekle",
-        "WinGlass Ayarları",
+        "Lucent Ayarları",
         "Windows görev çubuğu geri yüklendi",
-        "Ctrl + Alt + Shift + R · WinGlass çalışmaya devam ediyor",
+        "Ctrl + Alt + Shift + R · Lucent çalışmaya devam ediyor",
     ],
     // ar
     [
@@ -106,9 +107,9 @@ const TABLE: [[&str; 8]; 13] = [
         "استعادة شريط المهام",
         "استعادة شريط المهام والخروج",
         "إضافة أدوات",
-        "إعدادات WinGlass",
+        "إعدادات Lucent",
         "تمت استعادة شريط مهام Windows",
-        "Ctrl + Alt + Shift + R · يبقى WinGlass قيد التشغيل",
+        "Ctrl + Alt + Shift + R · يبقى Lucent قيد التشغيل",
     ],
     // ja
     [
@@ -117,9 +118,9 @@ const TABLE: [[&str; 8]; 13] = [
         "タスクバーを元に戻す",
         "タスクバーを元に戻して終了",
         "ウィジェットを追加",
-        "WinGlass の設定",
+        "Lucent の設定",
         "Windows のタスクバーを元に戻しました",
-        "Ctrl + Alt + Shift + R · WinGlass は動作を続けます",
+        "Ctrl + Alt + Shift + R · Lucent は動作を続けます",
     ],
     // pt (Brasil)
     [
@@ -128,9 +129,9 @@ const TABLE: [[&str; 8]; 13] = [
         "Restaurar a barra de tarefas",
         "Restaurar a barra de tarefas e sair",
         "Adicionar widgets",
-        "Configurações do WinGlass",
+        "Configurações do Lucent",
         "Barra de tarefas do Windows restaurada",
-        "Ctrl + Alt + Shift + R · O WinGlass continua aberto",
+        "Ctrl + Alt + Shift + R · O Lucent continua aberto",
     ],
     // it
     [
@@ -139,9 +140,9 @@ const TABLE: [[&str; 8]; 13] = [
         "Ripristina la barra delle applicazioni",
         "Ripristina la barra delle applicazioni ed esci",
         "Aggiungi widget",
-        "Impostazioni di WinGlass",
+        "Impostazioni di Lucent",
         "Barra delle applicazioni ripristinata",
-        "Ctrl + Alt + Maiusc + R · WinGlass resta aperto",
+        "Ctrl + Alt + Maiusc + R · Lucent resta aperto",
     ],
     // ru
     [
@@ -150,9 +151,9 @@ const TABLE: [[&str; 8]; 13] = [
         "Восстановить панель задач",
         "Восстановить панель задач и выйти",
         "Добавить виджеты",
-        "Параметры WinGlass",
+        "Параметры Lucent",
         "Панель задач Windows восстановлена",
-        "Ctrl + Alt + Shift + R · WinGlass продолжает работать",
+        "Ctrl + Alt + Shift + R · Lucent продолжает работать",
     ],
     // ko
     [
@@ -161,9 +162,9 @@ const TABLE: [[&str; 8]; 13] = [
         "작업 표시줄 복원",
         "작업 표시줄 복원 후 종료",
         "위젯 추가",
-        "WinGlass 설정",
+        "Lucent 설정",
         "Windows 작업 표시줄이 복원되었습니다",
-        "Ctrl + Alt + Shift + R · WinGlass는 계속 실행됩니다",
+        "Ctrl + Alt + Shift + R · Lucent는 계속 실행됩니다",
     ],
     // zh (简体)
     [
@@ -172,9 +173,9 @@ const TABLE: [[&str; 8]; 13] = [
         "还原任务栏",
         "还原任务栏并退出",
         "添加小组件",
-        "WinGlass 设置",
+        "Lucent 设置",
         "已还原 Windows 任务栏",
-        "Ctrl + Alt + Shift + R · WinGlass 仍在运行",
+        "Ctrl + Alt + Shift + R · Lucent 仍在运行",
     ],
     // nl
     [
@@ -183,9 +184,20 @@ const TABLE: [[&str; 8]; 13] = [
         "Taakbalk terugzetten",
         "Taakbalk terugzetten en afsluiten",
         "Widgets toevoegen",
-        "Instellingen van WinGlass",
+        "Instellingen van Lucent",
         "Windows-taakbalk teruggezet",
-        "Ctrl + Alt + Shift + R · WinGlass blijft actief",
+        "Ctrl + Alt + Shift + R · Lucent blijft actief",
+    ],
+    // fa
+    [
+        "تنظیمات…",
+        "افزودن ابزارک‌ها…",
+        "بازیابی نوار وظیفه ویندوز",
+        "بازیابی نوار وظیفه ویندوز و خروج",
+        "افزودن ابزارک‌ها",
+        "تنظیمات Lucent",
+        "نوار وظیفه ویندوز بازیابی شد",
+        "Ctrl + Alt + Shift + R · Lucent باز می‌ماند",
     ],
 ];
 
@@ -226,9 +238,9 @@ mod tests {
             for text in TEXTS {
                 assert!(!tr(lang, text).trim().is_empty(), "{lang:?} {text:?} is empty");
             }
-            // The hotkey hint keeps the shortcut; WinGlass stays a brand name everywhere.
+            // The hotkey hint keeps the shortcut; Lucent stays a brand name everywhere.
             assert!(tr(lang, Text::ToastTaskbarRestoredSub).contains("R ·"));
-            assert!(tr(lang, Text::SettingsTitle).contains("WinGlass"));
+            assert!(tr(lang, Text::SettingsTitle).contains("Lucent"));
         }
     }
 
@@ -297,6 +309,7 @@ mod tests {
             ("ko", pairs(include_str!("../../src/i18n/locales/ko.ts"), "= {")),
             ("zh", pairs(include_str!("../../src/i18n/locales/zh.ts"), "= {")),
             ("nl", pairs(include_str!("../../src/i18n/locales/nl.ts"), "= {")),
+            ("fa", pairs(include_str!("../../src/i18n/locales/fa.ts"), "= {")),
         ];
         assert_eq!(locales.len() + 1, CODES.len(), "a UI language has no dictionary here");
         let en_map: std::collections::HashMap<_, _> = en.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();

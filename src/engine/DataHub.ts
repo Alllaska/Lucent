@@ -1,6 +1,7 @@
 // Window-local reactive store fed by backend events, bridged onto the EventBus.
 
 import { useSyncExternalStore } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { bus } from "./EventBus";
 import { ipc, isExtraDock, subscribe } from "../lib/ipc";
 import { startTimeFormatted } from "../lib/format";
@@ -17,7 +18,7 @@ import type {
   Settings,
   TelemetrySample,
   UpcomingEvent,
-} from "../types/winglass";
+} from "../types/lucent";
 
 export const AI_PROVIDERS: ProviderId[] = ["claude", "chatgpt", "gemini", "grok", "deepseek", "glm"];
 export const REVENUE_PROVIDERS: ProviderId[] = ["stripe", "polar", "dodo", "datafast"];
@@ -146,7 +147,9 @@ export function startHub(options: { calendarTicks?: boolean } = {}): () => void 
     }),
   );
   cleanups.push(
-    subscribe("media:state", (media) => {
+    subscribe("media:state", ({ coverKept, ...incoming }) => {
+      // The backend leaves an unchanged cover out of the event: keep the one already here.
+      const media = coverKept ? { ...incoming, thumbnail: state.media.thumbnail } : incoming;
       setHub({ media });
       bus.emit("media:state", media);
     }),
@@ -183,6 +186,16 @@ export function startHub(options: { calendarTicks?: boolean } = {}): () => void 
       applyHidden();
     }),
   );
+  if (isExtraDock) {
+    const label = getCurrentWindow().label;
+    cleanups.push(
+      subscribe("dock:autohide-extra", ([l, v]) => {
+        if (l !== label) return;
+        fullscreenApp = v;
+        applyHidden();
+      }),
+    );
+  }
 
   if (options.calendarTicks) {
     const timer = window.setInterval(emitCalendarTick, 5000);

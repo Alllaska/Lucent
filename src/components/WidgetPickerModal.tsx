@@ -4,10 +4,11 @@
 import { Check, Plus, Search, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useI18n } from "../i18n";
+import { WidgetBoundary } from "./ui";
 import { PreviewContext, useSettings } from "../lib/hooks";
 import { errorMessage, ipc, subscribe } from "../lib/ipc";
 import { CATEGORIES, WIDGETS, categoryLabel, newInstance, sanitizeLayout, searchWidgets, widgetDescription, widgetName } from "../widgets/WidgetRegistry";
-import type { LayoutItem, Span, WidgetCategory, WidgetDefinition } from "../types/winglass";
+import type { LayoutItem, Span, WidgetCategory, WidgetDefinition } from "../types/lucent";
 
 function PreviewStrip({ def, span }: { def: WidgetDefinition; span: Span }) {
   const Component = def.component;
@@ -16,7 +17,9 @@ function PreviewStrip({ def, span }: { def: WidgetDefinition; span: Span }) {
     <div className="pointer-events-none flex justify-center overflow-hidden rounded-[18px] py-3" style={{ background: "rgba(0,0,0,0.18)" }}>
       <div className="lb-pill flex max-w-full items-center overflow-hidden" style={{ height: "var(--lb-height)", padding: "var(--lb-padding)" }}>
         <PreviewContext.Provider value={true}>
-          <Component instance={instance} span={span} preview />
+          <WidgetBoundary span={span}>
+            <Component instance={instance} span={span} preview />
+          </WidgetBoundary>
         </PreviewContext.Provider>
       </div>
     </div>

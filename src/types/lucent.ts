@@ -1,16 +1,19 @@
-// Shared TypeScript contracts between the Rust backend and every winglass window.
+// Shared TypeScript contracts between the Rust backend and every lucent window.
 
 import type { ComponentType } from "react";
 import type { LucideIcon } from "lucide-react";
 
 // ---------------------------------------------------------------- themes & sizes
 
-export type ThemeId = "liquid-glass" | "matte-glass" | "midnight" | "white" | "black";
+/** beige + obsidian … cerulean: matte bars in the app-icon tile colours, each with its own app icon. */
+export type ThemeId =
+  | "liquid-glass" | "matte-glass" | "midnight" | "white" | "beige" | "black"
+  | "obsidian" | "cobalt" | "purple" | "teal" | "frost" | "rose" | "orange" | "cerulean";
 /** Extra small · Small (`compact`, its historic id) · Medium · Large. */
 export type SizePreset = "xs" | "compact" | "medium" | "large";
 export type DockPosition = "bottom" | "top" | "left" | "right";
 export type TaskbarMode = "native" | "auto_hide" | "completely_hidden";
-export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh" | "nl";
+export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh" | "nl" | "fa";
 /** « Window Animation Style » (genie.rs `Style`): "none" = instant, no transition at all. */
 export type WindowAnimationStyle = "genie" | "pop" | "glide" | "none";
 /** Genie length preset: fast 190 ms, normal 260 ms, smooth 340 ms (other styles scale with it). */
@@ -99,6 +102,8 @@ export interface Settings {
   /** Over a fullscreen app, a still cursor resting 650 ms at the docked edge peeks the dock (off by default). */
   fullscreenDwellReveal: boolean;
   dockAllMonitors: boolean;
+  /** « Verre liquide sur tous les écrans »: extra docks get their own live capture (more CPU / RAM). */
+  glassAllMonitors: boolean;
   /** « Masquer automatiquement le dock »: slides away when the cursor leaves, back at the screen edge. */
   autoHideDock: boolean;
   /** macOS genie when a dock window minimizes / restores; off = Windows' own animation. */
@@ -136,8 +141,16 @@ export interface Settings {
   appsMax: number;
   /** Percent per wheel notch over a dock app icon: 1, 2 or 5. */
   appVolumeStep: number;
-  /** A lone Windows key press opens WinGlass search instead of Start. */
+  /** A lone Windows key press opens Lucent search instead of Start. */
   winKeySearch: boolean;
+  /** A lone Windows key press opens Lucent's Start menu instead of Windows' (wins over `winKeySearch`). */
+  winKeyMenu: boolean;
+  /** Start button picture: a stored media file name (wgmedia://), null = the default mark. */
+  startButtonImagePath: string | null;
+  /** Start button width in square tiles (1..4), dragged from its edge. */
+  startButtonWidth: number;
+  /** How the picture fills the Start button. */
+  startButtonFit: "cover" | "contain";
   /** Dock corner radius in px; cards stay concentric (radius − padding). */
   dockRadius: number;
   /** Liquid-glass refraction multiplier, 0.5 .. 2 (1 = calibrated). */
@@ -476,7 +489,7 @@ export interface TrayIcon {
   /** PNG data URL. */
   iconPng: string | null;
   isHiddenOverflow: boolean;
-  /** winglass's own entry: the dock handles Open / Settings / Quit itself. */
+  /** lucent's own entry: the dock handles Open / Settings / Quit itself. */
   isSelf: boolean;
 }
 

@@ -121,7 +121,7 @@ export default function App() {
     // The backend keeps dock/toast hidden until the page is up (a cold WebView2 at boot would show
     // opaque rectangles). Not rAF: a hidden webview never draws a frame.
     if (kind === "dock" || kind === "toast") void ipc.overlayReady().catch(() => {});
-    // Native context menu would look foreign in every winglass window.
+    // Native context menu would look foreign in every lucent window.
     const block = (e: MouseEvent) => {
       if (!(e.target as HTMLElement).closest("input, textarea")) e.preventDefault();
     };

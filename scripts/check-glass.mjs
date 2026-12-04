@@ -48,10 +48,10 @@ assert.ok(radius(frostPreset("liquid-glass", 0.2)) < 6 && frostPreset("liquid-gl
 // Clear quarter: near-crystal; midpoint: low tint and ~45% less blur than v0.4.1 (31.7px).
 assert.ok(frostPreset("liquid-glass", 0.25).tint <= 0.06 && radius(frostPreset("liquid-glass", 0.25)) < 6);
 const mid = frostPreset("liquid-glass", 0.5);
-assert.ok(mid.tint >= 0.1 && mid.tint <= 0.14 && radius(mid) < 31.7 * 0.6, JSON.stringify(mid));
+assert.ok(mid.tint >= 0.08 && mid.tint <= 0.14 && radius(mid) < 31.7 * 0.6, JSON.stringify(mid));
 
-// Concentric cards: outer radius - padding - the 1px border.
-assert.deepEqual(Object.values(SIZES).map((s) => s.cardRadius), [16, 15, 14]);
+// Concentric cards: outer radius - padding - the 1px border (xs, small, medium, large).
+assert.deepEqual(Object.values(SIZES).map((s) => s.cardRadius), [13, 15, 16, 15]);
 
 // Adaptive diffusion over bright backdrops: untouched over dark ones, blur grows with brightness,
 // stays in the Kawase band, and only blur changes (tint, rim and refraction are the preset's).
@@ -66,7 +66,7 @@ for (const level of [0, 0.2, 0.5, 1]) {
     prevR = radius(f);
   }
 }
-// The default glass over a white page reaches a real frost (~14 px more blur), so text behind is diffused.
-assert.ok(radius(brightDiffusion(frostPreset("liquid-glass", 0.2), 1)) > 15);
+// The default glass over a white page gets a light frost (~5 px more blur): text behind softens, the glass stays clear.
+assert.ok(radius(brightDiffusion(frostPreset("liquid-glass", 0.2), 1)) > 6 && radius(brightDiffusion(frostPreset("liquid-glass", 0.2), 1)) < 9);
 
 console.log("check-glass: ok");

@@ -407,7 +407,7 @@ fn index() -> Arc<Vec<Entry>> {
     match cached {
         Some((at, entries)) => {
             if at.elapsed() >= INDEX_TTL && !REFRESHING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-                let _ = std::thread::Builder::new().name("winglass-app-index".into()).spawn(|| {
+                let _ = std::thread::Builder::new().name("lucent-app-index".into()).spawn(|| {
                     rebuild();
                     REFRESHING.store(false, std::sync::atomic::Ordering::SeqCst);
                     super::memory::request_trim(Duration::from_secs(2));
@@ -458,7 +458,7 @@ pub fn start(snapshot: Vec<AppHit>, on_change: impl Fn(&[AppHit]) + Send + Sync 
         let seeded = snapshot.into_iter().map(|h| Entry::new(h.name, h.path, h.kind, h.folder)).collect();
         *INDEX.lock() = Some((Instant::now(), Arc::new(seeded)));
     }
-    let _ = std::thread::Builder::new().name("winglass-app-watch".into()).spawn(|| {
+    let _ = std::thread::Builder::new().name("lucent-app-watch".into()).spawn(|| {
         reconcile();
         watch_loop();
     });
@@ -481,7 +481,7 @@ fn watch_loop() {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
         let instance = GetModuleHandleW(None).unwrap_or_default();
-        let class = w!("WinGlassAppIndexWatch");
+        let class = w!("LucentAppIndexWatch");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(watch_proc), hInstance: instance.into(), lpszClassName: class, ..Default::default() });
         let hwnd: HWND = match CreateWindowExW(
             WINDOW_EX_STYLE::default(),
@@ -499,7 +499,7 @@ fn watch_loop() {
         ) {
             Ok(h) => h,
             Err(err) => {
-                eprintln!("[winglass] app index watcher window failed: {err}");
+                eprintln!("[lucent] app index watcher window failed: {err}");
                 return;
             }
         };
@@ -513,7 +513,7 @@ fn watch_loop() {
         let sources = SHCNRF_SOURCE(SHCNRF_ShellLevel.0 | SHCNRF_InterruptLevel.0 | SHCNRF_NewDelivery.0);
         if SHChangeNotifyRegister(hwnd, sources, events as i32, WM_APPS_CHANGED, entries.len() as i32, entries.as_ptr()) == 0 {
             // The 60 s stale-while-revalidate rescan still picks new apps up.
-            eprintln!("[winglass] SHChangeNotifyRegister failed; app index falls back to its TTL");
+            eprintln!("[lucent] SHChangeNotifyRegister failed; app index falls back to its TTL");
             return;
         }
         let mut msg = MSG::default();
@@ -705,9 +705,9 @@ mod tests {
         };
         assert_eq!(expand_path(r"~\Documents", env), r"C:\Users\me\Documents");
         assert_eq!(expand_path("~", env), r"C:\Users\me");
-        assert_eq!(expand_path(r"%APPDATA%\winglass", env), r"C:\Users\me\AppData\Roaming\winglass");
+        assert_eq!(expand_path(r"%APPDATA%\lucent", env), r"C:\Users\me\AppData\Roaming\lucent");
         assert_eq!(expand_path(r"%NOPE%\x", env), r"%NOPE%\x");
-        assert_eq!(expand_path("c:/Projects/winglass", env), r"c:\Projects\winglass");
+        assert_eq!(expand_path("c:/Projects/lucent", env), r"c:\Projects\lucent");
         assert_eq!(expand_path("\"C:\\Program Files\"", env), r"C:\Program Files");
         assert!(looks_like_path(r"C:\Projects") && looks_like_path("C:") && looks_like_path("d:/x") && looks_like_path("~\\x") && looks_like_path("%TEMP%"));
         assert!(!looks_like_path("discord") && !looks_like_path("riot client") && !looks_like_path(r"\\server\share") && !looks_like_path("c:x"));
@@ -717,7 +717,7 @@ mod tests {
 
     #[test]
     fn real_paths_complete_folders_first() {
-        let root = std::env::temp_dir().join(format!("winglass-path-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("lucent-path-{}", std::process::id()));
         std::fs::create_dir_all(root.join("Projects")).unwrap();
         std::fs::create_dir_all(root.join("Photos")).unwrap();
         std::fs::write(root.join("plan.txt"), b"x").unwrap();

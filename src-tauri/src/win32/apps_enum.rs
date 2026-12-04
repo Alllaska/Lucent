@@ -71,7 +71,7 @@ pub(crate) struct RawWindow {
     pub aumid: Option<String>,
 }
 
-/// One WinGlass pin, in dock order. Persisted as JSON in `kv.pinned_apps`.
+/// One Lucent pin, in dock order. Persisted as JSON in `kv.pinned_apps`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Pin {
@@ -140,11 +140,11 @@ type StaJob = Box<dyn FnOnce() + Send>;
 static STA: Lazy<Mutex<std::sync::mpsc::Sender<StaJob>>> = Lazy::new(|| {
     let (tx, rx) = std::sync::mpsc::channel::<StaJob>();
     std::thread::Builder::new()
-        .name("winglass-shell-sta".into())
+        .name("lucent-shell-sta".into())
         .spawn(move || {
             let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
             if hr.is_err() && hr != RPC_E_CHANGED_MODE {
-                eprintln!("[winglass] shell STA init failed: {hr:?}");
+                eprintln!("[lucent] shell STA init failed: {hr:?}");
             }
             for job in rx {
                 job();
@@ -802,7 +802,7 @@ fn shell_image_png(parsing_name: &str) -> Option<Vec<u8>> {
     }
 }
 
-/// `%APPDATA%\winglass\icon_cache\<fnv64(key + mtime)>.png`: launcher icons survive restarts. A file
+/// `%APPDATA%\lucent\icon_cache\<fnv64(key + mtime)>.png`: launcher icons survive restarts. A file
 /// key includes its modification time, so a reinstalled app's new icon is picked up.
 fn disk_icon_path(key: &str) -> Option<PathBuf> {
     let mtime = std::fs::metadata(key)
@@ -993,7 +993,7 @@ fn on_launch_thread(job: impl FnOnce() -> Result<(), String> + Send + 'static) -
     // Own STA thread: ShellExecute wants an STA, and a UAC prompt can hold the call for as long as
     // the user takes (the shared shell STA would time out and block icon extraction meanwhile).
     std::thread::Builder::new()
-        .name("winglass-launch".into())
+        .name("lucent-launch".into())
         .spawn(move || {
             let hr = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
             let out = job();
@@ -1102,7 +1102,7 @@ pub fn shell_open(target: &str, args: Option<&str>) -> Result<(), String> {
 /// "runas" (UAC prompt), `show` is SW_HIDE for console tools such as shutdown.exe.
 pub fn shell_exec_sta(verb: &'static str, target: &'static str, args: Option<&'static str>, show: SHOW_WINDOW_CMD) -> Result<(), String> {
     std::thread::Builder::new()
-        .name("winglass-winx".into())
+        .name("lucent-winx".into())
         .spawn(move || {
             unsafe {
                 let _ = AllowSetForegroundWindow(ASFW_ANY);

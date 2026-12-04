@@ -46,7 +46,7 @@ import { smartFilter } from "../lib/smartSearch";
 import { CATEGORIES, WIDGETS, categoryLabel, getWidget, newInstance, sanitizeLayout, searchWidgets, widgetDescription, widgetName } from "../widgets/WidgetRegistry";
 import { STARTER_RECIPES, applyRecipeSettings, parseRecipe, recipeFrom, type Recipe } from "../lib/recipes";
 import { AI_PROVIDERS, useHub } from "../engine/DataHub";
-import { DEFAULT_FROST_LEVEL, GLASS_STYLE_ORDER, GLASS_STYLES, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, activeGlassStyle } from "../engine/ThemeEngine";
+import { appIconUrl, DEFAULT_FROST_LEVEL, GLASS_STYLE_ORDER, GLASS_STYLES, GLASS_TINT_ORDER, GLASS_TINTS, SIZE_ORDER, SIZES, THEMES, THEME_ORDER, activeGlassStyle } from "../engine/ThemeEngine";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { clamp, formatPercent } from "../lib/format";
 import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
@@ -54,7 +54,7 @@ import { useAmbientColors } from "../lib/useAmbient";
 import { APP_VOLUME_STEPS, moveId, orderApps } from "../lib/dockApps";
 import { CitySearch } from "../widgets/WeatherWidget";
 import { PRAYER_METHODS, PrayerAlertControls, PrayerPlacePicker } from "../widgets/PrayerTimesWidget";
-import type { AccountStatus, AppEntry, AutomationSettings, Capability, Language, ProviderId, Settings, TaskbarMode } from "../types/winglass";
+import type { AccountStatus, AppEntry, AutomationSettings, Capability, Language, ProviderId, Settings, TaskbarMode } from "../types/lucent";
 
 type Tab = "general" | "appearance" | "widgets" | "modules" | "calendar" | "accounts" | "integrations" | "automations" | "advanced";
 
@@ -96,6 +96,7 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "general", label: "settings.animSpeed", hint: "settings.animSpeedHint" },
   { tab: "general", label: "settings.launchAtLogin" },
   { tab: "general", label: "settings.ecoMode", hint: "settings.ecoModeHint" },
+  { tab: "general", label: "settings.winKeyMenu", hint: "settings.winKeyMenuHint" },
   { tab: "general", label: "settings.winKeySearch", hint: "settings.winKeySearchHint" },
   { tab: "widgets", label: "settings.addWidgets", hint: "settings.addWidgetsDesc" },
   { tab: "general", label: "settings.language" },
@@ -374,6 +375,11 @@ function GeneralTab({ s }: { s: Settings }) {
         <Row label={t("settings.allMonitors")} hint={t("settings.allMonitorsHint")}>
           <Toggle label={t("settings.allMonitors")} checked={s.dockAllMonitors ?? true} onChange={(v) => update((x) => ({ ...x, dockAllMonitors: v }))} />
         </Row>
+        {(s.dockAllMonitors ?? true) && (
+          <Row label={t("settings.glassAllMonitors")} hint={t("settings.glassAllMonitorsHint")}>
+            <Toggle label={t("settings.glassAllMonitors")} checked={s.glassAllMonitors ?? false} onChange={(v) => update((x) => ({ ...x, glassAllMonitors: v }))} />
+          </Row>
+        )}
         <Row label={t("settings.hideFullscreen")} hint={t("settings.hideFullscreenHint")}>
           <Toggle label={t("settings.hideFullscreen")} checked={s.hideOnFullscreen} onChange={(v) => update((x) => ({ ...x, hideOnFullscreen: v }))} />
         </Row>
@@ -408,8 +414,11 @@ function GeneralTab({ s }: { s: Settings }) {
         <Row label={t("settings.ecoMode")} hint={t("settings.ecoModeHint")}>
           <Toggle label={t("settings.ecoMode")} checked={s.ecoMode} onChange={(v) => update((x) => ({ ...x, ecoMode: v }))} />
         </Row>
+        <Row label={t("settings.winKeyMenu")} hint={t("settings.winKeyMenuHint")}>
+          <Toggle label={t("settings.winKeyMenu")} checked={s.winKeyMenu === true} onChange={(v) => update((x) => ({ ...x, winKeyMenu: v, winKeySearch: v ? false : x.winKeySearch }))} />
+        </Row>
         <Row label={t("settings.winKeySearch")} hint={t("settings.winKeySearchHint")}>
-          <Toggle label={t("settings.winKeySearch")} checked={s.winKeySearch === true} onChange={(v) => update((x) => ({ ...x, winKeySearch: v }))} />
+          <Toggle label={t("settings.winKeySearch")} checked={s.winKeySearch === true} onChange={(v) => update((x) => ({ ...x, winKeySearch: v, winKeyMenu: v ? false : x.winKeyMenu }))} />
         </Row>
       </Section>
       <Section span={1} title={t("settings.taskbar")} description={t("settings.taskbarDesc")}>
@@ -502,7 +511,7 @@ function AppearanceTab({ s }: { s: Settings }) {
                     transition: "outline-color 200ms",
                   }}
                 />
-                <span className="w-full truncate text-center text-[11px]" style={{ fontWeight: active ? 650 : 450, color: active ? "var(--lb-text)" : "var(--lb-muted)" }}>
+                <span className="line-clamp-2 w-full text-center text-[11px] leading-tight" style={{ fontWeight: active ? 650 : 450, color: active ? "var(--lb-text)" : "var(--lb-muted)" }}>
                   {t(`theme.${id}.name`)}
                 </span>
               </button>
@@ -825,7 +834,7 @@ function RecipeStrip({ layout }: { layout: Recipe["layout"] }) {
   );
 }
 
-/** Settings › Modules: recipes (starter presets, import / export `.winglass-recipe.json`) and the module list
+/** Settings › Modules: recipes (starter presets, import / export `.lucent-recipe.json`) and the module list
  *  (switch a widget module off: it leaves the dock and the picker, its place in the layout is kept). */
 function ModulesTab({ s }: { s: Settings }) {
   const i18n = useI18n();
@@ -1429,7 +1438,7 @@ function AdvancedTab({ s }: { s: Settings }) {
           <CommitInput type="number" width={70} value={s.providers.pollMinutes} onCommit={(v) => update((x) => ({ ...x, providers: { ...x.providers, pollMinutes: Math.max(1, Math.min(120, Math.round(Number(v) || 5))) } }))} />
         </Row>
         <Row label={t("settings.storage")} hint={t("settings.storageHint")}>
-          <span className="text-[11.5px] lb-muted">%APPDATA%\winglass\winglass.db</span>
+          <span className="text-[11.5px] lb-muted">%APPDATA%\lucent\lucent.db</span>
         </Row>
         <Row label={t("settings.glassCapture")} hint={t("settings.glassCaptureHint")}>
           <span className="max-w-[260px] truncate text-[11.5px] lb-muted" title={glass}>{glass || "—"}</span>
@@ -1597,8 +1606,8 @@ export function SettingsModal() {
           className="lgs-glass lgs-side relative m-3 flex w-[228px] shrink-0 flex-col gap-3 rounded-[20px] p-3"
         >
           <div data-tauri-drag-region className="flex items-center gap-2 px-1 pt-0.5">
-            <img src="/favicon.svg" alt="" width={26} height={26} className="rounded-[7px]" draggable={false} />
-            <span data-tauri-drag-region className="text-[15px] font-bold tracking-tight">WinGlass</span>
+            <img src={appIconUrl(settings?.theme)} alt="" width={26} height={26} className="rounded-[7px]" draggable={false} />
+            <span data-tauri-drag-region className="text-[15px] font-bold tracking-tight">Lucent</span>
             {version && (
               <span className="rounded-full px-1.5 py-[1px] text-[10px] font-semibold tabular-nums lb-muted" style={{ background: "var(--g-hair)" }}>
                 v{version}

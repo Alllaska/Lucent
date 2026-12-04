@@ -1,3 +1,4 @@
+mod app_icon;
 mod commands;
 mod graphics;
 mod i18n;
@@ -21,7 +22,7 @@ use win32::window_manager;
 
 pub use win32::guardian::GUARDIAN_FLAG;
 
-const TRAY_ID: &str = "winglass-tray";
+const TRAY_ID: &str = "lucent-tray";
 
 /// Entry point of the out-of-process taskbar guardian (see win32/guardian.rs).
 pub fn run_guardian(pid: u32) {
@@ -79,7 +80,7 @@ fn tray_menu(app: &AppHandle, lang: Lang) -> tauri::Result<Menu<tauri::Wry>> {
 
 fn build_tray(app: &AppHandle, lang: Lang) -> tauri::Result<()> {
     let menu = tray_menu(app, lang)?;
-    let mut builder = TrayIconBuilder::with_id(TRAY_ID).tooltip("WinGlass").menu(&menu);
+    let mut builder = TrayIconBuilder::with_id(TRAY_ID).tooltip("Lucent").menu(&menu);
     if let Some(icon) = app.default_window_icon() {
         builder = builder.icon(icon.clone());
     }
@@ -88,7 +89,7 @@ fn build_tray(app: &AppHandle, lang: Lang) -> tauri::Result<()> {
             // Menu events arrive on the main thread, where creating a window is safe.
             label @ ("settings" | "picker") => {
                 if let Err(err) = window_manager::open_modal(app, label, None) {
-                    eprintln!("[winglass] {err}");
+                    eprintln!("[lucent] {err}");
                 }
             }
             "restore" => emergency_restore(app),
@@ -106,7 +107,7 @@ pub fn refresh_tray_language(app: &AppHandle, language: &str) {
         Ok(menu) => {
             let _ = tray.set_menu(Some(menu));
         }
-        Err(err) => eprintln!("[winglass] could not rebuild the tray menu: {err}"),
+        Err(err) => eprintln!("[lucent] could not rebuild the tray menu: {err}"),
     }
 }
 
@@ -128,26 +129,28 @@ pub fn run() {
     let Some(instance_guard) = win32::acquire_single_instance() else {
         return;
     };
+    // Before anything below opens %APPDATA%\lucent (taskbar state, db) or creates the WebView2 profile.
+    storage::db::migrate_legacy_data();
 
     win32::install_crash_guards();
     taskbar::init();
     win32::guardian::spawn();
 
-    // winglass's async work is a handful of HTTPS polls and short blocking commands: two workers
+    // lucent's async work is a handful of HTTPS polls and short blocking commands: two workers
     // are plenty, and far cheaper than Tokio's default of one thread (and stack) per logical core.
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(2)
         .max_blocking_threads(8)
-        .thread_name("winglass-async")
+        .thread_name("lucent-async")
         .enable_all()
         .build()
         .expect("build the async runtime");
     tauri::async_runtime::set(runtime.handle().clone());
 
-    let db = Db::open().expect(r"open %APPDATA%\winglass\winglass.db");
+    let db = Db::open().expect(r"open %APPDATA%\lucent\lucent.db");
     let settings = Settings::load(&db);
     // Autostart follows the setting (on for a fresh install) and is re-pointed at this exe on every
-    // start, so a moved or renamed copy (winglass.exe -> WinGlass.exe) keeps launching with Windows.
+    // start, so a moved or renamed copy (lucent.exe -> Lucent.exe) keeps launching with Windows.
     // Builds run from cargo's `target\` (dev, e2e) never register implicitly; the Settings toggle still does.
     let build_output = std::env::current_exe().map(|p| p.components().any(|c| c.as_os_str().eq_ignore_ascii_case("target") || c.as_os_str().eq_ignore_ascii_case("debug"))).unwrap_or(true);
     if settings.launch_at_login && !build_output {
@@ -164,8 +167,10 @@ pub fn run() {
             std::thread::spawn(move || responder.respond(storage::media::response(&path)));
         })
         .register_asynchronous_uri_scheme_protocol("glass", |_ctx, request, responder| {
-            let panel = request.uri().query().is_some_and(|q| q.split('&').any(|p| p == "panel=1"));
-            responder.respond(graphics::capture_response(panel));
+            let query = request.uri().query().unwrap_or("");
+            let panel = query.split('&').any(|p| p == "panel=1");
+            let dock = query.split('&').find_map(|p| p.strip_prefix("dock="));
+            responder.respond(graphics::capture_response(panel, dock));
         })
         .invoke_handler(tauri::generate_handler![
             commands::get_settings,
@@ -228,6 +233,7 @@ pub fn run() {
             commands::focus_app_window,
             commands::close_app_window,
             commands::set_win_key_search,
+            commands::set_win_menu_state,
             commands::cycle_keyboard_layout,
             commands::get_providers,
             commands::refresh_provider,
@@ -297,6 +303,8 @@ pub fn run() {
             }
             // Settings refracts the desktop behind it: the capture follows the window.
             WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == "settings" => window_manager::track_panel(window),
+            // The sentinel skips Lucent's own windows: a focused webview installs its own keyboard hook ahead of ours.
+            WindowEvent::Focused(true) => win32::win_key::foreground_changed(),
             WindowEvent::Destroyed if window.label() == "toast" => window_manager::on_toast_destroyed(window.app_handle()),
             WindowEvent::Destroyed => {
                 if window_manager::modal_spec(window.label(), Lang::Fr).is_some() {
@@ -354,7 +362,7 @@ pub fn run() {
             window_manager::start_fullscreen_watch(handle.clone());
             updater::start(handle.clone());
             graphics::start(handle.clone());
-            graphics::configure(&handle, settings.uses_glass_capture(), settings.capture_visible);
+            graphics::configure(&handle, settings.uses_glass_capture(), settings.capture_visible, settings.glass_all_monitors);
             win32::memory::start();
             win32::media_smtc::start(handle.clone());
             win32::audio::start(handle.clone());
@@ -378,10 +386,11 @@ pub fn run() {
             win32::telemetry::start(handle.clone());
             providers::api_poller::start(handle.clone());
             build_tray(&handle, Lang::parse(&settings.language))?;
+            app_icon::apply(&handle);
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("build winglass");
+        .expect("build lucent");
 
     app.run(|_app, event| {
         if let RunEvent::ExitRequested { .. } | RunEvent::Exit = event {

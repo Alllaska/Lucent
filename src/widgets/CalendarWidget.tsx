@@ -19,7 +19,7 @@ import {
 } from "../lib/format";
 import { errorMessage, ipc } from "../lib/ipc";
 import { useNow, usePreview, useProvider } from "../lib/hooks";
-import type { CalendarData, CalendarEvent, WidgetProps } from "../types/winglass";
+import type { CalendarData, CalendarEvent, WidgetProps } from "../types/lucent";
 import { isRtl } from "../lib/rtl";
 
 /** The backend loads feeds for this many days ahead (providers/ical_parser.rs). */
@@ -64,7 +64,7 @@ function calendarColor(name: string | null): string {
   if (n.includes("icloud")) return "#FF453A";
   if (n.includes("outlook") || n.includes("office")) return "#0A84FF";
   if (n.includes("google") || n.includes("gmail")) return EVENT_BLUE;
-  if (n === "winglass") return "#30D158";
+  if (n === "lucent") return "#30D158";
   const palette = [EVENT_BLUE, ALL_DAY_PURPLE, "#14B8A6", "#F59E0B", "#EC4899"];
   let h = 0;
   for (const c of n) h = (h * 31 + c.charCodeAt(0)) >>> 0;
@@ -352,7 +352,7 @@ function MonthCalendar(props: { events: CalendarEvent[]; configured: boolean; no
                       {sub && <span className="block truncate text-[11px] lb-muted">{sub}</span>}
                     </button>
                     {local && (
-                      <button className="lb-icon-btn h-6 w-6 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={t("common.delete")} title={t("common.delete")} onClick={() => void ipc.deleteLocalEvent(e.uid)}>
+                      <button className="lb-icon-btn h-6 w-6 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" aria-label={t("common.delete")} title={t("common.delete")} onClick={() => void ipc.deleteLocalEvent(e.uid).catch(() => undefined)}>
                         <Trash2 size={12} strokeWidth={2.4} />
                       </button>
                     )}
@@ -392,7 +392,8 @@ export function CalendarWidget({ span }: WidgetProps) {
   const { t } = useI18n();
   const view = useProvider<CalendarData>("calendar");
   const preview = usePreview();
-  const nowMs = useNow(1000);
+  // Minute readouts only (countdown, day badge): one tick a minute, aligned, so they still flip on time.
+  const nowMs = useNow(60_000);
   const now = new Date(nowMs);
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);

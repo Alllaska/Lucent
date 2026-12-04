@@ -1,6 +1,33 @@
-// 5 surface themes + 3 size presets, applied as CSS custom properties on <html>.
+// Surface themes + size presets, applied as CSS custom properties on <html>.
 
-import type { GlassTint, SizePreset, SizeTokens, ThemeId, ThemeTokens } from "../types/winglass";
+import type { GlassTint, SizePreset, SizeTokens, ThemeId, ThemeTokens } from "../types/lucent";
+
+/**
+ * A matte bar in the tile colour of one app-icon render (printed by scripts/gen-app-icons.py), built like Beige:
+ * opaque surface, cards one step toward the ink, the ink with the better contrast on that colour.
+ */
+function matte(id: ThemeId, tile: string, light: boolean): ThemeTokens {
+  const ink = light ? "#111113" : "#F5F5F7";
+  const step = (pct: number) => `color-mix(in oklch, ${tile}, ${light ? "black" : "white"} ${pct}%)`;
+  const line = light ? "rgb(0 0 0 / 0.09)" : "rgb(255 255 255 / 0.12)";
+  return {
+    id,
+    scheme: light ? "light" : "dark",
+    surface: tile,
+    border: "1px solid transparent",
+    card: step(light ? 5 : 8),
+    cardBorder: "transparent",
+    cardHover: step(light ? 9 : 14),
+    text: ink,
+    muted: `color-mix(in srgb, ${ink} 72%, transparent)`,
+    faint: `color-mix(in srgb, ${ink} 42%, transparent)`,
+    track: line,
+    backdrop: "blur(20px) saturate(140%)",
+    menu: tile,
+    shadow: light ? "0 8px 28px rgb(0 0 0 / 0.14)" : "0 10px 36px rgb(0 0 0 / 0.4)",
+    usesGlassShader: false,
+  };
+}
 
 export const THEMES: Record<ThemeId, ThemeTokens> = {
   // iOS Liquid Glass (default): the shader refracts the live desktop through a curved, clear lens.
@@ -78,6 +105,33 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     shadow: "0 8px 28px rgb(0 0 0 / 0.12), inset 0 1px 0 rgb(255 255 255 / 0.85)",
     usesGlassShader: false,
   },
+  // Beige: the original Lucent icon's tile colour (median of the tile, #F0EBE4), warm dark ink.
+  beige: {
+    id: "beige",
+    scheme: "light",
+    surface: "#F0EBE4",
+    border: "1px solid rgb(60 40 20 / 0.09)",
+    card: "oklch(88.6% 0.017 70)",
+    cardBorder: "transparent",
+    cardHover: "oklch(85.5% 0.02 70)",
+    text: "#1d1813",
+    muted: "rgb(70 55 40 / 0.72)",
+    faint: "rgb(70 55 40 / 0.42)",
+    track: "rgb(60 40 20 / 0.09)",
+    backdrop: "blur(20px) saturate(140%)",
+    menu: "#F0EBE4",
+    shadow: "0 8px 28px rgb(60 40 20 / 0.14), inset 0 1px 0 rgb(255 255 255 / 0.8)",
+    usesGlassShader: false,
+  },
+  // The other app-icon tiles. Ink by WCAG contrast: rose and orange read better with dark ink than white.
+  obsidian: matte("obsidian", "#141414", false),
+  cobalt: matte("cobalt", "#233C96", false),
+  purple: matte("purple", "#451B71", false),
+  teal: matte("teal", "#2C6D6C", false),
+  frost: matte("frost", "#E6E6E6", true),
+  rose: matte("rose", "#D35077", true),
+  orange: matte("orange", "#E46731", true),
+  cerulean: matte("cerulean", "#137FA8", false),
   // Pure OLED Black: every surface is #000 (pixels off), no outline or glass rim anywhere.
   black: {
     id: "black",
@@ -141,7 +195,29 @@ export function activeGlassStyle(s: { theme: ThemeId; glassFrostLevel?: number; 
   );
 }
 
-export const THEME_ORDER: ThemeId[] = ["liquid-glass", "matte-glass", "midnight", "white", "black"];
+export const THEME_ORDER: ThemeId[] = [
+  "liquid-glass", "matte-glass", "midnight", "white", "beige",
+  "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black",
+];
+
+/** Themes with their own app icon (beige = the original). PNGs in public/app-icons, made by scripts/gen-app-icons.py. */
+export const APP_ICON_THEMES: ThemeId[] = ["beige", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean"];
+
+/** The in-app Lucent mark for `theme`; the glass and other themes get beige (the Rust side does the same). */
+export const appIconUrl = (theme: string | undefined): string =>
+  `/app-icons/${APP_ICON_THEMES.includes(theme as ThemeId) ? theme : "beige"}.png`;
+
+/** The same icon's capsule alone (transparent around it), drawn over `ICON_TILE_BACKGROUND` on the Start button. */
+export const appCapsuleUrl = (theme: string | undefined): string =>
+  `/app-icons/${APP_ICON_THEMES.includes(theme as ThemeId) ? theme : "beige"}-capsule.png`;
+
+/**
+ * The app icon's tile as CSS, so the Start button's tile stretches with the button while the capsule keeps its size:
+ * the bar colour (= the icon's tile) with the icon's diagonal light, OKLab L ± `LIGHT` (0.039) in scripts/gen-app-icons.py.
+ * OKLab, not oklch: WebView2 drops the hue of a near-grey surface (beige) in `oklch(from …)`, and hue 0 turns it pink.
+ */
+export const ICON_TILE_BACKGROUND =
+  "linear-gradient(to bottom right in oklab, oklab(from var(--lb-surface) calc(l + 0.039) a b), oklab(from var(--lb-surface) calc(l - 0.039) a b))";
 
 /** Concentric with the capsule: inner = outer − padding − the pill's 1px border, never under 8px. */
 export const concentric = (radius: number, padding: number): number => Math.max(8, radius - padding - 1);
@@ -218,7 +294,7 @@ export interface FrostPreset {
   rim: number;
   /** Luminance-preserving saturation boost of the backdrop. */
   vibrancy: number;
-  /** 1 = paint the whole capsule pure #000 (Pure OLED Black): the bulge keeps its shape, no rim or haze. */
+  /** 1 = paint the whole capsule flat in the solid surface colour (Pure OLED Black, the app-icon themes): the bulge keeps its shape, no rim or haze. */
   pure?: number;
 }
 
@@ -251,17 +327,18 @@ export function frostPreset(themeId: ThemeId | undefined, level: number | undefi
   const o = OPTICS[themeId ?? "liquid-glass"] ?? (OPTICS["liquid-glass"] as GlassOptics);
   const l = Math.min(1, Math.max(0, typeof level === "number" && Number.isFinite(level) ? level : DEFAULT_FROST_LEVEL));
   const t = o.frost[0] + (o.frost[1] - o.frost[0]) * l;
-  // ~45 % less diffusion over the clear half so desktop detail stays sharp, back to full at deep frost.
-  const crisp = 0.55 + 0.45 * t ** 4;
-  const radius = (4 + 164 * t ** 3.6) * crisp; // source px: 2.2 (clear) .. ~3.7 (default) .. ~10 (midpoint) .. 168 (deep)
+  // ~60 % less diffusion over the clear half so desktop detail stays sharp, back to full at deep frost.
+  const crisp = 0.4 + 0.6 * t ** 4;
+  // 2 source px floor = one Kawase level at 0.5 px, the sharpest band: ~2.1 (clear) .. ~2.4 (default) .. 168 (deep)
+  const radius = 2 + (0.3 + 164 * t ** 3.6) * crisp;
   const levels = Math.min(6, Math.max(2, Math.ceil(Math.log2(radius / 3))));
   return {
     levels,
     offset: radius / 2 ** levels,
     gauss: (1 + 5.5 * t ** 2.5) * crisp,
-    tint: 0.015 + 0.1 * t + 0.4 * t ** 3, // thinner veil over the clear half, same deep-frost ceiling
+    tint: 0.008 + 0.06 * t + 0.447 * t ** 3, // thinner veil over the clear half, same deep-frost ceiling
     tintRgb: o.tintRgb,
-    refraction: (26 - 13 * t) * o.refraction,
+    refraction: (40 - 18 * t) * o.refraction,
     clarity: 0.9 * (1 - t) ** 1.5,
     rim: (1.15 - 0.5 * t) * o.rim,
     vibrancy: o.vibrancy,
@@ -271,14 +348,14 @@ export function frostPreset(themeId: ThemeId | undefined, level: number | undefi
 /**
  * Adaptive diffusion over bright backdrops. `bright` 0..1 (from the eased luminance behind the pill):
  * clear glass over a white document or web page let the text behind it read through and compete with
- * the dock's own type, so the blur grows by up to ~14 source px there (a deeply frosted preset barely
+ * the dock's own type, so the blur grows by up to ~5 source px there (a deeply frosted preset barely
  * changes). Dark and colourful wallpapers (bright = 0) keep the preset untouched. Same Kawase band rule
  * as `frostPreset`.
  */
 export function brightDiffusion(f: FrostPreset, bright: number): FrostPreset {
   const b = Math.min(1, Math.max(0, bright));
   if (b === 0) return f;
-  const radius = f.offset * 2 ** f.levels + 14 * b;
+  const radius = f.offset * 2 ** f.levels + 5 * b;
   const levels = Math.min(6, Math.max(2, Math.ceil(Math.log2(radius / 3))));
-  return { ...f, levels, offset: radius / 2 ** levels, gauss: f.gauss + 1.5 * b };
+  return { ...f, levels, offset: radius / 2 ** levels, gauss: f.gauss + 0.6 * b };
 }

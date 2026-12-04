@@ -1,7 +1,7 @@
 //! « Micro » widget: the default communications microphone, its mute switch, its live level, and
 //! which apps are using it right now.
 //!
-//! * Level: `IAudioMeterInformation` peak, non-zero only while some app is capturing (WinGlass never
+//! * Level: `IAudioMeterInformation` peak, non-zero only while some app is capturing (Lucent never
 //!   opens a capture stream itself, so it never lights Windows' "microphone in use" indicator).
 //! * In use: the registry Windows' own privacy indicator reads,
 //!   `HKCU\…\CapabilityAccessManager\ConsentStore\microphone` (packaged apps by family name, desktop apps
@@ -20,7 +20,7 @@ use windows::core::{GUID, PCWSTR, PWSTR};
 use super::{from_wide, wide};
 
 /// Event context so our own mute changes are recognisable in endpoint callbacks.
-const WINGLASS_MIC_CONTEXT: GUID = GUID::from_u128(0x4c554d41_4241_5200_0000_6d6963726f70);
+const LUCENT_MIC_CONTEXT: GUID = GUID::from_u128(0x4c554d41_4241_5200_0000_6d6963726f70);
 const CONSENT_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\CapabilityAccessManager\\ConsentStore\\microphone";
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -157,7 +157,7 @@ pub fn set_mute(muted: bool) -> Result<MicState, String> {
     let device = default_mic().ok_or("no microphone found")?;
     unsafe {
         let endpoint: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).map_err(|e| e.to_string())?;
-        endpoint.SetMute(muted, &WINGLASS_MIC_CONTEXT).map_err(|e| e.to_string())?;
+        endpoint.SetMute(muted, &LUCENT_MIC_CONTEXT).map_err(|e| e.to_string())?;
     }
     Ok(read(&device))
 }

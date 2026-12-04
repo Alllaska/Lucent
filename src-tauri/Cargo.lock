@@ -2284,6 +2284,31 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4050469837a6ff301cd14c1f8f24f88549e6d548f24f64e2148eb0f72cebc51f"
 
 [[package]]
+name = "lucent"
+version = "1.2.0"
+dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "chrono-tz",
+ "ical",
+ "image",
+ "once_cell",
+ "parking_lot 0.13.0",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-notification",
+ "tauri-plugin-updater",
+ "tokio",
+ "windows",
+ "windows-collections",
+ "windows-core",
+]
+
+[[package]]
 name = "mac-notification-sys"
 version = "0.6.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5571,31 +5596,6 @@ name = "windows_x86_64_msvc"
 version = "0.52.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
-
-[[package]]
-name = "winglass"
-version = "1.2.0"
-dependencies = [
- "base64 0.23.1",
- "chrono",
- "chrono-tz",
- "ical",
- "image",
- "once_cell",
- "parking_lot 0.13.0",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-notification",
- "tauri-plugin-updater",
- "tokio",
- "windows",
- "windows-collections",
- "windows-core",
-]
 
 [[package]]
 name = "winnow"

@@ -66,6 +66,8 @@ impl Style {
             (Style::Pop, true) => 360,
             (Style::Glide, false) => 320,
             (Style::Glide, true) => 380,
+            (Style::Genie, false) => 920,
+            (Style::Genie, true) => 990,
             _ => NORMAL_MS,
         };
         (base * SPEED_MS.load(Ordering::Relaxed) / NORMAL_MS) as u64
@@ -279,6 +281,11 @@ pub fn layout(style: Style, win: Rf, icon: Rf, p: f32, n: usize) -> (Vec<Strip>,
 
 static BUSY: Lazy<Mutex<HashSet<isize>>> = Lazy::new(|| Mutex::new(HashSet::new()));
 
+/// A minimize / restore animation is running.
+pub fn busy() -> bool {
+    !BUSY.lock().is_empty()
+}
+
 /// Minimize `hwnd` into `icon` (screen px). Returns at once; the animation runs on its own thread.
 pub fn minimize(hwnd: HWND, icon: RECT) {
     let style = style();
@@ -348,7 +355,7 @@ pub fn prepare(hwnd: HWND) {
     let key = hwnd.0 as isize;
     let cell = Arc::new(OnceLock::new());
     *PREPARED.lock() = Some((key, Instant::now(), cell.clone()));
-    let _ = std::thread::Builder::new().name("winglass-genie-snap".into()).spawn(move || {
+    let _ = std::thread::Builder::new().name("lucent-genie-snap".into()).spawn(move || {
         let _ = cell.set(super::genie_funnel::capture(HWND(key as *mut core::ffi::c_void), win));
     });
 }
@@ -480,7 +487,7 @@ fn spawn(hwnd: HWND, job: impl FnOnce(HWND) + Send + 'static) {
         job(HWND(key as *mut core::ffi::c_void));
         BUSY.lock().remove(&key);
     };
-    if std::thread::Builder::new().name("winglass-genie".into()).spawn(run).is_err() {
+    if std::thread::Builder::new().name("lucent-genie".into()).spawn(run).is_err() {
         BUSY.lock().remove(&key);
     }
 }
@@ -542,7 +549,7 @@ unsafe extern "system" fn overlay_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
 pub(crate) fn register_class() -> bool {
     static CLASS: Lazy<bool> = Lazy::new(|| unsafe {
         let instance = GetModuleHandleW(None).unwrap_or_default();
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(overlay_proc), hInstance: instance.into(), lpszClassName: w!("WinGlassGenie"), ..Default::default() }) != 0
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(overlay_proc), hInstance: instance.into(), lpszClassName: w!("LucentGenie"), ..Default::default() }) != 0
     });
     *CLASS
 }
@@ -585,7 +592,7 @@ impl Overlay {
             let instance = GetModuleHandleW(None).ok()?;
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_NOREDIRECTIONBITMAP,
-                w!("WinGlassGenie"),
+                w!("LucentGenie"),
                 w!(""),
                 WS_POPUP,
                 l as i32,
@@ -681,7 +688,9 @@ pub(crate) fn run_frames(ms: u64, reverse: bool, ease: Option<(f32, f32, f32, f3
             let e = ease.map_or(k, |c| if k >= 1.0 { 1.0 } else { bezier(c, k) });
             let t = Instant::now();
             draw(if reverse { 1.0 - e } else { e });
-            last_cost = t.elapsed();
+            // Decaying peak, not the last cost: one cheap frame after a heavy one aimed at a vblank the next
+            // heavy frame missed, so the sampled time jumped back and forth (read as lag).
+            last_cost = t.elapsed().max(last_cost.mul_f32(0.85));
             unsafe {
                 let mut msg = MSG::default();
                 while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
@@ -772,12 +781,13 @@ enum MinButton {
     Slot,
 }
 
-/// Is `(x, y)` in the usual minimize slot of a window whose visible frame is `frame`: the third
-/// caption button from the right (46 px wide at 100 %), in the top 40 px?
+/// Could `(x, y)` be the minimize button of a window that draws its own caption buttons (answers "client")?
+/// Any press in the top 40 px over the right-hand button group (four 46 px buttons at 100 %), except the
+/// outermost 24 px (close). Button sizes vary (Riot Client: ~36 px, minimize second from the right), and a
+/// wrong guess costs nothing: the genie only runs if the window really goes iconic within 500 ms.
 fn in_min_slot(frame: RECT, x: i32, y: i32, scale: f32) -> bool {
-    let button = (46.0 * scale).round() as i32;
-    let top = (40.0 * scale).round() as i32;
-    y >= frame.top && y < frame.top + top && x >= frame.right - 3 * button && x < frame.right - 2 * button
+    let px = |v: f32| (v * scale).round() as i32;
+    y >= frame.top && y < frame.top + px(40.0) && x >= frame.right - px(4.0 * 46.0) && x < frame.right - px(24.0)
 }
 
 pub fn set_icon_rects(rects: impl IntoIterator<Item = (isize, RECT)>) {
@@ -817,7 +827,7 @@ pub fn set_title_bar_hook(enabled: bool) {
     if HOOK_THREAD.compare_exchange(0, HOOK_STARTING, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return;
     }
-    let spawned = std::thread::Builder::new().name("winglass-minbutton".into()).spawn(|| unsafe {
+    let spawned = std::thread::Builder::new().name("lucent-minbutton".into()).spawn(|| unsafe {
         use windows::Win32::System::Threading::GetCurrentThreadId;
         use windows::Win32::UI::WindowsAndMessaging::{GetMessageW, PM_NOREMOVE, SetWindowsHookExW, UnhookWindowsHookEx, WH_MOUSE_LL, WM_USER};
         // A message queue must exist before anyone can post WM_QUIT to this thread.
@@ -841,6 +851,8 @@ pub fn set_title_bar_hook(enabled: bool) {
         HOOK_THREAD.store(0, Ordering::SeqCst);
     }
 }
+
+
 
 unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     use windows::Win32::UI::WindowsAndMessaging::{CallNextHookEx, HC_ACTION, MSLLHOOKSTRUCT, WM_LBUTTONDOWN, WM_LBUTTONUP};
@@ -866,6 +878,11 @@ unsafe extern "system" fn mouse_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
 /// The dock-listed top-level window whose minimize button is under `pt`, with its dock icon.
 fn min_button_under(pt: windows::Win32::Foundation::POINT) -> Option<(HWND, RECT, MinButton)> {
     use windows::Win32::UI::WindowsAndMessaging::{GA_ROOT, GetAncestor, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_NCHITTEST, WindowFromPoint};
+    // Dock hidden behind a fullscreen app: no genie toward it (its top-most overlay would draw over the game).
+    // An auto-hidden dock keeps its resting icon rects: the window lands where the dock comes back.
+    if super::window_manager::overlays_hidden() {
+        return None;
+    }
     unsafe {
         let under = WindowFromPoint(pt);
         let root = GetAncestor(under, GA_ROOT);
@@ -971,7 +988,7 @@ impl Freeze {
             // Same class as the strip overlay (registered by Overlay::new, which always runs first).
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
-                w!("WinGlassGenie"),
+                w!("LucentGenie"),
                 w!(""),
                 WS_POPUP,
                 l,
@@ -1144,17 +1161,18 @@ mod tests {
     }
 
     #[test]
-    fn the_minimize_slot_is_the_third_caption_button() {
+    fn the_minimize_slot_covers_the_caption_buttons_but_close() {
         let frame = RECT { left: 100, top: 50, right: 1100, bottom: 800 };
-        // 100 %: buttons are 46 px, minimize spans 962..1008.
-        assert!(in_min_slot(frame, 980, 60, 1.0));
-        assert!(!in_min_slot(frame, 1050, 60, 1.0)); // close
-        assert!(!in_min_slot(frame, 1020, 60, 1.0)); // maximize
-        assert!(!in_min_slot(frame, 950, 60, 1.0)); // left of the buttons
+        // 100 %: the zone spans 916..1076 in the top 40 px.
+        assert!(in_min_slot(frame, 980, 60, 1.0)); // Windows-sized minimize (962..1008)
+        assert!(in_min_slot(frame, 1029, 54, 1.0)); // Riot Client minimize, 71 px from the right edge
+        assert!(!in_min_slot(frame, 1090, 60, 1.0)); // close
+        assert!(!in_min_slot(frame, 900, 60, 1.0)); // left of the buttons
         assert!(!in_min_slot(frame, 980, 95, 1.0)); // below the title bar
-        // 150 %: 69 px buttons, minimize spans 893..962.
+        // 150 %: the zone spans 824..1064 in the top 60 px.
         assert!(in_min_slot(frame, 900, 100, 1.5));
-        assert!(!in_min_slot(frame, 980, 60, 1.5));
+        assert!(!in_min_slot(frame, 1070, 60, 1.5));
+        assert!(!in_min_slot(frame, 900, 111, 1.5));
     }
 
     #[test]
@@ -1241,12 +1259,12 @@ mod tests {
             RegisterClassW(&WNDCLASSW {
                 lpfnWndProc: Some(test_proc),
                 hInstance: instance.into(),
-                lpszClassName: w!("WinGlassGenieTest"),
+                lpszClassName: w!("LucentGenieTest"),
                 hbrBackground: HBRUSH((COLOR_HIGHLIGHT.0 + 1) as usize as *mut core::ffi::c_void),
                 ..Default::default()
             });
             let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
-            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("WinGlassGenieTest"), w!("Genie test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, sw / 4, sh / 6, sw / 2, sh / 2, None, None, Some(instance.into()), None).unwrap();
+            let hwnd = CreateWindowExW(WINDOW_EX_STYLE(0), w!("LucentGenieTest"), w!("Genie test"), WS_OVERLAPPEDWINDOW | WS_VISIBLE, sw / 4, sh / 6, sw / 2, sh / 2, None, None, Some(instance.into()), None).unwrap();
             pump(800);
             let icon = RECT { left: sw / 2 - 24, top: sh - 60, right: sw / 2 + 24, bottom: sh - 12 };
             println!("GENIE minimize start");

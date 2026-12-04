@@ -5,7 +5,8 @@
 // shown: a flyout / preview / menu is open or a text field has focus.
 
 import { useEffect, type RefObject } from "react";
-import { ipc, type HitRect } from "./ipc";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { ipc, subscribe, type HitRect } from "./ipc";
 
 const elements = new Set<HTMLElement>();
 const holdElements = new Set<HTMLElement>();
@@ -55,6 +56,12 @@ function ensureStarted(): void {
   window.addEventListener("focusin", scheduleHitFlush);
   window.addEventListener("focusout", scheduleHitFlush);
   window.addEventListener("blur", scheduleHitFlush);
+  // Backend watchdog (window_manager `StaleHold`): a hold outlived the pointer, the buttons and focus. A synthetic
+  // blur closes everything that listens for it: popovers, menus, the tray overflow, previews, magnification, drags.
+  const label = getCurrentWindow().label;
+  subscribe("dock:release-holds", (target) => {
+    if (target === label) window.dispatchEvent(new Event("blur"));
+  });
 }
 
 /** `hold`: while registered, the element keeps an auto-hiding dock shown (flyouts, previews). */
@@ -84,6 +91,24 @@ export function pushCapture(): () => void {
     released = true;
     captureCount = Math.max(0, captureCount - 1);
     scheduleHitFlush();
+  };
+}
+
+/**
+ * `pushCapture` for a pointer drag: `end` also runs on a window-level pointerup / pointercancel / blur, so a drag
+ * whose element lost its pointer capture or unmounted still ends. Otherwise the whole dock window stayed
+ * interactive (clicks on the desktop under it lost) and auto-hide stayed held. `end` must be idempotent.
+ */
+export function pushDragCapture(end: (e: Event) => void): () => void {
+  const release = pushCapture();
+  window.addEventListener("pointerup", end);
+  window.addEventListener("pointercancel", end);
+  window.addEventListener("blur", end);
+  return () => {
+    window.removeEventListener("pointerup", end);
+    window.removeEventListener("pointercancel", end);
+    window.removeEventListener("blur", end);
+    release();
   };
 }
 

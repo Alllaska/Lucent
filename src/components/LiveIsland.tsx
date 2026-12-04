@@ -6,10 +6,11 @@
 import { Music, Usb } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { getHub } from "../engine/DataHub";
+import { bus } from "../engine/EventBus";
 import { useI18n } from "../i18n";
 import { ipc, subscribe } from "../lib/ipc";
 import { MAG_HEADROOM } from "../lib/magnify";
-import type { DockPosition } from "../types/winglass";
+import type { DockPosition } from "../types/lucent";
 
 type IslandEvent = { kind: "media"; title: string; artist: string; thumb: string | null } | { kind: "usb"; label: string; added: boolean };
 
@@ -57,7 +58,8 @@ export function LiveIsland({ position }: { position: DockPosition }) {
       .usbDrives()
       .then((d) => (drives = d.map((x) => x.id)))
       .catch(() => undefined);
-    const offMedia = subscribe("media:state", (m) => {
+    // The hub's merged state (the raw event may leave the cover out); the latest one is the baseline.
+    const offMedia = bus.onWithLatest("media:state", (m) => {
       if (!m.available || m.status !== "Playing" || !m.title) return;
       const key = `${m.title}\u0000${m.artist}`;
       const first = track === undefined;

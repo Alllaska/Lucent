@@ -1,7 +1,7 @@
 //! « Wi-Fi … » list in the Start menu quick settings: nearby networks through the native WLAN API
 //! (wlanapi.dll, Windows Vista+), connect to a network Windows already has a profile for (or an open
 //! one), disconnect. A secured network without a saved profile needs its password: the UI sends the user
-//! to Windows' own Wi-Fi page instead (WinGlass never handles Wi-Fi keys).
+//! to Windows' own Wi-Fi page instead (Lucent never handles Wi-Fi keys).
 //!
 //! Windows 11 24H2+ hides SSIDs from desktop apps that lack location access: the list call then fails
 //! with ERROR_ACCESS_DENIED and the UI offers the location privacy page.

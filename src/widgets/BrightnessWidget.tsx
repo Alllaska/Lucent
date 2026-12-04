@@ -10,7 +10,7 @@ import { useI18n } from "../i18n";
 import { formatPercent } from "../lib/format";
 import { errorMessage, ipc, subscribe } from "../lib/ipc";
 import { usePreview } from "../lib/hooks";
-import type { BrightnessDisplay, WidgetProps } from "../types/winglass";
+import type { BrightnessDisplay, WidgetProps } from "../types/lucent";
 
 const SAMPLE: BrightnessDisplay[] = [{ id: "internal", name: "", internal: true, percent: 70 }];
 const WHEEL_STEP = 5;
@@ -30,7 +30,8 @@ function useCoalescedWriter(onResult: (d: BrightnessDisplay) => void, onError: (
         s.busy = true;
         ipc
           .setBrightness(id, value)
-          .then(onResult)
+          // A newer value is already queued: this answer is stale and would pull the slider back mid-drag.
+          .then((d) => s.next === null && onResult(d))
           .catch((e) => onError(errorMessage(e)))
           .finally(() => {
             s.busy = false;

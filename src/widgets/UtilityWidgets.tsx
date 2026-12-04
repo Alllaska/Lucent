@@ -21,10 +21,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Popover, WidgetCard } from "../components/ui";
 import { bus } from "../engine/EventBus";
 import { useI18n, type TranslationKey } from "../i18n";
-import { formatClock, formatDateTime, formatFullDate, formatMediumDate, formatNumericDate, formatTime, formatTimeSeconds } from "../lib/format";
+import { clamp, formatClock, formatDateTime, formatFullDate, formatMediumDate, formatNumericDate, formatTime, formatTimeSeconds } from "../lib/format";
 import { errorMessage, ipc } from "../lib/ipc";
 import { useLocalState, useNow, useSettings } from "../lib/hooks";
-import type { Todo, WidgetProps } from "../types/winglass";
+import type { Todo, WidgetProps } from "../types/lucent";
 
 // ---------------------------------------------------------------- Pomodoro
 
@@ -48,8 +48,8 @@ export function PomodoroWidget({ span, instance, preview }: WidgetProps) {
     endsAt: null,
     remainingMs: focusMs,
   });
-  // Essential while running: the deadline must be noticed even behind a fullscreen app.
-  const now = useNow(250, state.running);
+  // Frozen while stopped (nothing moves); essential while running: the deadline must be noticed even behind a fullscreen app.
+  const now = useNow(state.running ? 250 : 0, true);
   const remaining = state.running && state.endsAt ? Math.max(0, state.endsAt - now) : state.remainingMs;
 
   useEffect(() => {
@@ -76,7 +76,8 @@ export function PomodoroWidget({ span, instance, preview }: WidgetProps) {
   const reset = () => !preview && setState({ phase: "focus", round: 1, running: false, endsAt: null, remainingMs: focusMs });
 
   const total = state.phase === "focus" ? focusMs : breakMs;
-  const progress = 1 - remaining / total;
+  // Clamped: shortening the focus length in Settings mid-round left remaining > total (a negative, ignored width).
+  const progress = clamp(1 - remaining / total, 0, 1);
   const color = state.phase === "focus" ? "var(--lb-red)" : "var(--lb-green)";
 
   return (
@@ -117,7 +118,7 @@ export function StopwatchWidget({ span, instance, preview }: WidgetProps) {
     startedAt: 0,
     accumulatedMs: 0,
   });
-  const now = useNow(state.running ? 100 : 1000);
+  const now = useNow(state.running ? 100 : 0);
   const elapsed = state.accumulatedMs + (state.running ? now - state.startedAt : 0);
   const toggle = () => {
     if (preview) return;
@@ -151,7 +152,7 @@ export function StopwatchWidget({ span, instance, preview }: WidgetProps) {
 
 const SAMPLE_TODO_KEYS: TranslationKey[] = ["todos.sample1", "todos.sample2", "todos.sample3"];
 const SAMPLE_TODOS: Todo[] = [
-  { id: 1, listId: "", text: "Ship WinGlass", done: false, position: 0, createdAt: 0 },
+  { id: 1, listId: "", text: "Ship Lucent", done: false, position: 0, createdAt: 0 },
   { id: 2, listId: "", text: "Reply to design feedback", done: false, position: 1, createdAt: 0 },
   { id: 3, listId: "", text: "Book flights", done: true, position: 2, createdAt: 0 },
 ];
@@ -170,7 +171,13 @@ export function TodosWidget({ span, instance, preview }: WidgetProps) {
     ipc.listTodos(list).then(setTodos).catch((e) => setError(errorMessage(e)));
   }, [list, preview]);
 
-  const run = (p: Promise<Todo[]>) => p.then(setTodos).catch((e) => setError(errorMessage(e)));
+  const run = (p: Promise<Todo[]>) =>
+    p
+      .then((next) => {
+        setTodos(next);
+        setError(null);
+      })
+      .catch((e) => setError(errorMessage(e)));
   const shown = preview ? SAMPLE_TODOS.map((todo, i) => ({ ...todo, text: t(SAMPLE_TODO_KEYS[i]) })) : todos;
   const pending = shown.filter((todo) => !todo.done);
   const first = pending[0];
@@ -261,6 +268,8 @@ export function QuickNotesWidget({ span, instance, preview }: WidgetProps) {
   const [saved, setSaved] = useState(true);
   const ref = useRef<HTMLDivElement | null>(null);
   const timer = useRef<number | null>(null);
+  // A save that lands after a newer keystroke must not read « saved ».
+  const edits = useRef(0);
 
   useEffect(() => {
     if (preview) return;
@@ -271,12 +280,17 @@ export function QuickNotesWidget({ span, instance, preview }: WidgetProps) {
     (value: string) => {
       if (timer.current) window.clearTimeout(timer.current);
       timer.current = null;
-      ipc.saveNote(id, value).then(() => setSaved(true)).catch(() => setSaved(false));
+      const at = edits.current;
+      ipc
+        .saveNote(id, value)
+        .then(() => at === edits.current && setSaved(true))
+        .catch(() => setSaved(false));
     },
     [id],
   );
 
   const onChange = (value: string) => {
+    edits.current += 1;
     setText(value);
     setSaved(false);
     if (timer.current) window.clearTimeout(timer.current);
@@ -355,20 +369,22 @@ function AnalogClock({ date, timeZone, size }: { date: Date; timeZone: string; s
 export function WorldClocksWidget({ span }: WidgetProps) {
   const settings = useSettings();
   const { t } = useI18n();
-  const now = new Date(useNow(15_000));
+  const now = new Date(useNow(60_000));
   const clocks = (settings?.worldClocks ?? DEFAULT_WORLD_CLOCKS).slice(0, span === "1x1" ? 1 : span === "2x1" ? 2 : 3);
   return (
     <WidgetCard span={span} className="justify-around gap-1">
       {clocks.map((c) => {
-        let time = "—";
+        let time: string;
+        let valid = true;
         try {
           time = formatTime(now, c.timeZone);
         } catch {
           time = t("worldClocks.badZone");
+          valid = false; // AnalogClock's Intl.DateTimeFormat would throw the same RangeError
         }
         return (
           <div key={`${c.label}-${c.timeZone}`} className="flex min-w-0 items-center gap-1.5">
-            <AnalogClock date={now} timeZone={c.timeZone} size={22} />
+            {valid && <AnalogClock date={now} timeZone={c.timeZone} size={22} />}
             <div className="min-w-0 leading-tight">
               <div className="font-semibold" style={{ fontSize: "var(--lb-small)" }}>{c.label}</div>
               <div className="truncate tabular-nums lb-muted" style={{ fontSize: "var(--lb-small)" }}>{time}</div>
@@ -424,8 +440,10 @@ export function ClockWidget({ span, instance, preview }: WidgetProps) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement | null>(null);
   const [timer, setTimer] = useLocalState<QuickTimer>(`winglass.clock.timer.${instance.instanceId}`, null);
-  // Essential while a countdown runs: its end must be noticed even behind a fullscreen app.
-  const nowMs = useNow(1000, timer?.kind === "countdown");
+  // The tile shows minutes: one aligned tick a minute. A countdown needs seconds and is essential: its end
+  // must be noticed even behind a fullscreen app.
+  const counting = timer?.kind === "countdown";
+  const nowMs = useNow(counting ? 1000 : 60_000, counting);
   const now = new Date(nowMs);
 
   useEffect(() => {

@@ -16,7 +16,7 @@ const code = (fn) => {
 // A valid file round-trips; bad values are dropped, not trusted.
 const good = parseRecipe(
   JSON.stringify({
-    format: "winglass-recipe",
+    format: "lucent-recipe",
     version: 1,
     name: "  Mine\u0007 ",
     settings: { theme: "midnight", size: "huge", glassFrostLevel: 3, glassBulge: true, accent: "#f00", monitor: "\\\\.\\DISPLAY9", __proto__: { theme: "x" } },
@@ -31,8 +31,12 @@ assert.deepEqual(good.layout, [{ widgetId: "apps", span: "auto" }, { widgetId: "
 assert.equal(code(() => parseRecipe("{", sizesOf)), "json");
 assert.equal(code(() => parseRecipe("[]", sizesOf)), "format");
 assert.equal(code(() => parseRecipe(JSON.stringify({ format: "other", version: 1 }), sizesOf)), "format");
-assert.equal(code(() => parseRecipe(JSON.stringify({ format: "winglass-recipe", version: 2 }), sizesOf)), "version");
-assert.equal(code(() => parseRecipe(JSON.stringify({ format: "winglass-recipe", version: 1, layout: [{ widgetId: "nope" }] }), sizesOf)), "empty");
+// Files exported under the former names (WinGloss, WinGlass) still import, normalized to the new format.
+for (const format of ["wingloss-recipe", "winglass-recipe"]) {
+  assert.equal(parseRecipe(JSON.stringify({ format, version: 1, layout: [{ widgetId: "clock" }] }), sizesOf).format, "lucent-recipe");
+}
+assert.equal(code(() => parseRecipe(JSON.stringify({ format: "lucent-recipe", version: 2 }), sizesOf)), "version");
+assert.equal(code(() => parseRecipe(JSON.stringify({ format: "lucent-recipe", version: 1, layout: [{ widgetId: "nope" }] }), sizesOf)), "empty");
 assert.equal(code(() => parseRecipe("x".repeat(300 * 1024), sizesOf)), "size");
 
 // Export keeps only the appearance whitelist; apply keeps everything else.

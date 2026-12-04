@@ -9,7 +9,7 @@ import { useI18n } from "../i18n";
 import { formatGb } from "../lib/format";
 import { errorMessage, ipc, subscribe } from "../lib/ipc";
 import { useLocalState } from "../lib/hooks";
-import type { UsbDrive, WidgetProps } from "../types/winglass";
+import type { UsbDrive, WidgetProps } from "../types/lucent";
 
 const GB = 1024 ** 3;
 const SAMPLE: UsbDrive[] = [{ id: "sample", letter: "E:", label: "Kingston USB", freeBytes: 21.4 * GB, totalBytes: 28.8 * GB }];

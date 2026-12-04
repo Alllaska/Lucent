@@ -1,6 +1,6 @@
 // Shared visual primitives for widgets.
 
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Component, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { AlertTriangle, Settings2 } from "lucide-react";
 import { useHitRegion } from "../lib/hitRegions";
@@ -9,7 +9,7 @@ import { useI18n } from "../i18n";
 import { usePreview } from "../lib/hooks";
 import { useHub } from "../engine/DataHub";
 import { clamp } from "../lib/format";
-import type { ProviderId, Span } from "../types/winglass";
+import type { ProviderId, Span } from "../types/lucent";
 
 export function spanCss(span: Span): CSSProperties {
   const units = span === "1x1" ? 1 : span === "2x1" ? 2 : span === "3x1" ? 3 : 0;
@@ -59,6 +59,50 @@ export function WidgetCard(props: {
     >
       {children}
     </div>
+  );
+}
+
+type BoundaryProps = { span: Span; resetKey: unknown; children: ReactNode };
+
+/** A widget that throws while rendering becomes a warning tile (right-click still removes it); React would unmount the whole dock. */
+class Boundary extends Component<BoundaryProps, { error: Error | null }> {
+  state = { error: null as Error | null };
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
+  componentDidUpdate(prev: BoundaryProps) {
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null });
+  }
+  render() {
+    if (!this.state.error) return this.props.children;
+    return (
+      <WidgetCard span={this.props.span} title={this.state.error.message} className="justify-center">
+        <AlertTriangle size={15} strokeWidth={2.4} style={{ color: "var(--lb-amber)" }} />
+      </WidgetCard>
+    );
+  }
+}
+
+export function WidgetBoundary(props: { span: Span; children: ReactNode }) {
+  // A settings change is what usually fixes a broken widget (a bad time zone): it retries then.
+  const settings = useHub((s) => s.settings);
+  return (
+    <Boundary span={props.span} resetKey={settings}>
+      {props.children}
+    </Boundary>
+  );
+}
+
+/**
+ * A live value inside a capsule that hugs its content (`WidgetCard fit`): the slot keeps the width of `widest`, so
+ * 9 % -> 12 % -> 100 % never resizes the capsule, the dock pill and its glass canvas (each resize re-captured the backdrop).
+ */
+export function StableValue(props: { widest: ReactNode; children: ReactNode; className?: string; style?: CSSProperties }) {
+  return (
+    <span className={`lb-stable inline-grid text-end ${props.className ?? ""}`} style={props.style}>
+      <span aria-hidden className="invisible [grid-area:1/1]">{props.widest}</span>
+      <span className="truncate [grid-area:1/1]">{props.children}</span>
+    </span>
   );
 }
 
@@ -161,7 +205,7 @@ export function ProviderState(props: {
           <div className="truncate font-semibold">{name}</div>
           <div className="flex items-center gap-1 truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>
             {loading ? (
-              <span style={{ animation: "lb-pulse 1.4s ease-in-out infinite" }}>{t("common.loading")}</span>
+              <span style={{ animation: "lb-pulse 1.4s steps(10) infinite" }}>{t("common.loading")}</span>
             ) : status === "error" ? (
               <>
                 <AlertTriangle size={10} className="shrink-0" style={{ color: "var(--lb-amber)" }} />
@@ -276,8 +320,8 @@ export function Popover(props: {
         ? { ...placeBeside(r, width, ref.current?.offsetHeight ?? 0, side), width }
         : position === "bottom"
           // Cap to the room left on screen; the card scrolls instead of running off the top / bottom edge.
-          ? { left, bottom: window.innerHeight - r.top + 10, width, maxHeight: r.top - 18, overflowY: "auto" }
-          : { left, top: r.bottom + 10, width, maxHeight: window.innerHeight - r.bottom - 18, overflowY: "auto" };
+          ? { left, bottom: window.innerHeight - r.top + 10, width, maxHeight: r.top - 18, overflowY: "auto", overflowX: "hidden" }
+          : { left, top: r.bottom + 10, width, maxHeight: window.innerHeight - r.bottom - 18, overflowY: "auto", overflowX: "hidden" };
       // Scrolling inside the card lands here too: re-render only when the card really has to move.
       const key = JSON.stringify(next);
       if (key === placed) return;

@@ -36,9 +36,15 @@ pub fn start(app: AppHandle) {
 }
 
 /// Enable the capture for the current theme / settings.
-pub fn configure(app: &AppHandle, liquid_glass: bool, snapshot: bool) {
+pub fn configure(app: &AppHandle, liquid_glass: bool, snapshot: bool, all_monitors: bool) {
     dxgi_capture::set_snapshot(snapshot);
     dxgi_capture::set_enabled(app, liquid_glass);
+    dxgi_capture::set_extra_enabled(all_monitors);
+}
+
+/// Screen-space physical rect of an extra dock's pill (`dock-1`…), captured only with « Verre liquide sur tous les écrans ».
+pub fn set_extra_rect(app: &AppHandle, label: &str, hwnd: isize, rect: RECT) {
+    dxgi_capture::set_extra_rect(app, label, hwnd, rect);
 }
 
 /// Screen-space physical rect of the dock pill.
@@ -67,8 +73,8 @@ pub fn status() -> String {
 /// Build the `glass://capture` response: raw BGRA bytes + X-Width / X-Height / X-Inner headers.
 /// The body is the only per-response allocation (the scheme handler must own what it returns).
 /// `panel`: the Settings window's frame: half resolution, RGBA, `X-Inner` = the captured area inside
-/// the window (half-resolution px), `X-Lum` = its mean relative luminance.
-pub fn capture_response(panel: bool) -> Response<Vec<u8>> {
+/// the window (half-resolution px), `X-Lum` = its mean relative luminance. `dock`: an extra dock's label.
+pub fn capture_response(panel: bool, dock: Option<&str>) -> Response<Vec<u8>> {
     let builder = || {
         Response::builder()
             .header("Access-Control-Allow-Origin", "*")
@@ -87,7 +93,13 @@ pub fn capture_response(panel: bool) -> Response<Vec<u8>> {
             .header("X-Lum", format!("{:.4}", frame.lum))
             .body(frame.bgra.clone())
     };
-    let frame = if panel { dxgi_capture::with_panel(respond) } else { dxgi_capture::with_latest(respond) };
+    let frame = if panel {
+        dxgi_capture::with_panel(respond)
+    } else if let Some(label) = dock {
+        dxgi_capture::with_extra(label, respond)
+    } else {
+        dxgi_capture::with_latest(respond)
+    };
     let response = frame
         .unwrap_or_else(|| builder().status(StatusCode::NO_CONTENT).body(Vec::new()));
     response.unwrap_or_else(|_| Response::new(Vec::new()))

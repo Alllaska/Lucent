@@ -40,7 +40,7 @@ import type {
   Desktops,
   HungApp,
   ShelfItem,
-} from "../types/winglass";
+} from "../types/lucent";
 
 /** An extra dock on another screen (« Dock sur tous les écrans »): no live glass, no auto-hide, no genie targets. */
 export const isExtraDock = new URLSearchParams(window.location.search).has("extra");
@@ -77,7 +77,7 @@ export const ipc = {
 
   setGlassRect: (rect: HitRect) => invoke<void>("set_glass_rect", { rect }),
   overlayReady: () => invoke<void>("overlay_ready"),
-  /** Show a WinGlass toast; the backend creates the toast window on demand. */
+  /** Show a Lucent toast; the backend creates the toast window on demand. */
   pushToast: (spec: ToastSpec) => invoke<void>("push_toast", { spec }),
   toastTakePending: () => invoke<ToastSpec[]>("toast_take_pending"),
   toastIdle: () => invoke<void>("toast_idle"),
@@ -104,6 +104,7 @@ export const ipc = {
   closeAppWindow: (hwnd: number) => invoke<void>("close_app_window", { hwnd }),
   /** Main dock only: lone Windows key -> `search:open` (hook installed) or Start (removed). */
   setWinKeySearch: (enabled: boolean) => invoke<void>("set_win_key_search", { enabled }),
+  setWinMenuState: (open: boolean | null) => invoke<void>("set_win_menu_state", { open }),
   launchApp: (path: string) => invoke<void>("launch_app", { path }),
   openFilesWith: (path: string, files: string[]) => invoke<void>("open_files_with", { path, files }),
   pinApp: (target: string, name: string, iconKey: string) => invoke<void>("pin_app", { target, name, iconKey }),
@@ -206,7 +207,7 @@ export const ipc = {
   shelfRemove: (path: string | null) => invoke<ShelfItem[]>("shelf_remove", { path }),
   shelfOpen: (path: string) => invoke<void>("shelf_open", { path }),
   shelfCopy: (path: string | null) => invoke<void>("shelf_copy", { path }),
-  /** Written to the recipes folder under %APPDATA%/winglass and shown in Explorer; returns the path. */
+  /** Written to the recipes folder under %APPDATA%/lucent and shown in Explorer; returns the path. */
   exportRecipe: (name: string, recipe: object) => invoke<string>("export_recipe", { name, recipe }),
 };
 
@@ -218,10 +219,16 @@ export interface AppEvents {
   "dock:fullscreen": boolean;
   /** Dock auto-hidden (pointer left); only the dock window slides away for it. */
   "dock:autohide": boolean;
+  /** An extra dock (window label) auto-hidden or revealed. */
+  "dock:autohide-extra": [string, boolean];
+  /** Backend watchdog: a hold (flyout, preview, drag) outlived the pointer, the buttons and focus in the dock with
+   *  this label, which then closes what it has open. */
+  "dock:release-holds": string;
   "layout:changed": { source: string; layout: LayoutItem[] };
   "provider:update": ProviderResult;
   "telemetry:sample": TelemetrySample;
-  "media:state": MediaState;
+  /** `coverKept`: the cover did not change and was left out (`thumbnail` is null); keep the current one. */
+  "media:state": MediaState & { coverKept?: boolean };
   "clipboard:changed": ClipItem[];
   "audio:state": AudioState;
   "account:connected": AccountStatus;
@@ -230,7 +237,7 @@ export interface AppEvents {
   "apps:foreground": number;
   /** A volume arrived or was removed (USB widget re-lists). */
   "usb:changed": null;
-  /** The laptop panel's brightness changed outside WinGlass (Fn keys, Windows' slider), in percent. */
+  /** The laptop panel's brightness changed outside Lucent (Fn keys, Windows' slider), in percent. */
   "brightness:changed": number;
   /** The launcher index changed (app installed / removed); payload = app count. */
   "apps-index-updated": number;
@@ -245,8 +252,10 @@ export interface AppEvents {
   "miniplayer:attach": null;
   /** The music tile was pulled out of the bar: detach it into the floating player. */
   "miniplayer:detach": null;
-  /** A lone Windows key press (backend `win_key`): the main dock's Search widget takes the keyboard. */
-  "search:open": null;
+  /** A lone Windows key press (backend `win_key`): the Lucent menu (`winKeyMenu`) or Search widget opens. */
+  "winkey:press": null;
+  /** A lone Win press with the Start menu open went to Windows Start (safety fallback): close the menu. */
+  "winkey:native": null;
 }
 
 export function on<K extends keyof AppEvents>(event: K, handler: (payload: AppEvents[K]) => void): Promise<UnlistenFn> {
@@ -275,4 +284,14 @@ export function errorMessage(err: unknown): string {
   if (typeof err === "string") return err;
   if (err instanceof Error) return err.message;
   return JSON.stringify(err);
+}
+
+/** Dock parts that want the lone Windows key (Start button, Search widget): the hook stays installed while at
+ * least one of them holds it, and Start opens as usual once none does. */
+let winKeyUsers = 0;
+export function acquireWinKey(): () => void {
+  if (winKeyUsers++ === 0) void ipc.setWinKeySearch(true).catch(() => undefined);
+  return () => {
+    if (--winKeyUsers === 0) void ipc.setWinKeySearch(false).catch(() => undefined);
+  };
 }

@@ -1,16 +1,18 @@
-// Recipes (`.winglass-recipe.json`): a dock layout + appearance settings in one shareable file.
+// Recipes (`.lucent-recipe.json`): a dock layout + appearance settings in one shareable file.
 // Imported files are untrusted: only whitelisted settings with the right type and range are taken,
 // unknown widgets / spans are dropped, and nothing else in the file (accounts, paths, secrets) is read.
 // Pure module (no React, no IPC) so the self-check can run it: node scripts/check-recipes.mjs
 
-import type { DockPosition, GlassTint, LayoutItem, Settings, SizePreset, Span, ThemeId } from "../types/winglass";
+import type { DockPosition, GlassTint, LayoutItem, Settings, SizePreset, Span, ThemeId } from "../types/lucent";
 
-export const RECIPE_FORMAT = "winglass-recipe";
+export const RECIPE_FORMAT = "lucent-recipe";
+/** Files exported under the former names (WinGloss, WinGlass) still import. */
+const LEGACY_RECIPE_FORMATS: readonly unknown[] = ["wingloss-recipe", "winglass-recipe"];
 export const RECIPE_VERSION = 1;
 const MAX_ITEMS = 60;
 const MAX_BYTES = 256 * 1024;
 
-const THEME_IDS: ThemeId[] = ["liquid-glass", "matte-glass", "midnight", "white", "black"];
+const THEME_IDS: ThemeId[] = ["liquid-glass", "matte-glass", "midnight", "white", "beige", "black", "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean"];
 const SIZE_IDS: SizePreset[] = ["xs", "compact", "medium", "large"];
 const POSITIONS: DockPosition[] = ["bottom", "top", "left", "right"];
 const TINTS: GlassTint[] = ["clear", "azure", "violet", "mint", "smoke", "rose", "amber", "ocean"];
@@ -67,7 +69,7 @@ export function parseRecipe(raw: string, sizesOf: (widgetId: string) => Span[] |
   }
   if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("format");
   const obj = data as Record<string, unknown>;
-  if (obj.format !== RECIPE_FORMAT) throw new Error("format");
+  if (obj.format !== RECIPE_FORMAT && !LEGACY_RECIPE_FORMATS.includes(obj.format)) throw new Error("format");
   if (typeof obj.version !== "number" || obj.version < 1 || obj.version > RECIPE_VERSION) throw new Error("version");
 
   const settings: RecipeSettings = {};

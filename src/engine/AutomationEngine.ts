@@ -18,8 +18,9 @@ import type {
   RevenueData,
   ToastSpec,
   UpcomingEvent,
-} from "../types/winglass";
+} from "../types/lucent";
 
+// Pre-rename localStorage keys, kept so alert history survives the Lucent rename.
 const FIRED_KEY = "winglass.automation.fired.v1";
 const REVENUE_KEY = "winglass.automation.revenue.v1";
 const BURN_KEY = "winglass.automation.burn.v1";
@@ -129,7 +130,7 @@ class AutomationEngineImpl {
   }
 
   private firePreMeeting(up: UpcomingEvent, minutes: number): void {
-    void ipc.mediaPause().catch((err) => console.warn("[winglass] media_pause failed", err));
+    void ipc.mediaPause().catch((err) => console.warn("[lucent] media_pause failed", err));
     this.toast({
       id: `meeting-${up.event.uid}`,
       kind: "calendar",

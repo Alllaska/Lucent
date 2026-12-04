@@ -43,10 +43,10 @@ pub struct HungApp {
     pub icon_key: String,
 }
 
-/// Executables never ended from WinGlass (the shell itself: ending it would take the desktop with it).
+/// Executables never ended from Lucent (the shell itself: ending it would take the desktop with it).
 fn protected(exe: Option<&str>) -> bool {
     exe.and_then(|e| std::path::Path::new(e).file_name()?.to_str().map(str::to_ascii_lowercase))
-        .is_some_and(|n| matches!(n.as_str(), "explorer.exe" | "dwm.exe" | "winlogon.exe" | "csrss.exe" | "winglass.exe"))
+        .is_some_and(|n| matches!(n.as_str(), "explorer.exe" | "dwm.exe" | "winlogon.exe" | "csrss.exe" | "lucent.exe"))
 }
 
 /// Dock apps with a window Windows reports as not responding (IsHungAppWindow: no message pumped for 5 s).

@@ -1,6 +1,6 @@
 // « Cadre image »: an AIO-screen-style tile showing the user's GIF / WebP / PNG / JPG (or a looping
 // preset) in a concentric glass frame. Files are copied by the backend into
-// %APPDATA%\winglass\widget_media and served as wgmedia://; SQLite keeps only the settings (notes
+// %APPDATA%\lucent\widget_media and served as wgmedia://; SQLite keeps only the settings (notes
 // table, key `media-frame:<instance>`). The image is unmounted while the dock is hidden, so a GIF
 // costs no decoding and no memory behind a fullscreen app.
 
@@ -11,7 +11,7 @@ import { Popover } from "../components/ui";
 import { useHub } from "../engine/DataHub";
 import { useI18n, type TranslationKey } from "../i18n";
 import { errorMessage, ipc } from "../lib/ipc";
-import type { WidgetProps } from "../types/winglass";
+import type { WidgetProps } from "../types/lucent";
 import { isRtl } from "../lib/rtl";
 
 type Source = { kind: "file"; name: string } | { kind: "url"; url: string } | { kind: "preset"; id: PresetId } | null;
@@ -33,7 +33,7 @@ const PRESETS: Array<{ id: PresetId; label: TranslationKey }> = [
   { id: "dusk", label: "frame.preset.dusk" },
   { id: "mono", label: "frame.preset.mono" },
 ];
-const EXTENSIONS: Record<string, string> = { "image/gif": "gif", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+export const EXTENSIONS: Record<string, string> = { "image/gif": "gif", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 
 const noteKey = (instanceId: string) => `media-frame:${instanceId}`;
 
@@ -57,13 +57,13 @@ export function safeImageUrl(text: string): string | null {
 }
 
 /** GIF / WebP may be animated: every frame is decoded and kept while the image is on screen. */
-const mayAnimate = (url: string) => /\.(gif|webp)(?:$|[?#])/i.test(url);
+export const mayAnimate = (url: string) => /\.(gif|webp)(?:$|[?#])/i.test(url);
 
 /**
  * First frame of `url` painted once into a canvas at the tile's pixel size; the decoded image is dropped
  * right after, so no frame is decoded or cached while it shows. « Mode économie » uses it for animated images.
  */
-function StillFrame({ url, fit, ratio }: { url: string; fit: FrameConfig["fit"]; ratio: number }) {
+export function StillFrame({ url, fit, ratio }: { url: string; fit: "cover" | "contain"; ratio: number }) {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
     const img = new Image();

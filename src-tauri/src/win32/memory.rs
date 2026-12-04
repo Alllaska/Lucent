@@ -1,6 +1,6 @@
 //! Physical working-set trimming.
 //!
-//! winglass runs 24/7 and is idle almost all of the time, so pages touched during startup or while
+//! lucent runs 24/7 and is idle almost all of the time, so pages touched during startup or while
 //! a modal was open are handed back to Windows: right after startup, whenever the picker / settings
 //! window is destroyed, and every five minutes. Trimmed pages stay on the standby list and fault
 //! back in cheaply if they are needed again.
@@ -25,6 +25,10 @@ pub const PERIODIC_TRIM: Duration = Duration::from_secs(5 * 60);
 pub const STARTUP_TRIM_DELAY: Duration = Duration::from_secs(10);
 /// WebView2 needs a moment to tear a destroyed window's renderer down before trimming pays off.
 pub const WINDOW_CLOSE_TRIM_DELAY: Duration = Duration::from_millis(1500);
+/// A trim due while the dock is in use waits this long, at most `MAX_POSTPONE` times in a row
+/// (5 min: a stuck hold must never stop trimming for good).
+const BUSY_RETRY: Duration = Duration::from_secs(30);
+const MAX_POSTPONE: u32 = 10;
 
 static REQUESTS: OnceCell<Mutex<Sender<Duration>>> = OnceCell::new();
 
@@ -133,14 +137,24 @@ pub fn start() {
         return;
     }
     std::thread::Builder::new()
-        .name("winglass-memory".into())
+        .name("lucent-memory".into())
         .spawn(move || {
             let mut due = Instant::now() + STARTUP_TRIM_DELAY;
+            let mut postponed = 0;
             loop {
                 let wait = due.saturating_duration_since(Instant::now());
                 match rx.recv_timeout(wait) {
                     Ok(delay) => due = due.min(Instant::now() + delay),
+                    // In use: the trimmed pages (GPU process included) would fault back in on the next
+                    // frames, a visible hitch in the magnification / flyout / genie. Retry a bit later.
+                    Err(RecvTimeoutError::Timeout)
+                        if postponed < MAX_POSTPONE && (super::window_manager::dock_in_use() || super::genie::busy()) =>
+                    {
+                        postponed += 1;
+                        due = Instant::now() + BUSY_RETRY;
+                    }
                     Err(RecvTimeoutError::Timeout) => {
+                        postponed = 0;
                         trim_now();
                         due = Instant::now() + PERIODIC_TRIM;
                     }

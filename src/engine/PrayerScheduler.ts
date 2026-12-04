@@ -1,5 +1,5 @@
 // Prayer alerts (dock window, checked every second): optional reminder N minutes before the adhan,
-// then the adhan itself. Each goes to the WinGlass toast stack and, if enabled, a native Windows
+// then the adhan itself. Each goes to the Lucent toast stack and, if enabled, a native Windows
 // toast plus a short chime. `once` (AutomationEngine) makes every alert fire a single time.
 
 import { getHub } from "./DataHub";
@@ -7,7 +7,7 @@ import { t } from "../i18n";
 import { formatTime } from "../lib/format";
 import { ipc } from "../lib/ipc";
 import { prayerSlots } from "../lib/prayer";
-import type { PrayerData, ToastSpec } from "../types/winglass";
+import type { PrayerData, ToastSpec } from "../types/lucent";
 
 /** An alert is still delivered if the dock was busy for up to a minute past its time. */
 const WINDOW_MS = 60_000;
@@ -40,7 +40,7 @@ export function startPrayerScheduler(toast: (spec: ToastSpec) => void, once: (ke
     const prefs = getHub().settings?.prayer;
     toast({ id, kind: "prayer", title, subtitle, durationMs: adhan ? 20_000 : 12_000 });
     if (!prefs || getHub().settings?.doNotDisturb) return;
-    if (prefs.nativeToasts) void ipc.notifyNative(title, subtitle).catch((err) => console.warn("[winglass] native toast failed", err));
+    if (prefs.nativeToasts) void ipc.notifyNative(title, subtitle).catch((err) => console.warn("[lucent] native toast failed", err));
     if (prefs.chime && adhan) chime();
   };
 

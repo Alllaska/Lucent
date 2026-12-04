@@ -1,4 +1,4 @@
-// Integrated launcher: replaces the Windows Search (Win+S) overlay, which never opens over winglass.
+// Integrated launcher: replaces the Windows Search (Win+S) overlay, which never opens over lucent.
 // The backend indexes Start Menu / Desktop shortcuts and App Paths executables
 // (`search_installed_apps`, fuzzy + prefix: "riot" -> Client Riot, VALORANT, League of Legends);
 // results render in a frosted popover directly above (or below, top dock) the search card.
@@ -22,8 +22,8 @@ import { useI18n, type TranslationKey } from "../i18n";
 import { evaluate } from "../lib/calc";
 import { fold } from "../lib/smartSearch";
 import { useSettings } from "../lib/hooks";
-import { errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
-import type { AppEntry, AppHit, ClipItem, HungApp, PathHit, WidgetProps } from "../types/winglass";
+import { errorMessage, ipc, isExtraDock, subscribe, acquireWinKey } from "../lib/ipc";
+import type { AppEntry, AppHit, ClipItem, HungApp, PathHit, WidgetProps } from "../types/lucent";
 
 type ActionId = "lock" | "sleep" | "restart" | "shutdown" | "new-desktop";
 
@@ -81,15 +81,6 @@ export function looksLikeUrl(q: string): boolean {
   return URL_RE.test(q) && !q.includes(" ");
 }
 
-/** Search widgets that want the Windows key: the hook stays installed while at least one is mounted. */
-let winKeyUsers = 0;
-function acquireWinKey(): () => void {
-  if (winKeyUsers++ === 0) void ipc.setWinKeySearch(true).catch(() => undefined);
-  return () => {
-    if (--winKeyUsers === 0) void ipc.setWinKeySearch(false).catch(() => undefined);
-  };
-}
-
 export function SearchWidget({ span, preview }: WidgetProps) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
@@ -111,7 +102,9 @@ export function SearchWidget({ span, preview }: WidgetProps) {
   const compact = span === "1x1";
   /** 1x1: the flyout (with the input) is open. */
   const [expanded, setExpanded] = useState(false);
-  const winKey = useSettings()?.winKeySearch === true;
+  const settings = useSettings();
+  // The Lucent menu takes the Windows key when both are on.
+  const winKey = settings?.winKeySearch === true && settings.winKeyMenu !== true;
 
   useEffect(() => (preview || isExtraDock || !winKey ? undefined : acquireWinKey()), [preview, winKey]);
   // Lone Windows key: take the keyboard (the backend already brought the dock to the front).
@@ -119,11 +112,12 @@ export function SearchWidget({ span, preview }: WidgetProps) {
     () =>
       preview || isExtraDock
         ? undefined
-        : subscribe("search:open", () => {
+        : subscribe("winkey:press", () => {
+            if (!winKey) return;
             if (compact) setExpanded(true);
             requestAnimationFrame(() => input.current?.focus());
           }),
-    [preview, compact],
+    [preview, compact, winKey],
   );
 
   const openPinMenu = (e: React.MouseEvent, hit: AppHit) => {

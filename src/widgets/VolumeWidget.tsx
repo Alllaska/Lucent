@@ -11,11 +11,11 @@
 import { Check, Speaker, Volume, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { AppIcon } from "../components/AppIcon";
-import { Popover, WidgetCard } from "../components/ui";
+import { Popover, StableValue, WidgetCard } from "../components/ui";
 import { useI18n } from "../i18n";
 import { errorMessage, ipc, on } from "../lib/ipc";
 import { usePreview } from "../lib/hooks";
-import type { AppAudio, AudioState, WidgetProps } from "../types/winglass";
+import type { AppAudio, AudioState, WidgetProps } from "../types/lucent";
 
 const EMPTY: AudioState = { available: false, volume: 0, muted: false, deviceId: "", deviceName: "", devices: [] };
 const SAMPLE: AudioState = {
@@ -152,7 +152,8 @@ function useAppSessions(open: boolean): [AppAudio[], (next: AppAudio[]) => void,
         .getAudioSessions()
         .then((list) => {
           if (!alive) return;
-          setApps(list);
+          // Same sessions as a second ago: keep the array, no re-render of every row.
+          setApps((prev) => (JSON.stringify(prev) === JSON.stringify(list) ? prev : list));
           setError(null);
         })
         .catch((e) => alive && setError(errorMessage(e)));
@@ -251,18 +252,23 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
   const [pending, setPending] = useState<number | null>(null);
   const lastWheel = useRef(0);
   const queued = useRef(0);
+  /** Slider level waiting to be sent (wheel notches queued after it are added on top). */
+  const target = useRef<number | null>(null);
   const inFlight = useRef(false);
 
   const shown = pending ?? state.volume;
   const level = volumeLevel(shown, state.muted);
 
-  const flushWheel = useCallback(() => {
-    if (inFlight.current || queued.current === 0) return;
+  // One request in flight, the latest intent sent next: a slider drag fired one call per pixel, unordered, and
+  // each answer reset the optimistic level, so the knob jumped back mid-drag.
+  const flush = useCallback(() => {
+    if (inFlight.current || (queued.current === 0 && target.current === null)) return;
     const delta = queued.current;
+    const level = target.current;
     queued.current = 0;
+    target.current = null;
     inFlight.current = true;
-    ipc
-      .audioStep(delta)
+    (level === null ? ipc.audioStep(delta) : ipc.audioSetVolume(Math.min(100, Math.max(0, level + delta))))
       .then((s) => {
         setAudio(s);
         setError(null);
@@ -270,7 +276,7 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
       .catch((e) => setError(errorMessage(e)))
       .finally(() => {
         inFlight.current = false;
-        if (queued.current !== 0) flushWheel();
+        if (queued.current !== 0 || target.current !== null) flush();
         else setPending(null);
       });
   }, []);
@@ -279,7 +285,7 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
     if (preview || !state.available || !step) return;
     queued.current += step;
     setPending((p) => Math.min(100, Math.max(0, (p ?? state.volume) + step)));
-    flushWheel();
+    flush();
   };
 
   // Wheel over the dock card itself (stopPropagation keeps the dock from scrolling horizontally).
@@ -296,14 +302,9 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
 
   const setVolume = (v: number) => {
     setPending(v);
-    ipc
-      .audioSetVolume(v)
-      .then((s) => {
-        setAudio(s);
-        setError(null);
-      })
-      .catch((e) => setError(errorMessage(e)))
-      .finally(() => setPending(null));
+    queued.current = 0; // the knob's position supersedes notches still waiting
+    target.current = v;
+    flush();
   };
 
   const toggleMute = () => {
@@ -358,9 +359,9 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
                 </div>
               </div>
             ) : (
-              <span className="truncate font-semibold tabular-nums" style={{ fontSize: "var(--lb-small)" }}>
+              <StableValue widest="100%" className="font-semibold tabular-nums" style={{ fontSize: "var(--lb-small)" }}>
                 {state.available ? (state.muted ? "0%" : `${shown}%`) : "—"}
-              </span>
+              </StableValue>
             )}
           </div>
         </WidgetCard>

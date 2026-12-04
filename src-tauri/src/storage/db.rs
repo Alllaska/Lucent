@@ -1,4 +1,4 @@
-//! Local-first SQLite store at `%APPDATA%\winglass\winglass.db`.
+//! Local-first SQLite store at `%APPDATA%\lucent\lucent.db`.
 
 use std::path::PathBuf;
 
@@ -42,7 +42,78 @@ pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    base.join("winglass")
+    base.join("lucent")
+}
+
+/// Former names, newest first: (`%APPDATA%` folder = db file stem, WebView2 identifier).
+const LEGACY: [(&str, &str); 2] = [("wingloss", "com.wingloss.app"), ("winglass", "com.winglass.app")];
+
+/// The newest former name that left a data folder in `appdata`: WinGloss, then WinGlass.
+fn legacy_source(appdata: &std::path::Path) -> Option<(&'static str, &'static str)> {
+    LEGACY.into_iter().find(|(name, _)| appdata.join(name).is_dir())
+}
+
+/// WinGloss / WinGlass -> Lucent, on the first Lucent start: copies `%APPDATA%\wingloss` (else `%APPDATA%\winglass`:
+/// the db with settings, dock layout and pinned apps, image-frame and Start-button media, recipes, icon cache, taskbar
+/// state) to `%APPDATA%\lucent`, and that same generation's WebView2 localStorage (widget state) to the new identifier's
+/// profile. Runs before anything creates either target; never overwrites them. The old folders stay as a backup.
+pub fn migrate_legacy_data() {
+    let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) else { return };
+    let Some((name, identifier)) = legacy_source(&appdata) else { return };
+    if let Err(err) = migrate_dir(&appdata.join(name), &data_dir()) {
+        eprintln!("[lucent] could not copy the {name} data: {err}");
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        let storage: PathBuf = ["EBWebView", "Default", "Local Storage"].iter().collect();
+        if let Err(err) = migrate_dir(&local.join(identifier).join(&storage), &local.join("com.ayoubyone.lucent").join(&storage)) {
+            eprintln!("[lucent] could not copy the {name} localStorage: {err}");
+        }
+    }
+}
+
+/// Copies `old` to `new` when `new` does not exist yet, renaming `wingloss.db` / `winglass.db` (and their WAL) to
+/// `lucent.db`. The copy lands in a sibling folder first, so an interrupted run is redone rather than leaving half the data.
+fn migrate_dir(old: &std::path::Path, new: &std::path::Path) -> std::io::Result<bool> {
+    if new.exists() || !old.is_dir() {
+        return Ok(false);
+    }
+    let partial = new.with_extension("migrating");
+    let _ = std::fs::remove_dir_all(&partial);
+    copy_tree(old, &partial)?;
+    for (stem, _) in LEGACY {
+        for suffix in ["", "-wal", "-shm"] {
+            let (db, target) = (partial.join(format!("{stem}.db{suffix}")), partial.join(format!("lucent.db{suffix}")));
+            if db.exists() && !target.exists() {
+                std::fs::rename(db, target)?;
+            }
+        }
+    }
+    // Windows refuses to rename a folder while anything holds a file in it, typically the antivirus scanning the
+    // fresh copy (seen live: "Access denied"). Retry for a few seconds, then copy into place rather than start empty.
+    for _ in 0..20 {
+        match std::fs::rename(&partial, new) {
+            Ok(()) => return Ok(true),
+            Err(err) if err.kind() == std::io::ErrorKind::PermissionDenied => std::thread::sleep(std::time::Duration::from_millis(250)),
+            Err(err) => return Err(err),
+        }
+    }
+    copy_tree(&partial, new)?;
+    let _ = std::fs::remove_dir_all(&partial);
+    Ok(true)
+}
+
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
 }
 
 const SCHEMA: &str = r#"
@@ -90,7 +161,7 @@ impl Db {
     pub fn open() -> rusqlite::Result<Db> {
         let dir = data_dir();
         let _ = std::fs::create_dir_all(&dir);
-        let conn = Connection::open(dir.join("winglass.db"))?;
+        let conn = Connection::open(dir.join("lucent.db"))?;
         conn.execute_batch(SCHEMA)?;
         Ok(Db { conn: Mutex::new(conn) })
     }
@@ -280,5 +351,53 @@ impl Db {
         let mut stmt = conn.prepare("SELECT name FROM secrets ORDER BY name")?;
         let rows = stmt.query_map([], |r| r.get(0))?;
         rows.collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{legacy_source, migrate_dir};
+
+    #[test]
+    fn the_winglass_folder_is_copied_once_with_the_db_renamed() {
+        let root = std::env::temp_dir().join(format!("lucent-migrate-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let (old, new) = (root.join("winglass"), root.join("lucent"));
+        std::fs::create_dir_all(old.join("widget_media")).unwrap();
+        std::fs::write(old.join("winglass.db"), "db").unwrap();
+        std::fs::write(old.join("winglass.db-wal"), "wal").unwrap();
+        std::fs::write(old.join("widget_media").join("frame-1.gif"), "gif").unwrap();
+
+        assert!(migrate_dir(&old, &new).unwrap());
+        assert_eq!(std::fs::read_to_string(new.join("lucent.db")).unwrap(), "db");
+        assert_eq!(std::fs::read_to_string(new.join("lucent.db-wal")).unwrap(), "wal");
+        assert_eq!(std::fs::read_to_string(new.join("widget_media").join("frame-1.gif")).unwrap(), "gif");
+        assert!(old.join("winglass.db").exists(), "the old folder stays as a backup");
+        assert!(!root.join("lucent.migrating").exists());
+
+        // Once Lucent has its own folder, the old one is never copied over it again.
+        std::fs::write(old.join("winglass.db"), "newer").unwrap();
+        assert!(!migrate_dir(&old, &new).unwrap());
+        assert_eq!(std::fs::read_to_string(new.join("lucent.db")).unwrap(), "db");
+        // Nothing to migrate on a fresh install.
+        assert!(!migrate_dir(&root.join("missing"), &root.join("fresh")).unwrap());
+        assert!(!root.join("fresh").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn wingloss_data_wins_over_winglass_and_its_db_is_renamed() {
+        let root = std::env::temp_dir().join(format!("lucent-legacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        assert_eq!(legacy_source(&root), None);
+        std::fs::create_dir_all(root.join("winglass")).unwrap();
+        assert_eq!(legacy_source(&root), Some(("winglass", "com.winglass.app")));
+        std::fs::create_dir_all(root.join("wingloss")).unwrap();
+        assert_eq!(legacy_source(&root), Some(("wingloss", "com.wingloss.app")));
+
+        std::fs::write(root.join("wingloss").join("wingloss.db"), "db").unwrap();
+        assert!(migrate_dir(&root.join("wingloss"), &root.join("lucent")).unwrap());
+        assert_eq!(std::fs::read_to_string(root.join("lucent").join("lucent.db")).unwrap(), "db");
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

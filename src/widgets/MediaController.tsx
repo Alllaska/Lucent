@@ -7,7 +7,7 @@
 // over the tile sets the playing app's own volume (its session in the per-app mixer).
 
 import { PhysicalPosition } from "@tauri-apps/api/dpi";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { availableMonitors, getCurrentWindow } from "@tauri-apps/api/window";
 import { Music, Pause, PictureInPicture2, Play, SkipBack, SkipForward, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Popover, WidgetCard } from "../components/ui";
@@ -16,11 +16,12 @@ import { clamp, formatClock } from "../lib/format";
 import { broadcast, errorMessage, ipc, subscribe } from "../lib/ipc";
 import { useAmbientColors } from "../lib/useAmbient";
 import { useMedia, useNow, usePreview } from "../lib/hooks";
-import type { AppAudio, MediaState, WidgetProps } from "../types/winglass";
+import type { AppAudio, MediaState, WidgetProps } from "../types/lucent";
 import { wheelStep } from "./VolumeWidget";
 import { exeKey } from "../lib/dockApps";
 
 // Detached state + floating window position, shared by the dock and the mini-player window (same origin).
+// Pre-rename localStorage keys, kept so the mini player keeps its place after the Lucent rename.
 const DETACHED_KEY = "winglass.miniPlayer";
 const POSITION_KEY = "winglass.miniPlayer.position";
 
@@ -62,14 +63,19 @@ export function MiniPlayer() {
   }
   useEffect(() => {
     const win = getCurrentWindow();
-    // shortcut: a saved spot on a monitor that is gone leaves it off-screen, add a bounds check if that bites.
     const saved = localStorage.getItem(POSITION_KEY);
     // Moves until the restored spot is applied are ours, not a drop by the user.
     let restoring = true;
     window.setTimeout(() => (restoring = false), 800);
     if (saved) {
       const { x, y } = JSON.parse(saved) as { x: number; y: number };
-      void win.setPosition(new PhysicalPosition(x, y)).catch(() => undefined);
+      // A spot on a screen that is gone (unplugged, resolution change) would open it off-screen: keep the default.
+      void availableMonitors()
+        .then((screens) => {
+          const visible = screens.some((m) => x >= m.position.x && y >= m.position.y && x < m.position.x + m.size.width && y < m.position.y + m.size.height);
+          if (visible) return win.setPosition(new PhysicalPosition(x, y));
+        })
+        .catch(() => undefined);
     }
     // Once it rests (no move for 350 ms), tell the dock where it landed: dropped on the bar, it goes back in.
     let rest = 0;
@@ -181,7 +187,8 @@ function SeekBar({ media, onError }: { media: MediaState; onError: (message: str
   const { t } = useI18n();
   const preview = usePreview();
   const playing = media.status === "Playing";
-  const now = useNow(playing ? 500 : 30_000);
+  // One tick per ~0.4 px of a bar up to 400 px wide (a 3 min track: every 450 ms); paused = no ticks at all.
+  const now = useNow(playing ? clamp(Math.round(media.durationMs / 400), 100, 1000) : 0);
   // A click shows its target at once, until the player reports the new position.
   const [held, setHeld] = useState<{ ms: number; at: number; reportedAt: number } | null>(null);
   const holding = held && held.reportedAt === media.positionAt && now - held.at < 2500;
@@ -220,7 +227,7 @@ function SeekBar({ media, onError }: { media: MediaState; onError: (message: str
       }}
     >
       <div className="lb-seek-track">
-        <div className="lb-seek-fill" style={{ width: `${media.durationMs > 0 ? (position / media.durationMs) * 100 : 0}%` }} />
+        <div className="lb-seek-fill" style={{ transform: `scaleX(${media.durationMs > 0 ? clamp(position / media.durationMs, 0, 1) : 0})` }} />
       </div>
     </div>
   );
@@ -230,7 +237,8 @@ function SeekBar({ media, onError }: { media: MediaState; onError: (message: str
 function useSourceVolume(media: MediaState, onError: (message: string) => void) {
   const preview = usePreview();
   const lastWheel = useRef(0);
-  const sessions = useRef<{ list: AppAudio[]; at: number }>({ list: [], at: 0 });
+  // One shared fetch: wheel notches arriving while it runs add up on the same session objects.
+  const sessions = useRef<{ list: Promise<AppAudio[]>; at: number }>({ list: Promise.resolve([]), at: 0 });
   const [badge, setBadge] = useState<{ name: string; volume: number } | null>(null);
   const hideTimer = useRef<number | null>(null);
   useEffect(() => () => void (hideTimer.current && window.clearTimeout(hideTimer.current)), []);
@@ -244,9 +252,9 @@ function useSourceVolume(media: MediaState, onError: (message: string) => void) 
     lastWheel.current = now;
     if (!step) return;
     if (Date.now() - sessions.current.at > 2000) {
-      sessions.current = { list: await ipc.getAudioSessions().catch(() => []), at: Date.now() };
+      sessions.current = { list: ipc.getAudioSessions().catch(() => []), at: Date.now() };
     }
-    const app = sourceSession(sessions.current.list, media.sourceApp);
+    const app = sourceSession(await sessions.current.list, media.sourceApp);
     if (!app) return;
     app.volume = clamp(app.volume + step, 0, 100);
     setBadge({ name: app.name || exeKey(app.exe), volume: app.volume });

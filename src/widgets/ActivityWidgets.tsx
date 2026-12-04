@@ -22,7 +22,7 @@ import { useI18n } from "../i18n";
 import { formatRelativeDay, formatTime } from "../lib/format";
 import { usePolled } from "../lib/hooks";
 import { errorMessage, ipc } from "../lib/ipc";
-import type { MicState, RecentItem, WidgetProps } from "../types/winglass";
+import type { MicState, RecentItem, WidgetProps } from "../types/lucent";
 
 // ---------------------------------------------------------------- microphone
 
