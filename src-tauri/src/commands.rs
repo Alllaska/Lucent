@@ -49,8 +49,17 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Set
     if previous.taskbar_mode != settings.taskbar_mode {
         taskbar::apply(TaskbarMode::parse(&settings.taskbar_mode));
     }
-    if previous.position != settings.position || previous.size != settings.size || previous.monitor != settings.monitor || previous.dock_all_monitors != settings.dock_all_monitors {
+    if previous.position != settings.position
+        || previous.size != settings.size
+        || previous.monitor != settings.monitor
+        || previous.dock_all_monitors != settings.dock_all_monitors
+        || previous.dock_offset != settings.dock_offset
+        || previous.reserves_space() != settings.reserves_space()
+    {
         window_manager::relayout_and_broadcast(&app);
+    }
+    if previous.search_hotkey != settings.search_hotkey {
+        crate::win32::sentinel::set_search_hotkey(settings.search_hotkey);
     }
     if previous.launch_at_login != settings.launch_at_login {
         crate::win32::set_launch_at_login(settings.launch_at_login)?;
@@ -98,6 +107,12 @@ pub fn get_dock_layout(app: AppHandle) -> Result<DockLayout, String> {
 #[tauri::command]
 pub fn set_hit_regions(window: WebviewWindow, rects: Vec<HitRect>, capture_all: bool, hold: bool, css_width: f64) {
     window_manager::set_hit_regions(window, rects, capture_all, hold, css_width);
+}
+
+/// "off" | "on" | "taken": whether Alt+Space is Lucent's (`searchHotkey`), or another program holds it.
+#[tauri::command]
+pub fn search_hotkey_status() -> &'static str {
+    crate::win32::sentinel::search_hotkey_status()
 }
 
 #[tauri::command]
@@ -369,15 +384,30 @@ pub async fn open_files_with(path: String, files: Vec<String>) -> Result<(), Str
     .await
 }
 
+/// « Nouvelle fenêtre » in a running app's menu: a new browser window (profile shortcuts keep their profile), or the
+/// app started again; never the already open window brought forward.
+#[tauri::command]
+pub async fn launch_new_window(path: String) -> Result<(), String> {
+    blocking(move || {
+        check_target(&path)?;
+        if path.to_ascii_lowercase().ends_with(".url") {
+            return apps_enum::launch(&path);
+        }
+        apps_enum::launch_new_window(&path)
+    })
+    .await
+}
+
 fn launch_checked(path: &str) -> Result<(), String> {
     check_target(path)?;
     apps_enum::launch(path)
 }
 
 fn check_target(path: &str) -> Result<(), String> {
-    // Packaged (MSIX / Store) apps: only AUMIDs the launcher index found in the AppsFolder.
+    // Packaged (MSIX / Store) apps: only AUMIDs the launcher index found in the AppsFolder, or a web app Start lists
+    // (the index keeps its Start shortcut, which has the same name).
     if let Some(aumid) = path.strip_prefix(app_search::APPS_FOLDER_PREFIX) {
-        if aumid.is_empty() || !app_search::is_indexed(path) {
+        if aumid.is_empty() || !(app_search::is_indexed(path) || apps_enum::web_app_in_start(aumid)) {
             return Err("this app is not in the app index".into());
         }
         return Ok(());
@@ -1186,6 +1216,26 @@ pub async fn launch_app_admin(path: String) -> Result<(), String> {
             return Err("internet shortcuts cannot run as administrator".into());
         }
         apps_enum::launch_elevated(&path)
+    })
+    .await
+}
+
+/// Profiles of the browser behind a dock icon (Chrome, Edge, Brave); empty for any other app.
+#[tauri::command]
+pub async fn browser_profiles(path: String) -> Result<Vec<apps_enum::BrowserProfile>, String> {
+    blocking(move || {
+        check_target(&path)?;
+        Ok(apps_enum::browser_profiles(&path))
+    })
+    .await
+}
+
+/// A browser window in one of its profiles, or in a new profile (`profile` None) to sign in with another account.
+#[tauri::command]
+pub async fn launch_browser_profile(path: String, profile: Option<String>) -> Result<(), String> {
+    blocking(move || {
+        check_target(&path)?;
+        apps_enum::launch_browser_profile(&path, profile)
     })
     .await
 }

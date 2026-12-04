@@ -456,6 +456,8 @@ export function MediaController({ span }: WidgetProps) {
   );
 
   const seekBar = span !== "1x1" && media.canSeek && media.durationMs > 0 && <SeekBar media={media} onError={setError} />;
+  // The seek bar runs along the card's bottom edge: lift the centred title / artist off it (#15, compact sizes).
+  const aboveSeek = seekBar ? " pb-[5px]" : "";
   const title = error ?? `${media.title} · ${secondLine} · ${state}\n${t("media.wheelHint")}`;
 
   const flyout = (
@@ -505,7 +507,7 @@ export function MediaController({ span }: WidgetProps) {
           />
         )}
         {/* Clicks fall through to the artwork button except on the transport controls. */}
-        <div className="pointer-events-none relative flex h-full w-full min-w-0 items-center gap-2">
+        <div className={`pointer-events-none relative flex h-full w-full min-w-0 items-center gap-2${aboveSeek}`}>
           {meta}
           {transport}
         </div>
@@ -520,7 +522,7 @@ export function MediaController({ span }: WidgetProps) {
   return (
     <>
     <WidgetCard span={span} title={title} onWheel={onWheel} onClick={toggle} cardRef={cardRef} padded={false} className="cursor-pointer ps-1 pe-2">
-      <div className="flex h-full w-full items-center gap-2">
+      <div className={`flex h-full w-full items-center gap-2${aboveSeek}`}>
         {art}
         {meta}
         {transport}

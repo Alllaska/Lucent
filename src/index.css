@@ -1368,13 +1368,17 @@ html[data-preview="on"] .lb-mag-label {
 
 /* Start menu glass (SystemMenu `MenuGlass`): the captured desktop behind the card, frosted like Windows'
    acrylic but clearer, with a top sheen and a smoke veil scaled by the desktop's luminance (--g-dim /
-   --g-veil from PanelBackdrop) so white type holds on any wallpaper. Hidden until a frame is live. */
+   --g-veil from PanelBackdrop) so white type holds on any wallpaper. Smoked fallback until a frame is live. */
 .lb-menu-glass {
-  opacity: 0;
-  transition: opacity 220ms ease;
+  transition: background-color 220ms ease;
 }
-.lb-menu-glass[data-state="live"] {
-  opacity: 1;
+/* Until the desktop frame lands (a slow PC took seconds) or when none comes, smoked glass: the card used to open as a
+   clear sheet and only frost later (#10). */
+.lb-menu-glass:not([data-state="live"]) {
+  background-color: rgb(14 16 22 / 0.86);
+}
+.lb-menu-glass:not([data-state="live"]) > canvas {
+  visibility: hidden;
 }
 .lb-menu-glass > canvas {
   /* Scaled up a touch so the blurred edges never show the card's fallback through. */
@@ -1684,6 +1688,11 @@ html[data-eco="true"] .lb-frame-preset {
 }
 .lb-pill[data-orient="vertical"] .lb-card > :is(div, button) > :nth-child(n + 3) {
   display: none;
+}
+/* A column of square tiles reads cramped at the bar's 4-8 px gap (#15): a little more air between apps and
+   widgets. Only 1x1 tiles show here, so no multi-unit width depends on it. */
+.lb-pill[data-orient="vertical"] {
+  --lb-gap: 10px;
 }
 /* Column layout: the Windows button's gap goes below it (a side margin pushed it 3 px off centre) and the
    apps separator turns into a short horizontal rule. */

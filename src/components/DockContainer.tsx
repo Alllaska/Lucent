@@ -37,6 +37,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { clamp } from "../lib/format";
 import { useAmbientColors } from "../lib/useAmbient";
 import { getWidget, sanitizeLayout, widgetName } from "../widgets/WidgetRegistry";
+import { SearchWidget } from "../widgets/SearchWidget";
 import type { LayoutItem, Span } from "../types/lucent";
 import { isRtl } from "../lib/rtl";
 
@@ -60,6 +61,8 @@ type Drag =
 const TEAR_DISTANCE = 50;
 /** A left / right dock is this much thicker than the size preset's horizontal bar. */
 const SIDE_SCALE = 1.25;
+/** The pill's side that faces the screen centre, per docked edge. */
+const INNER_SIDE = { bottom: "top", top: "bottom", left: "right", right: "left" } as const;
 
 /** Preview of the floating player under the cursor while the music tile is pulled out (fixed: never clipped). */
 function TearGhost(props: { x: number; y: number; out: boolean }) {
@@ -119,6 +122,8 @@ function swallowNextClick(): void {
   window.setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 400);
 }
 
+const SEARCH_PALETTE: LayoutItem = { instanceId: "search-palette", widgetId: "search", span: "1x1" };
+
 export function DockContainer() {
   const settings = useSettings();
   const i18n = useI18n();
@@ -127,6 +132,8 @@ export function DockContainer() {
   // Left / right: a column as thin as the bar is tall, square tiles, like a taskbar docked to a side.
   const vertical = position === "left" || position === "right";
   const fullscreen = useHub((s) => s.fullscreen);
+  // « Distance du bord »: the backend sized the window with this margin (`dock:layout`), the setting until it says.
+  const edgeGap = useHub((s) => s.dockLayout?.edgeMargin) ?? settings?.dockOffset ?? 10;
   const [layout, setLayout] = useState<LayoutItem[] | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [instant, setInstant] = useState(false);
@@ -134,6 +141,18 @@ export function DockContainer() {
   const [glassActive, setGlassActive] = useState(false);
 
   const pillRef = useRef<HTMLDivElement | null>(null);
+
+  // Alt+Space on a dock with no Search widget shown: the search opens as a palette over the bar.
+  const [searchPalette, setSearchPalette] = useState(false);
+  const hasSearch = useRef(false);
+  hasSearch.current = !!layout?.some((i) => i.widgetId === "search") && !settings?.disabledModules?.includes("search");
+  useEffect(
+    () =>
+      subscribe("search:summon", (label) => {
+        if (label === getCurrentWindow().label && !hasSearch.current) setSearchPalette(true);
+      }),
+    [],
+  );
 
   // The floating music player was dropped: any overlap with the bar (generous margin) takes it back, and so
   // does a drop anywhere along the docked screen edge (the bar may be slid away by auto-hide).
@@ -622,10 +641,10 @@ export function DockContainer() {
       style={{
         alignItems: vertical ? "center" : position === "bottom" ? "flex-end" : "flex-start",
         justifyContent: vertical ? (position === "left" ? "flex-start" : "flex-end") : undefined,
-        paddingBottom: position === "bottom" ? "10px" : 0,
-        paddingTop: position === "top" ? "10px" : 0,
-        paddingLeft: position === "left" ? "10px" : 0,
-        paddingRight: position === "right" ? "10px" : 0,
+        paddingBottom: position === "bottom" ? edgeGap : 0,
+        paddingTop: position === "top" ? edgeGap : 0,
+        paddingLeft: position === "left" ? edgeGap : 0,
+        paddingRight: position === "right" ? edgeGap : 0,
       }}
     >
       <div
@@ -660,7 +679,9 @@ export function DockContainer() {
           ref={headroomRef}
           aria-hidden
           className={`pointer-events-none absolute ${vertical ? "inset-y-0" : "inset-x-0"}`}
-          style={vertical ? { left: -MAG_HEADROOM, right: -MAG_HEADROOM } : { top: -MAG_HEADROOM, bottom: -MAG_HEADROOM }}
+          // Toward the screen centre only: below a bottom dock it covered the strip down to the screen edge, where
+          // nothing of ours is drawn and a maximized browser keeps its video controls.
+          style={{ [position]: 0, [INNER_SIDE[position]]: -MAG_HEADROOM }}
         />
         <WindowsButton />
         <LiveIsland position={position} />
@@ -723,6 +744,9 @@ export function DockContainer() {
           </div>
         )}
       </div>
+      {searchPalette && (
+        <SearchWidget instance={SEARCH_PALETTE} span="1x1" palette={{ anchor: pillRef, onClose: () => setSearchPalette(false) }} />
+      )}
       {menu && (
         <ContextMenu
           x={menu.x}

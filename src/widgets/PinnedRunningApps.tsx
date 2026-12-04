@@ -4,25 +4,25 @@
 // Wheel over a running app: that app's mixer volume (`appVolumeStep` per notch) with a "45 %" chip.
 // Hover a running app: live window previews (WindowPreviewCard).
 // Drop files from Explorer on an icon: open them with that app (`open_files_with`).
-// Right-click: Open / close windows · Pin to / Unpin from Lucent. Order is stable: pins first (their saved
+// Right-click: Open / Run as administrator / browser profiles / close windows · Pin to / Unpin from Lucent. Order is stable: pins first (their saved
 // order), then unpinned apps in launch order (backend `LAUNCH_ORDER`); focus only moves the indicator.
 // Drag an icon sideways to move it (`appOrder` in settings, RTL-aware); `appsMax` caps how many are shown.
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow as AppWindowIcon, Clock, FolderOpen, Pin, PinOff, ShieldCheck, VolumeX, X } from "lucide-react";
+import { AppWindow as AppWindowIcon, Clock, FolderOpen, Pin, PinOff, ShieldCheck, UserRound, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Popover } from "../components/ui";
 import { WindowPreviewCard } from "../components/WindowPreviewCard";
 import { getHub, useHub } from "../engine/DataHub";
 import { useI18n } from "../i18n";
-import { errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
+import { canElevate, errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
 import { patchSettings, usePreview, useSettings } from "../lib/hooks";
 import { exeKey, moveId, orderApps, stepVolume } from "../lib/dockApps";
 import { pushDragCapture } from "../lib/hitRegions";
 import { isRtl } from "../lib/rtl";
-import type { AppAudio, AppEntry, RecentItem, WidgetProps } from "../types/lucent";
+import type { AppAudio, AppEntry, BrowserProfile, RecentItem, WidgetProps } from "../types/lucent";
 
 /** Successful icons only; misses are retried (the backend may be busy or the file still loading). */
 const iconCache = new Map<string, string>();
@@ -137,6 +137,7 @@ function AppButton(props: {
   const [menu, setMenu] = useState(false);
   const [ctx, setCtx] = useState<{ x: number; y: number } | null>(null);
   const [recent, setRecent] = useState<RecentItem[]>([]);
+  const [profiles, setProfiles] = useState<BrowserProfile[]>([]);
   const ref = useRef<HTMLButtonElement | null>(null);
   const running = app.windows.length > 0;
   const allMinimized = running && app.windows.every((w) => w.isMinimized);
@@ -153,14 +154,14 @@ function AppButton(props: {
   }, [dropCount]);
 
   const launching = useRef(false);
-  const launch = () => {
-    const target = app.pinnedPath ?? app.exePath;
+  /** `newWindow`: « Nouvelle fenêtre » on a running app, which must open one rather than focus the open window. */
+  const launch = (newWindow = false) => {
+    const target = app.launchPath;
     // One launch in flight per icon: repeated clicks on a slow app no longer stack launch threads.
     if (!target || launching.current) return;
     launching.current = true;
     bounce();
-    ipc
-      .launchApp(target)
+    (newWindow ? ipc.launchNewWindow(target) : ipc.launchApp(target))
       .catch((e) => {
         setBouncing(false);
         onError(errorMessage(e));
@@ -224,12 +225,24 @@ function AppButton(props: {
   };
 
   const pinned = app.pinnedPath !== null;
-  const target = app.pinnedPath ?? app.exePath;
-  // Packaged apps (shell:AppsFolder AUMIDs) and internet shortcuts cannot be elevated.
-  const elevatable = !!target && !/^shell:|\.url$/i.test(target);
+  const target = app.launchPath;
+  const elevatable = !!target && canElevate(target, app.exePath);
+  const openProfile = (dir: string | null) => target && ipc.launchBrowserProfile(target, dir).catch((e) => onError(errorMessage(e)));
   const ctxItems: MenuItem[] = [
-    { id: "open", label: running ? t("apps.newWindow") : t("apps.open"), icon: AppWindowIcon, disabled: !target, onSelect: launch },
+    { id: "open", label: running ? t("apps.newWindow") : t("apps.open"), icon: AppWindowIcon, disabled: !target, onSelect: () => launch(running) },
     { id: "admin", label: t("apps.runAsAdmin"), icon: ShieldCheck, disabled: !elevatable, onSelect: () => target && ipc.launchAppAdmin(target).catch((e) => onError(errorMessage(e))) },
+    // A browser: a window in another profile, or a new profile to sign in with a second account.
+    ...(profiles.length
+      ? [{
+          id: "profiles",
+          label: t("apps.profiles"),
+          icon: UserRound,
+          submenu: [
+            ...profiles.map((p) => ({ id: `profile-${p.dir}`, label: p.name, onSelect: () => void openProfile(p.dir) })),
+            { id: "profile-new", label: t("apps.newProfile"), separatorBefore: true, onSelect: () => void openProfile(null) },
+          ],
+        }]
+      : []),
     { id: "location", label: t("apps.openLocation"), icon: FolderOpen, disabled: !app.exePath, onSelect: () => app.exePath && ipc.openPath(app.exePath).catch((e) => onError(errorMessage(e))) },
     ...(recent.length
       ? [{
@@ -254,8 +267,8 @@ function AppButton(props: {
           label: t("apps.pin"),
           icon: Pin,
           separatorBefore: true,
-          disabled: !app.exePath,
-          onSelect: () => app.exePath && ipc.pinApp(app.exePath, app.name, app.iconKey).then(onChanged, (e) => onError(errorMessage(e))),
+          disabled: !app.launchPath,
+          onSelect: () => app.launchPath && ipc.pinApp(app.launchPath, app.name, app.iconKey).then(onChanged, (e) => onError(errorMessage(e))),
         },
   ];
 
@@ -290,6 +303,8 @@ function AppButton(props: {
           onDismissPreview();
           setCtx({ x: e.clientX, y: e.clientY });
           setRecent([]);
+          setProfiles([]);
+          if (app.launchPath) void ipc.browserProfiles(app.launchPath).then(setProfiles).catch(() => undefined);
           if (app.exePath) void ipc.appRecentFiles(app.exePath).then(setRecent).catch(() => undefined);
         }}
         onAuxClick={(e) => {
@@ -348,9 +363,11 @@ function AppButton(props: {
             <span className={`truncate ${w.isMinimized ? "lb-muted" : ""}`}>{w.title}</span>
           </button>
         ))}
-        <button className="lb-card mt-1 w-full rounded-lg border-none px-2 py-1.5 text-start lb-muted" onClick={() => { setMenu(false); launch(); }}>
-          {t("apps.newWindow")}
-        </button>
+        {target && (
+          <button className="lb-card mt-1 w-full rounded-lg border-none px-2 py-1.5 text-start lb-muted" onClick={() => { setMenu(false); launch(true); }}>
+            {t("apps.newWindow")}
+          </button>
+        )}
       </Popover>
       {ctx && <ContextMenu x={ctx.x} y={ctx.y} items={ctxItems} preferUp={getHub().position === "bottom"} onClose={() => setCtx(null)} />}
     </>

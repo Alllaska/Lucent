@@ -323,7 +323,7 @@ fn scan_app_paths(hive: HKEY, out: &mut Vec<Entry>, seen: &mut HashSet<String>) 
     }
 }
 
-fn shell_display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
+pub(crate) fn shell_display_name(item: &IShellItem, kind: SIGDN) -> Option<String> {
     unsafe {
         let p = item.GetDisplayName(kind).ok()?;
         let s = p.to_string().ok();

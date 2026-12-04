@@ -8,12 +8,13 @@
 // open windows by title, clipboard texts (only when the Clipboard widget is on the dock: it is what keeps
 // that history), Lock / Sleep / Restart / Shut down / New desktop, and « kill » lists apps that stopped
 // responding. Restart, Shut down and ending an app need a second Enter (the row turns red first).
-//   ↑ / ↓ select · Enter launches and dismisses · Esc / click outside closes.
+//   ↑ / ↓ select · Enter launches and dismisses · Ctrl+Shift+Enter runs an app as administrator · Esc / click outside closes.
 // 1x1: only the magnifying glass; a click (or the Windows key, `winKeySearch`) opens the flyout with the input.
 // With `winKeySearch` on, the main dock's widget asks the backend for the lone-Win hook while it is mounted.
 
-import { AppWindow, Calculator, ClipboardPaste, File, Folder, Globe, Layers, Lock, MoonStar, OctagonX, Pin, PinOff, Power, RotateCcw, Search, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { AppWindow, Calculator, ClipboardPaste, File, Folder, Globe, Layers, Lock, MoonStar, OctagonX, Pin, PinOff, Power, RotateCcw, Search, ShieldCheck, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { AppIcon } from "../components/AppIcon";
 import { ContextMenu } from "../components/ContextMenu";
 import { getHub } from "../engine/DataHub";
@@ -22,7 +23,7 @@ import { useI18n, type TranslationKey } from "../i18n";
 import { evaluate } from "../lib/calc";
 import { fold } from "../lib/smartSearch";
 import { useSettings } from "../lib/hooks";
-import { errorMessage, ipc, isExtraDock, subscribe, acquireWinKey } from "../lib/ipc";
+import { canElevate, errorMessage, ipc, isExtraDock, subscribe, acquireWinKey } from "../lib/ipc";
 import type { AppEntry, AppHit, ClipItem, HungApp, PathHit, WidgetProps } from "../types/lucent";
 
 type ActionId = "lock" | "sleep" | "restart" | "shutdown" | "new-desktop";
@@ -81,7 +82,10 @@ export function looksLikeUrl(q: string): boolean {
   return URL_RE.test(q) && !q.includes(" ");
 }
 
-export function SearchWidget({ span, preview }: WidgetProps) {
+/** Alt+Space on a dock with no Search widget: the same search, opened as a palette over the bar. */
+export type SearchPalette = { anchor: RefObject<HTMLElement | null>; onClose: () => void };
+
+export function SearchWidget({ span, preview, palette }: WidgetProps & { palette?: SearchPalette }) {
   const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<AppHit[]>([]);
@@ -99,25 +103,38 @@ export function SearchWidget({ span, preview }: WidgetProps) {
   /** Key of the row waiting for its confirming second Enter. */
   const [armed, setArmed] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
-  const compact = span === "1x1";
+  const isPalette = !!palette;
+  const compact = span === "1x1" || isPalette;
   /** 1x1: the flyout (with the input) is open. */
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(isPalette);
   const settings = useSettings();
   // The Lucent menu takes the Windows key when both are on.
   const winKey = settings?.winKeySearch === true && settings.winKeyMenu !== true;
 
-  useEffect(() => (preview || isExtraDock || !winKey ? undefined : acquireWinKey()), [preview, winKey]);
+  useEffect(() => (preview || isPalette || isExtraDock || !winKey ? undefined : acquireWinKey()), [preview, isPalette, winKey]);
   // Lone Windows key: take the keyboard (the backend already brought the dock to the front).
   useEffect(
     () =>
-      preview || isExtraDock
+      preview || isPalette || isExtraDock
         ? undefined
         : subscribe("winkey:press", () => {
             if (!winKey) return;
             if (compact) setExpanded(true);
             requestAnimationFrame(() => input.current?.focus());
           }),
-    [preview, compact, winKey],
+    [preview, isPalette, compact, winKey],
+  );
+  // Alt+Space (`searchHotkey`): the backend chose this dock (the cursor's screen) and already gave it the keyboard.
+  useEffect(
+    () =>
+      preview || isPalette
+        ? undefined
+        : subscribe("search:summon", (label) => {
+            if (label !== getCurrentWindow().label) return;
+            if (compact) setExpanded(true);
+            requestAnimationFrame(() => input.current?.focus());
+          }),
+    [preview, isPalette, compact],
   );
 
   const openPinMenu = (e: React.MouseEvent, hit: AppHit) => {
@@ -213,6 +230,7 @@ export function SearchWidget({ span, preview }: WidgetProps) {
     setCopied(false);
     setExpanded(false);
     input.current?.blur();
+    palette?.onClose();
   };
 
   const needsConfirm = (item: Item) => item.kind === "hung" || (item.kind === "action" && !!ACTIONS.find((a) => a.id === item.id)?.confirm);
@@ -264,7 +282,13 @@ export function SearchWidget({ span, preview }: WidgetProps) {
       setSelected((s) => (s + dir + items.length) % items.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      run(items[Math.min(selected, items.length - 1)]);
+      const item = items[Math.min(selected, items.length - 1)];
+      // Ctrl+Shift+Enter runs an app as administrator, as in Windows search.
+      if (e.ctrlKey && e.shiftKey && item?.kind === "app" && !preview && canElevate(item.hit.path)) {
+        ipc.launchAppAdmin(item.hit.path).then(dismiss, (err) => setError(errorMessage(err)));
+        return;
+      }
+      run(item);
     } else if (e.key === "Escape") {
       e.preventDefault();
       dismiss();
@@ -293,37 +317,40 @@ export function SearchWidget({ span, preview }: WidgetProps) {
 
   return (
     <>
-      <WidgetCard
-        span={span}
-        cardRef={card}
-        title={error ?? t("search.title")}
-        fit={compact ? "icon" : undefined}
-        onClick={() => (compact ? !preview && setExpanded((x) => !x) : input.current?.focus())}
-      >
-        <div className={`flex w-full min-w-0 items-center gap-2 ${compact ? "justify-center" : ""}`}>
-          <button
-            data-testid="search-open"
-            className="lb-icon-btn h-6 w-6 shrink-0"
-            onClick={(e) => {
-              e.stopPropagation();
-              if (compact) {
-                if (!preview) setExpanded((x) => !x);
-              } else if (q) run(items[selected]);
-              else input.current?.focus();
-            }}
-            aria-label={t("search.open")}
-          >
-            <Search size={15} className="lb-muted" />
-          </button>
-          {!compact && field}
-        </div>
-      </WidgetCard>
+      {!isPalette && (
+        <WidgetCard
+          span={span}
+          cardRef={card}
+          title={error ?? t("search.title")}
+          fit={compact ? "icon" : undefined}
+          onClick={() => (compact ? !preview && setExpanded((x) => !x) : input.current?.focus())}
+        >
+          <div className={`flex w-full min-w-0 items-center gap-2 ${compact ? "justify-center" : ""}`}>
+            <button
+              data-testid="search-open"
+              className="lb-icon-btn h-6 w-6 shrink-0"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (compact) {
+                  if (!preview) setExpanded((x) => !x);
+                } else if (q) run(items[selected]);
+                else input.current?.focus();
+              }}
+              aria-label={t("search.open")}
+            >
+              <Search size={15} className="lb-muted" />
+            </button>
+            {!compact && field}
+          </div>
+        </WidgetCard>
+      )}
       <Popover
-        anchor={card}
+        anchor={palette?.anchor ?? card}
         open={!preview && (compact ? expanded : open && !!q)}
         onClose={() => {
           setOpen(false);
           setExpanded(false);
+          palette?.onClose();
         }}
         width={380}
       >
@@ -459,6 +486,13 @@ export function SearchWidget({ span, preview }: WidgetProps) {
               preferUp={getHub().position === "bottom"}
               onClose={() => setCtx(null)}
               items={[
+                {
+                  id: "admin",
+                  label: t("apps.runAsAdmin"),
+                  icon: ShieldCheck,
+                  disabled: !canElevate(ctx.hit.path),
+                  onSelect: () => void ipc.launchAppAdmin(ctx.hit.path).then(dismiss, (e) => setError(errorMessage(e))),
+                },
                 ctx.pinned
                   ? { id: "unpin", label: t("apps.unpin"), icon: PinOff, onSelect: () => ipc.unpinApp(ctx.hit.path).catch((e) => setError(errorMessage(e))) }
                   : { id: "pin", label: t("apps.pin"), icon: Pin, onSelect: () => ipc.pinApp(ctx.hit.path, ctx.hit.name, ctx.hit.path).catch((e) => setError(errorMessage(e))) },

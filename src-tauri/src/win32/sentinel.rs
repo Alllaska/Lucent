@@ -5,8 +5,10 @@
 //! * WM_QUERYENDSESSION / WM_ENDSESSION (logoff / shutdown) -> restore taskbar
 //! * "TaskbarCreated" broadcast (Explorer restart) -> re-apply taskbar mode
 //! * EVENT_SYSTEM_FOREGROUND WinEvent hook -> last external foreground window
+//! * opt-in Alt+Space search hotkey (`searchHotkey`), registered and released on this thread
+//! * the work-area appbars of « Réserver l'espace » (appbar.rs), which need a thread that pumps messages
 
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU8, AtomicU32, Ordering};
 
 use once_cell::sync::OnceCell;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
@@ -14,7 +16,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey,
+    MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, MOD_SHIFT, RegisterHotKey, UnregisterHotKey, VK_SPACE,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, EVENT_SYSTEM_FOREGROUND, GetMessageW,
@@ -22,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINEVENT_SKIPOWNPROCESS, WM_ENDSESSION, WM_HOTKEY, WM_QUERYENDSESSION, WNDCLASSW,
     WM_CLOSE, WS_EX_TOOLWINDOW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP, LWA_ALPHA,
     SetLayeredWindowAttributes, ShowWindow, SW_SHOWNOACTIVATE, DestroyWindow, PostThreadMessageW, WM_QUIT, WM_DEVICECHANGE,
-    DEVICE_NOTIFY_WINDOW_HANDLE, PBT_POWERSETTINGCHANGE, WM_POWERBROADCAST,
+    DEVICE_NOTIFY_WINDOW_HANDLE, PBT_POWERSETTINGCHANGE, WM_POWERBROADCAST, PostMessageW, SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_APP,
 };
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::System::Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification, UnregisterPowerSettingNotification};
@@ -37,6 +39,11 @@ use windows::core::w;
 use super::taskbar;
 
 pub const HOTKEY_RESTORE_ID: i32 = 0x4C42; // "LB"
+pub const HOTKEY_SEARCH_ID: i32 = 0x4C53; // "LS"
+/// Apply the wanted appbars (`appbar::sync`) on this thread.
+const WM_APP_APPBARS: u32 = WM_APP + 0x30;
+/// Register (wParam 1) or release (0) Alt+Space on this thread: a hotkey belongs to the thread of its window.
+const WM_APP_SEARCH_HOTKEY: u32 = WM_APP + 0x32;
 
 #[derive(Debug, Clone, Copy)]
 pub enum SentinelEvent {
@@ -50,6 +57,8 @@ pub enum SentinelEvent {
     /// The laptop panel's brightness changed outside Lucent (Fn keys, Windows' slider), in percent.
     BrightnessChanged(u32),
     ForegroundChanged(isize),
+    /// Alt+Space (`searchHotkey`): open Lucent search.
+    SearchHotkey,
 }
 
 type Callback = Box<dyn Fn(SentinelEvent) + Send + Sync>;
@@ -59,6 +68,55 @@ static TASKBAR_CREATED_MSG: AtomicU32 = AtomicU32::new(0);
 static LAST_EXTERNAL_FOREGROUND: AtomicIsize = AtomicIsize::new(0);
 /// Sentinel thread id (0 = not running), for `stop`.
 static THREAD_ID: AtomicU32 = AtomicU32::new(0);
+/// The sentinel window (0 = not running yet), for messages from other threads.
+static HWND_SENTINEL: AtomicIsize = AtomicIsize::new(0);
+/// `searchHotkey` as last set, applied by the sentinel once it runs.
+static SEARCH_WANTED: AtomicBool = AtomicBool::new(false);
+/// 0 off, 1 registered, 2 another program holds Alt+Space (PowerToys Run, a launcher).
+static SEARCH_STATE: AtomicU8 = AtomicU8::new(0);
+
+/// Let the sentinel thread apply the wanted appbars (no-op until it runs; it syncs once at start).
+pub fn post_appbar_sync() {
+    let hwnd = HWND_SENTINEL.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        unsafe {
+            let _ = PostMessageW(Some(HWND(hwnd as *mut core::ffi::c_void)), WM_APP_APPBARS, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Register or release Alt+Space now (waits up to a second for the sentinel thread). See `search_hotkey_status`.
+pub fn set_search_hotkey(on: bool) {
+    SEARCH_WANTED.store(on, Ordering::SeqCst);
+    let hwnd = HWND_SENTINEL.load(Ordering::SeqCst);
+    if hwnd != 0 {
+        unsafe {
+            let _ = SendMessageTimeoutW(HWND(hwnd as *mut core::ffi::c_void), WM_APP_SEARCH_HOTKEY, WPARAM(on as usize), LPARAM(0), SMTO_ABORTIFHUNG, 1000, None);
+        }
+    }
+}
+
+/// "off" | "on" | "taken" (another program registered Alt+Space first).
+pub fn search_hotkey_status() -> &'static str {
+    match SEARCH_STATE.load(Ordering::SeqCst) {
+        1 => "on",
+        2 => "taken",
+        _ => "off",
+    }
+}
+
+/// Sentinel thread: (re-)register Alt+Space, or release it. NOREPEAT: holding the keys opens search once.
+fn apply_search_hotkey(hwnd: HWND, on: bool) {
+    unsafe {
+        let _ = UnregisterHotKey(Some(hwnd), HOTKEY_SEARCH_ID);
+    }
+    let state = match on {
+        false => 0,
+        true if unsafe { RegisterHotKey(Some(hwnd), HOTKEY_SEARCH_ID, MOD_ALT | MOD_NOREPEAT, VK_SPACE.0 as u32) }.is_ok() => 1,
+        true => 2,
+    };
+    SEARCH_STATE.store(state, Ordering::SeqCst);
+}
 
 /// Last foreground window that does not belong to lucent.
 pub fn last_external_foreground() -> isize {
@@ -76,6 +134,18 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_HOTKEY if wparam.0 as i32 == HOTKEY_RESTORE_ID => {
             taskbar::restore();
             dispatch(SentinelEvent::EmergencyRestore);
+            LRESULT(0)
+        }
+        WM_HOTKEY if wparam.0 as i32 == HOTKEY_SEARCH_ID => {
+            dispatch(SentinelEvent::SearchHotkey);
+            LRESULT(0)
+        }
+        WM_APP_APPBARS => {
+            super::appbar::sync();
+            LRESULT(0)
+        }
+        WM_APP_SEARCH_HOTKEY => {
+            apply_search_hotkey(hwnd, wparam.0 != 0);
             LRESULT(0)
         }
         WM_QUERYENDSESSION => {
@@ -209,6 +279,10 @@ pub fn start(callback: Callback) {
                 WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
             );
             THREAD_ID.store(GetCurrentThreadId(), Ordering::SeqCst);
+            HWND_SENTINEL.store(hwnd.0 as isize, Ordering::SeqCst);
+            // Whatever was asked before this thread ran: Alt+Space and the reserved bands.
+            apply_search_hotkey(hwnd, SEARCH_WANTED.load(Ordering::SeqCst));
+            super::appbar::sync();
             // Laptop panel brightness pushed by Windows (Fn keys): no polling. Desktops never send it.
             let brightness_note = RegisterPowerSettingNotification(HANDLE(hwnd.0), &brightness::VIDEO_CURRENT_BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE).ok();
 
@@ -224,7 +298,9 @@ pub fn start(callback: Callback) {
             if !hook.is_invalid() {
                 let _ = UnhookWinEvent(hook);
             }
+            HWND_SENTINEL.store(0, Ordering::SeqCst);
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_RESTORE_ID);
+            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_SEARCH_ID);
             let _ = DestroyWindow(hwnd);
         })
         .expect("spawn sentinel thread");

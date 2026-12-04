@@ -328,16 +328,22 @@ fn send(keys: &[(u16, u16, bool, bool)]) {
     }
 }
 
-/// Off the hook thread, after a lone Win press-and-release that Windows never saw: the dock takes the foreground
-/// (an unassigned key tap first: Windows lets the sender of the last input do that) and its menu toggles.
-fn open_search() {
+/// Give `hwnd` the keyboard: an unassigned key tap first (Windows lets the sender of the last input take the
+/// foreground), then SetForegroundWindow. The lone Win key and Alt+Space use it for the dock.
+pub fn take_foreground(hwnd: HWND) {
     use windows::Win32::UI::WindowsAndMessaging::SetForegroundWindow;
     send(&[(VK_MASK, 0, false, false), (VK_MASK, 0, true, false)]);
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
+/// Off the hook thread, after a lone Win press-and-release that Windows never saw: the dock takes the foreground
+/// and its menu toggles.
+fn open_search() {
     let dock = DOCK.load(Ordering::SeqCst);
     if dock != 0 {
-        unsafe {
-            let _ = SetForegroundWindow(HWND(dock as *mut core::ffi::c_void));
-        }
+        take_foreground(HWND(dock as *mut core::ffi::c_void));
     }
     if let Some(app) = APP.get() {
         let _ = app.emit("winkey:press", ());

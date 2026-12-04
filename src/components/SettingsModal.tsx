@@ -90,6 +90,8 @@ const TABS = NAV.flatMap((g) => g.items);
 const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: TranslationKey }> = [
   { tab: "general", label: "settings.position" },
   { tab: "general", label: "settings.visibility", hint: "settings.autoHideDockHint" },
+  { tab: "general", label: "settings.windowOverlap", hint: "settings.windowOverlapHint" },
+  { tab: "general", label: "settings.dockOffset", hint: "settings.dockOffsetHint" },
   { tab: "general", label: "settings.allMonitors", hint: "settings.allMonitorsHint" },
   { tab: "general", label: "settings.hideFullscreen", hint: "settings.hideFullscreenHint" },
   { tab: "general", label: "settings.macosWindowAnimation", hint: "settings.macosWindowAnimationHint" },
@@ -98,8 +100,10 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "general", label: "settings.ecoMode", hint: "settings.ecoModeHint" },
   { tab: "general", label: "settings.winKeyMenu", hint: "settings.winKeyMenuHint" },
   { tab: "general", label: "settings.winKeySearch", hint: "settings.winKeySearchHint" },
+  { tab: "general", label: "settings.searchHotkey", hint: "settings.searchHotkeyHint" },
   { tab: "widgets", label: "settings.addWidgets", hint: "settings.addWidgetsDesc" },
   { tab: "general", label: "settings.language" },
+  { tab: "general", label: "settings.timeFormat", hint: "settings.timeFormatHint" },
   { tab: "general", label: "settings.supportLabel", hint: "settings.supportHint" },
   { tab: "appearance", label: "settings.glassStyle" },
   { tab: "appearance", label: "settings.surface" },
@@ -340,6 +344,53 @@ function RadialDial(props: { label: string; value: number; min: number; max: num
 
 // ---------------------------------------------------------------- tabs
 
+/** « Distance du bord »: saved on release only, each value moves the dock windows (and a reserved work area). */
+function DockOffset({ value }: { value: number }) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => draft !== value && update((x) => ({ ...x, dockOffset: draft }));
+  return (
+    <div data-setting={t("settings.dockOffset")} className="flex flex-col gap-1 border-0 border-t border-solid py-2.5" style={{ borderColor: "var(--g-hair)" }}>
+      <div className="flex items-baseline gap-2 text-[12.5px]">
+        <span className="flex-1">{t("settings.dockOffset")}</span>
+        <span className="text-[12px] font-semibold tabular-nums">{draft} px</span>
+      </div>
+      <input
+        type="range"
+        min={0}
+        max={48}
+        step={1}
+        value={draft}
+        aria-label={t("settings.dockOffset")}
+        aria-valuetext={`${draft} px`}
+        onChange={(e) => setDraft(Number(e.target.value))}
+        onPointerUp={commit}
+        onKeyUp={commit}
+        onBlur={commit}
+        style={{ accentColor: "var(--set-accent)" }}
+      />
+      <p className="m-0 text-[11px] lb-muted">{t("settings.dockOffsetHint")}</p>
+    </div>
+  );
+}
+
+/** Alt+Space search, with a warning when another app (PowerToys Run…) already owns the shortcut. */
+function SearchHotkeyRow({ on }: { on: boolean }) {
+  const { t } = useI18n();
+  const [taken, setTaken] = useState(false);
+  // `on` changes once the backend saved the settings, which also (un)registered the hotkey.
+  useEffect(() => {
+    if (!on) return setTaken(false);
+    void ipc.searchHotkeyStatus().then((status) => setTaken(status === "taken")).catch(() => setTaken(false));
+  }, [on]);
+  return (
+    <Row label={t("settings.searchHotkey")} hint={taken ? t("settings.searchHotkeyTaken") : t("settings.searchHotkeyHint")}>
+      <Toggle label={t("settings.searchHotkey")} checked={on} onChange={(v) => update((x) => ({ ...x, searchHotkey: v }))} />
+    </Row>
+  );
+}
+
 function GeneralTab({ s }: { s: Settings }) {
   const { t, lang } = useI18n();
   const taskbarOptions: Array<{ value: TaskbarMode; label: string }> = [
@@ -369,9 +420,21 @@ function GeneralTab({ s }: { s: Settings }) {
               { value: "always", label: t("settings.alwaysVisible") },
               { value: "auto", label: t("settings.autoHideShort") },
             ]}
-            onChange={(v) => update((x) => ({ ...x, autoHideDock: v === "auto" }))}
+            // Auto-hide and a reserved band exclude each other: the band would stay empty while the dock is away.
+            onChange={(v) => update((x) => ({ ...x, autoHideDock: v === "auto", windowOverlap: v === "auto" ? "float" : x.windowOverlap }))}
           />
         </Row>
+        <Row label={t("settings.windowOverlap")} hint={t("settings.windowOverlapHint")}>
+          <Segmented
+            value={s.windowOverlap === "reserve" && !s.autoHideDock ? "reserve" : "float"}
+            options={[
+              { value: "float", label: t("settings.overlapFloat") },
+              { value: "reserve", label: t("settings.overlapReserve") },
+            ]}
+            onChange={(v) => update((x) => ({ ...x, windowOverlap: v, autoHideDock: v === "reserve" ? false : x.autoHideDock }))}
+          />
+        </Row>
+        <DockOffset value={s.dockOffset ?? 10} />
         <Row label={t("settings.allMonitors")} hint={t("settings.allMonitorsHint")}>
           <Toggle label={t("settings.allMonitors")} checked={s.dockAllMonitors ?? true} onChange={(v) => update((x) => ({ ...x, dockAllMonitors: v }))} />
         </Row>
@@ -420,6 +483,7 @@ function GeneralTab({ s }: { s: Settings }) {
         <Row label={t("settings.winKeySearch")} hint={t("settings.winKeySearchHint")}>
           <Toggle label={t("settings.winKeySearch")} checked={s.winKeySearch === true} onChange={(v) => update((x) => ({ ...x, winKeySearch: v, winKeyMenu: v ? false : x.winKeyMenu }))} />
         </Row>
+        <SearchHotkeyRow on={s.searchHotkey === true} />
       </Section>
       <Section span={1} title={t("settings.taskbar")} description={t("settings.taskbarDesc")}>
         <div className="pt-1">
@@ -443,6 +507,20 @@ function GeneralTab({ s }: { s: Settings }) {
               <option key={l.id} value={l.id} lang={l.id}>{l.label}</option>
             ))}
           </select>
+        </div>
+        {/* Stacked: the language card is one column wide, a side-by-side row would squeeze the three choices. */}
+        <div data-setting={t("settings.timeFormat")} className="mt-2 flex flex-col gap-1.5 border-0 border-t border-solid pt-2.5" style={{ borderColor: "var(--g-hair)" }}>
+          <span className="text-[12.5px]">{t("settings.timeFormat")}</span>
+          <Segmented
+            value={s.timeFormat ?? "auto"}
+            options={[
+              { value: "auto", label: t("settings.timeAuto") },
+              { value: "12h", label: t("settings.time12") },
+              { value: "24h", label: t("settings.time24") },
+            ]}
+            onChange={(v) => update((x) => ({ ...x, timeFormat: v }))}
+          />
+          <p className="m-0 text-[11px] lb-muted">{t("settings.timeFormatHint")}</p>
         </div>
       </Section>
       <Section title={t("settings.support")}>

@@ -167,6 +167,9 @@ impl Default for PrayerConfig {
 
 /// Default « Clair ↔ Givré » level: clear enough for the desktop to read through the glass.
 pub const DEFAULT_FROST_LEVEL: f64 = 0.2;
+/// The dock's distance from its screen edge until the user moves it (`window_manager::EDGE_MARGIN`).
+pub const DEFAULT_DOCK_OFFSET: f64 = 10.0;
+pub const MAX_DOCK_OFFSET: f64 = 48.0;
 
 /// Current settings document revision.
 pub const SCHEMA: u32 = 8;
@@ -234,6 +237,15 @@ pub struct Settings {
     pub win_key_search: bool,
     /// A lone Windows key press opens Lucent's Start menu instead of Windows' (on by default, Windows Start stays one more press away; wins over search).
     pub win_key_menu: bool,
+    /// Alt+Space opens Lucent search (off by default: it is Windows' window menu and PowerToys Run's shortcut).
+    pub search_hotkey: bool,
+    /// "float": windows go under the dock (full-height work area); "reserve": the dock's band is taken off the
+    /// work area so maximized windows stop above it (only while the dock does not auto-hide).
+    pub window_overlap: String,
+    /// Distance between the dock and its screen edge, logical px (0 .. 48).
+    pub dock_offset: f64,
+    /// Clock format: "auto" (the language decides) | "12h" | "24h" (any language).
+    pub time_format: String,
     /// The dock's Start button picture: a `storage::media` file name (GIF / PNG / JPG / WebP in `widget_media`),
     /// `None` = the default mark.
     pub start_button_image_path: Option<String>,
@@ -298,6 +310,10 @@ impl Default for Settings {
             app_volume_step: 5,
             win_key_search: false,
             win_key_menu: true, // on by default (also for WinGlass users, whose settings never had the key)
+            search_hotkey: false,
+            window_overlap: "float".into(),
+            dock_offset: DEFAULT_DOCK_OFFSET,
+            time_format: "auto".into(),
             start_button_image_path: None,
             start_button_width: 1.0,
             start_button_fit: "cover".into(),
@@ -384,6 +400,13 @@ impl Settings {
         settings.glass_frost_level = if settings.glass_frost_level.is_finite() { settings.glass_frost_level.clamp(0.0, 1.0) } else { DEFAULT_FROST_LEVEL };
         settings.dock_radius = if settings.dock_radius.is_finite() { settings.dock_radius.clamp(8.0, 34.0) } else { 22.0 };
         settings.glass_refraction = if settings.glass_refraction.is_finite() { settings.glass_refraction.clamp(0.5, 2.0) } else { 1.0 };
+        settings.dock_offset = if settings.dock_offset.is_finite() { settings.dock_offset.clamp(0.0, MAX_DOCK_OFFSET) } else { DEFAULT_DOCK_OFFSET };
+        if !matches!(settings.time_format.as_str(), "12h" | "24h") {
+            settings.time_format = "auto".into();
+        }
+        if settings.window_overlap != "reserve" {
+            settings.window_overlap = "float".into();
+        }
         // Only a file this app stored itself (never a path) is shown as the Start button.
         settings.start_button_image_path.take_if(|name| !crate::storage::media::valid_name(name));
         if settings.start_button_fit != "contain" {
@@ -405,6 +428,11 @@ impl Settings {
     /// The liquid-glass backdrop is captured only while the bar itself is drawn: Mode Clear removes it.
     pub fn uses_glass_capture(&self) -> bool {
         matches!(self.theme.as_str(), "liquid-glass" | "matte-glass") && !self.clear_mode
+    }
+
+    /// The dock's band comes off the work area: « Réserver l'espace » with a dock that stays on screen.
+    pub fn reserves_space(&self) -> bool {
+        self.window_overlap == "reserve" && !self.auto_hide_dock
     }
 
     /// Dock bar height in logical pixels for the size preset.
@@ -435,6 +463,24 @@ mod tests {
         assert_eq!(s.start_button_fit, "cover");
         let d = Settings::default();
         assert_eq!((d.start_button_image_path, d.start_button_width, d.start_button_fit.as_str()), (None, 1.0, "cover"));
+    }
+
+    #[test]
+    fn dock_offset_and_overlap_are_clamped_and_reserve_needs_a_dock_that_stays() {
+        let d = Settings::default();
+        assert_eq!((d.dock_offset, d.window_overlap.as_str(), d.search_hotkey), (10.0, "float", false));
+        let (s, _) = Settings::parse(r#"{"schema":8,"dockOffset":99,"windowOverlap":"half","autoHideDock":false}"#);
+        assert_eq!((s.dock_offset, s.window_overlap.as_str()), (48.0, "float"));
+        assert!(!s.reserves_space());
+        let (s, _) = Settings::parse(r#"{"schema":8,"dockOffset":-3,"windowOverlap":"reserve","autoHideDock":false}"#);
+        assert_eq!(s.dock_offset, 0.0);
+        assert!(s.reserves_space());
+        let (s, _) = Settings::parse(r#"{"schema":8,"windowOverlap":"reserve","autoHideDock":true}"#);
+        assert!(!s.reserves_space(), "an auto-hiding dock never keeps a band of the screen");
+        let (s, _) = Settings::parse(r#"{"schema":8,"timeFormat":"24h"}"#);
+        assert_eq!(s.time_format, "24h");
+        let (s, _) = Settings::parse(r#"{"schema":8,"timeFormat":"25h"}"#);
+        assert_eq!((s.time_format.as_str(), d.time_format.as_str()), ("auto", "auto"));
     }
 
     #[test]

@@ -6,8 +6,12 @@
 
 use std::time::Duration;
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::UpdaterExt;
+
+use crate::AppState;
+use crate::win32::taskbar::{self, TaskbarMode};
+use crate::win32::window_manager;
 
 const FIRST_CHECK: Duration = Duration::from_secs(10);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
@@ -30,7 +34,15 @@ pub fn start(app: AppHandle) {
 async fn check(app: &AppHandle) -> tauri_plugin_updater::Result<()> {
     let Some(update) = app.updater()?.check().await? else { return Ok(()) };
     crate::win32::exit_log(&format!("update: installing {}", update.version));
-    update
-        .download_and_install(|_, _| {}, || crate::win32::taskbar::restore_for_exit())
-        .await
+    let result = update.download_and_install(|_, _| {}, || crate::win32::taskbar::restore_for_exit()).await;
+    if result.is_err() && taskbar::quitting() {
+        // The installer never took over (an antivirus blocked it, the download was refused...) and Lucent keeps
+        // running: hand the taskbar back to the user's mode instead of leaving Windows' bar out next to the dock,
+        // unable to hide it again until the next start (#13).
+        taskbar::cancel_quit();
+        let mode = app.state::<AppState>().settings.read().taskbar_mode.clone();
+        taskbar::apply(TaskbarMode::parse(&mode));
+        window_manager::layout_windows(app);
+    }
+    result
 }

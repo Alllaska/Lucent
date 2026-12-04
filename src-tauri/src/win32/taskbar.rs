@@ -170,7 +170,10 @@ pub fn repair_from_persisted() -> bool {
         Some(previous) => {
             show_all();
             change_state(previous, true);
-            clear_persisted();
+            // Explorer already gone (shutdown): it never got the state, the next launch's `init` applies it.
+            if shell_running() {
+                clear_persisted();
+            }
             true
         }
         None => false,
@@ -264,18 +267,41 @@ pub fn restore_for_exit() {
     restore();
 }
 
-/// Unconditional, idempotent restoration of the native taskbar.
+/// Lucent is exiting: nothing may hide the taskbar or reserve screen space again.
+pub fn quitting() -> bool {
+    QUITTING.load(Ordering::SeqCst)
+}
+
+/// The exit was called off (an update whose installer never started): `apply` works again.
+pub fn cancel_quit() {
+    QUITTING.store(false, Ordering::SeqCst);
+}
+
+/// Unconditional, idempotent restoration of the native taskbar (and of the full work area: « Réserver l'espace »).
 pub fn restore() {
+    super::appbar::release_all();
     show_all();
+    let mut applied = true;
     if MODIFIED.swap(false, Ordering::SeqCst) {
         let original = ORIGINAL_STATE.load(Ordering::SeqCst);
         // Only when it differs: a needless ABM_SETSTATE still makes Explorer re-flow the desktop icons.
         if original != u32::MAX && get_state() & ABS_AUTOHIDE != original & ABS_AUTOHIDE {
             set_state(original);
         }
+        // No shell to take it (Explorer already closed at shutdown, or crashed): it keeps auto-hide on and the next
+        // launch would read "on" as the user's own setting, so Windows' « Automatically hide the taskbar » came back
+        // on after every restart (#19). The file stays and the next launch's `init` restores the real original.
+        applied = shell_running();
     }
     CURRENT_MODE.store(0, Ordering::SeqCst);
-    clear_persisted();
+    if applied {
+        clear_persisted();
+    }
+}
+
+/// Explorer's taskbar exists: an ABM_SETSTATE sent now reaches the shell.
+fn shell_running() -> bool {
+    !find_taskbars().is_empty()
 }
 
 #[cfg(test)]

@@ -58,6 +58,8 @@ fn emergency_restore(app: &AppHandle) {
         settings.taskbar_mode = "native".into();
         settings.position = "bottom".into();
         settings.monitor = None;
+        // `taskbar::restore` gave the whole work area back: keep it that way.
+        settings.window_overlap = "float".into();
         let _ = settings.save(&state.db);
     }
     let settings = state.settings.read().clone();
@@ -291,12 +293,16 @@ pub fn run() {
             commands::end_hung_app,
             commands::launch_app_admin,
             commands::app_recent_files,
+            commands::browser_profiles,
+            commands::launch_browser_profile,
             commands::shelf_list,
             commands::shelf_add,
             commands::shelf_remove,
             commands::shelf_open,
             commands::shelf_copy,
             commands::export_recipe,
+            commands::search_hotkey_status,
+            commands::launch_new_window,
         ])
         .on_window_event(|window, event| match event {
             WindowEvent::CloseRequested { api, .. } => {
@@ -323,6 +329,9 @@ pub fn run() {
             let settings = handle.state::<AppState>().settings.read().clone();
 
             taskbar::apply(TaskbarMode::parse(&settings.taskbar_mode));
+            // A Lucent killed before its guardian ran may have left its reserved bands behind.
+            win32::appbar::repair_from_persisted();
+            win32::sentinel::set_search_hotkey(settings.search_hotkey);
 
             window_manager::layout_windows(&handle);
             // The toast window is created by the first toast (`window_manager::push_toast`).
@@ -346,7 +355,14 @@ pub fn run() {
                     taskbar::restore();
                 }
                 SentinelEvent::CloseRequested => restore_and_quit(&sentinel_handle, "WM_CLOSE on the sentinel (graceful taskkill)"),
-                SentinelEvent::TaskbarRecreated => taskbar::reapply(),
+                SentinelEvent::TaskbarRecreated => {
+                    taskbar::reapply();
+                    win32::appbar::explorer_restarted();
+                }
+                SentinelEvent::SearchHotkey => {
+                    let h = sentinel_handle.clone();
+                    std::thread::spawn(move || window_manager::summon_search(&h));
+                }
                 SentinelEvent::DevicesChanged => {
                     let _ = window_manager::emit_to_docks(&sentinel_handle, "usb:changed", ());
                 }

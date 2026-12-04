@@ -376,9 +376,13 @@ export function attachMagnifier(pill: HTMLElement, opts: MagnifierOptions): () =
     const r = pill.getBoundingClientRect();
     cursorX = e.clientX;
     cursorY = e.clientY;
-    const within = vertical
-      ? cursorY >= r.top && cursorY <= r.bottom && cursorX >= r.left - MAG_HEADROOM && cursorX <= r.right + MAG_HEADROOM
-      : cursorX >= r.left && cursorX <= r.right && cursorY >= r.top - MAG_HEADROOM && cursorY <= r.bottom + MAG_HEADROOM;
+    // Headroom only toward the screen centre, like the dock's hit region: the strip between the pill and the
+    // screen edge belongs to the app below (a video player's controls).
+    const edge = opts.edge();
+    const within =
+      edge === "left" || edge === "right"
+        ? cursorY >= r.top && cursorY <= r.bottom && cursorX >= r.left - (edge === "right" ? MAG_HEADROOM : 0) && cursorX <= r.right + (edge === "left" ? MAG_HEADROOM : 0)
+        : cursorX >= r.left && cursorX <= r.right && cursorY >= r.top - (edge === "bottom" ? MAG_HEADROOM : 0) && cursorY <= r.bottom + (edge === "top" ? MAG_HEADROOM : 0);
     if (within && !inside) {
       inside = true;
       // Fresh geometry when entering from rest (widgets may have moved).

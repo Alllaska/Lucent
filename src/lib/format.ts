@@ -75,8 +75,20 @@ export function formatClock(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`;
 }
 
-/** "16:00" (fr) / "4:00 PM" (en) / "16:00" (de) / "4:00 م" (ar): each language's own clock. */
+/** Settings › Général « Horloge »: "auto" follows the language, "12h" / "24h" force it in any language (#14). */
+export type TimeFormat = "auto" | "12h" | "24h";
+let timeFormat: TimeFormat = "auto";
+
+export function setTimeFormat(format: TimeFormat | undefined): void {
+  timeFormat = format === "12h" || format === "24h" ? format : "auto";
+}
+
+/** "16:00" (fr) / "4:00 PM" (en) / "16:00" (de) / "4:00 م" (ar): each language's own clock, unless the user picked one. */
 export function formatTime(date: Date, timeZone?: string): string {
+  if (timeFormat !== "auto") {
+    const h24 = timeFormat === "24h";
+    return date.toLocaleTimeString(getLocale(), { hour: h24 ? "2-digit" : "numeric", minute: "2-digit", hourCycle: h24 ? "h23" : "h12", timeZone });
+  }
   return getLang() === "fr"
     ? date.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", hour12: false, timeZone })
     : date.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit", timeZone });
@@ -89,6 +101,8 @@ export function formatTimeSeconds(date: Date): string {
 
 /** Hour tick for the weather strip: "16h" (fr) / "4pm" (en) */
 export function formatHour(date: Date): string {
+  if (timeFormat === "24h") return `${date.getHours()}h`;
+  if (timeFormat === "12h") return date.toLocaleTimeString("en-US", { hour: "numeric" }).replace(" ", "").toLowerCase();
   return getLang() === "fr"
     ? `${date.getHours()}h`
     : date.toLocaleTimeString("en-US", { hour: "numeric" }).replace(" ", "").toLowerCase();

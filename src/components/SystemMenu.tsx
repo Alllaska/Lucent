@@ -34,6 +34,7 @@ import {
   RotateCcw,
   Search,
   Settings,
+  ShieldCheck,
   SlidersHorizontal,
   User,
   Wifi,
@@ -49,7 +50,7 @@ import { PanelBackdrop, type BackdropState } from "./PanelBackdrop";
 import { Popover, openSettings } from "./ui";
 import { useI18n } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
-import { acquireWinKey, errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
+import { acquireWinKey, canElevate, errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
 import { useRadios } from "../widgets/SystemWidgets";
 import { EXTENSIONS, StillFrame, mayAnimate } from "../widgets/MediaFrameWidget";
 import { useHub } from "../engine/DataHub";
@@ -110,7 +111,7 @@ export function BrandGlyph() {
 }
 
 /** One app in the « Épinglé » grid / search results: icon over a two-line-max name, like Start. */
-function AppCell({ name, iconKey, onClick, active, testId }: { name: string; iconKey: string; onClick: () => void; active?: boolean; testId: string }) {
+function AppCell({ name, iconKey, onClick, onContextMenu, active, testId }: { name: string; iconKey: string; onClick: (e: React.MouseEvent) => void; onContextMenu: (e: React.MouseEvent) => void; active?: boolean; testId: string }) {
   return (
     <button
       data-testid={testId}
@@ -119,6 +120,7 @@ function AppCell({ name, iconKey, onClick, active, testId }: { name: string; ico
       className="lb-row lb-focus flex min-w-0 flex-col items-center gap-1.5 border-none bg-transparent px-1 pb-1.5 pt-2.5"
       style={{ borderRadius: INNER, color: "var(--lb-text)" }}
       onClick={onClick}
+      onContextMenu={onContextMenu}
     >
       <AppIcon iconKey={iconKey} size={30} />
       <span className="line-clamp-2 w-full text-center text-[11px] leading-tight">{name}</span>
@@ -474,6 +476,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
   const [results, setResults] = useState<AppHit[]>([]);
   const [pinned, setPinned] = useState<{ name: string; path: string; iconKey: string }[]>([]);
   const [userName, setUserName] = useState("");
+  const [cellMenu, setCellMenu] = useState<{ x: number; y: number; path: string } | null>(null);
   const firstRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -593,11 +596,20 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
     );
   }
 
-  const launch = (path: string) => {
+  /** `admin`: Ctrl+Shift+click / Ctrl+Shift+Enter or the right-click menu, as on Start. */
+  const launch = (path: string, admin = false) => {
     onClose();
-    ipc.launchApp(path).catch((err) => void ipc.pushToast({ id: `launch-${path}`, kind: "system", title: t("sysmenu.failed", { action: path }), subtitle: errorMessage(err) }));
+    (admin && canElevate(path) ? ipc.launchAppAdmin(path) : ipc.launchApp(path)).catch((err) => void ipc.pushToast({ id: `launch-${path}`, kind: "system", title: t("sysmenu.failed", { action: path }), subtitle: errorMessage(err) }));
   };
   const hits = query.trim() ? results : null;
+  const cellProps = (path: string) => ({
+    onClick: (e: React.MouseEvent) => launch(path, e.ctrlKey && e.shiftKey),
+    onContextMenu: (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setCellMenu({ x: e.clientX, y: e.clientY, path });
+    },
+  });
 
   return (
     <div role="dialog" aria-label={t("sysmenu.title")} data-testid="system-menu" className="relative">
@@ -615,7 +627,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
           style={{ color: "var(--lb-text)" }}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && hits?.[0]) launch(hits[0].path);
+            if (e.key === "Enter" && hits?.[0]) launch(hits[0].path, e.ctrlKey && e.shiftKey);
             if (e.key === "Escape" && query) {
               e.preventDefault();
               e.stopPropagation();
@@ -630,12 +642,21 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
       </div>
       <div className="grid min-h-[150px] grid-cols-6 content-start gap-1" role="list">
         {hits
-          ? hits.slice(0, PINNED_MAX).map((hit, i) => <AppCell key={hit.path} testId="sysmenu-hit" name={hit.name} iconKey={hit.path} active={i === 0} onClick={() => launch(hit.path)} />)
-          : pinned.map((app) => <AppCell key={app.path} testId="sysmenu-pin" name={app.name} iconKey={app.iconKey} onClick={() => launch(app.path)} />)}
+          ? hits.slice(0, PINNED_MAX).map((hit, i) => <AppCell key={hit.path} testId="sysmenu-hit" name={hit.name} iconKey={hit.path} active={i === 0} {...cellProps(hit.path)} />)
+          : pinned.map((app) => <AppCell key={app.path} testId="sysmenu-pin" name={app.name} iconKey={app.iconKey} {...cellProps(app.path)} />)}
         {(hits ? hits.length === 0 : pinned.length === 0) && (
           <div className="col-span-6 px-2 py-6 text-center text-[12px] lb-muted">{hits ? t("search.noResults") : t("sysmenu.noPins")}</div>
         )}
       </div>
+      {cellMenu && (
+        <ContextMenu
+          x={cellMenu.x}
+          y={cellMenu.y}
+          preferUp={false}
+          onClose={() => setCellMenu(null)}
+          items={[{ id: "admin", label: t("apps.runAsAdmin"), icon: ShieldCheck, disabled: !canElevate(cellMenu.path), onSelect: () => launch(cellMenu.path, true) }]}
+        />
+      )}
 
       {/* Options, each with the liquid glass switch (two columns, so the menu still fits above the dock). */}
       <div className="mt-2 grid grid-cols-2 gap-1.5" role="group" aria-label={t("sysmenu.appearance")}>

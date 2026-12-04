@@ -145,6 +145,14 @@ export interface Settings {
   winKeySearch: boolean;
   /** A lone Windows key press opens Lucent's Start menu instead of Windows' (wins over `winKeySearch`). */
   winKeyMenu: boolean;
+  /** Alt+Space opens Lucent search (off by default: Windows' window menu and PowerToys Run use it). */
+  searchHotkey: boolean;
+  /** "float": windows go under the dock; "reserve": maximized windows stop above it (never with auto-hide). */
+  windowOverlap: "float" | "reserve";
+  /** Distance between the dock and its screen edge, logical px (0..48). */
+  dockOffset: number;
+  /** Clock format: "auto" follows the language, "12h" / "24h" in any language. */
+  timeFormat: "auto" | "12h" | "24h";
   /** Start button picture: a stored media file name (wgmedia://), null = the default mark. */
   startButtonImagePath: string | null;
   /** Start button width in square tiles (1..4), dragged from its edge. */
@@ -436,6 +444,8 @@ export interface AppEntry {
   exePath: string | null;
   iconKey: string;
   pinnedPath: string | null;
+  /** What Open / New window / Pin launch: the pin, the exe, or a web app's Start entry. */
+  launchPath: string | null;
   windows: AppWindow[];
   isActive: boolean;
 }
@@ -588,6 +598,12 @@ export interface RecentItem {
   name: string;
   isDir: boolean;
   openedAt: number;
+}
+
+/** A Chromium browser profile (`browser_profiles`): `dir` is its folder under « User Data ». */
+export interface BrowserProfile {
+  dir: string;
+  name: string;
 }
 
 /** Sunrise / sunset (`sun_times`), Unix ms; null in polar night / midnight sun. */
