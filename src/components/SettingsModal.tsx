@@ -1462,7 +1462,7 @@ function AdvancedTab({ s }: { s: Settings }) {
 
 /** Case- and accent-insensitive ("apparence" finds "Apparence", "meteo" finds "Météo"). */
 const APPEARANCE_DEFAULTS: Partial<Settings> = {
-  theme: "liquid-glass",
+  theme: "beige",
   size: "medium",
   accent: "#0A84FF",
   glassFrostLevel: DEFAULT_FROST_LEVEL,

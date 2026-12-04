@@ -906,7 +906,7 @@ html[data-preview="on"] .lb-mag-label {
    track, counter-translated with the same spring so it stays pinned under the glass. Geometry comes from
    inline custom properties (--lgt-h / -w / -tw / -th / -x / -x-off / -x-on). */
 .lgt {
-  --lgt-accent: var(--lb-accent, #0a84ff);
+  --lgt-accent: var(--lgt-glow, var(--lb-accent, #0a84ff));
   --lgt-ease: cubic-bezier(0.34, 1.36, 0.64, 1);
   position: relative;
   flex-shrink: 0;
@@ -956,13 +956,26 @@ html[data-preview="on"] .lb-mag-label {
   border-radius: inherit;
   transition: opacity 280ms ease;
 }
+/* Matte themes: the ON track takes the theme tile, lifted on dark tiles and deepened on light ones so it stands off the menu. */
+[data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="cerulean"] {
+  --lgt-on-bg: linear-gradient(180deg, color-mix(in oklch, var(--lb-surface), white 30%), color-mix(in oklch, var(--lb-surface), white 16%));
+  --lgt-glow: color-mix(in oklch, var(--lb-surface), white 62%);
+  --gel-top: color-mix(in oklch, var(--lb-surface), white 18%);
+  --gel-bottom: var(--lb-surface);
+}
+[data-theme="beige"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"] {
+  --lgt-on-bg: linear-gradient(180deg, color-mix(in oklch, var(--lb-surface), black 22%), color-mix(in oklch, var(--lb-surface), black 34%));
+  --lgt-glow: color-mix(in oklch, var(--lb-surface), black 58%);
+  --gel-top: color-mix(in oklch, var(--lb-surface), black 8%);
+  --gel-bottom: color-mix(in oklch, var(--lb-surface), black 22%);
+}
 .lgt-layer-off {
   background: linear-gradient(135deg, rgb(235 238 245 / 0.92), rgb(205 210 220 / 0.88));
   box-shadow: inset 0 1px 2px rgb(20 28 44 / 0.2), inset 0 -1px 0 rgb(255 255 255 / 0.7);
 }
 .lgt-layer-on {
   opacity: 0;
-  background: linear-gradient(180deg, rgb(32 38 52 / 0.94), rgb(18 22 32 / 0.92));
+  background: var(--lgt-on-bg, linear-gradient(180deg, rgb(32 38 52 / 0.94), rgb(18 22 32 / 0.92)));
   box-shadow:
     inset 0 1px 0 rgb(255 255 255 / 0.09),
     inset 0 calc(var(--lgt-h) * -0.3) calc(var(--lgt-h) * 0.42) calc(var(--lgt-h) * -0.2) color-mix(in oklch, var(--lgt-accent) 60%, transparent);
@@ -1121,18 +1134,19 @@ html[data-preview="on"] .lb-mag-label {
     filter: blur(4px);
   }
 }
+/* Ink-relative (currentColor), so the cards read on the dark slab and on every Lucent colour tile, light or dark. */
 .lgw-choice {
-  border: 1px solid rgb(255 255 255 / 0.08);
-  background: linear-gradient(180deg, rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.025));
+  border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, currentColor 8%, transparent), color-mix(in srgb, currentColor 3%, transparent));
   color: var(--lb-text);
   transition: border-color 160ms ease, translate 160ms ease;
 }
 .lgw-choice:hover {
-  border-color: rgb(255 255 255 / 0.18);
+  border-color: color-mix(in srgb, currentColor 22%, transparent);
 }
 .lgw-choice[aria-checked="true"] {
-  border-color: color-mix(in oklch, var(--lb-accent) 80%, white);
-  background: linear-gradient(180deg, color-mix(in oklch, var(--lb-accent) 22%, transparent), rgb(255 255 255 / 0.03));
+  border-color: color-mix(in srgb, currentColor 70%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, currentColor 16%, transparent), color-mix(in srgb, currentColor 5%, transparent));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.14);
 }
 .lgw-choice:active {
@@ -1214,7 +1228,7 @@ html[data-preview="on"] .lb-mag-label {
 }
 
 /* ---------------------------------------------------------------- Gel switch (LiquidGlassToggle variant="gel", Settings)
-   Recessed glass track, emerald gel fill when on, glossy white sphere thumb. */
+   Recessed glass track, emerald gel fill when on (the theme tile on matte themes), glossy white sphere thumb. */
 .lgt-gel {
   position: relative;
   flex-shrink: 0;
@@ -1232,8 +1246,8 @@ html[data-preview="on"] .lb-mag-label {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: linear-gradient(180deg, #34d399, #10b981);
-  box-shadow: inset 0 2px 3px rgb(255 255 255 / 0.5), inset 0 -2px 4px rgb(4 120 87 / 0.35), 0 4px 12px -2px rgb(16 185 129 / 0.45);
+  background: linear-gradient(180deg, var(--gel-top, #34d399), var(--gel-bottom, #10b981));
+  box-shadow: inset 0 2px 3px rgb(255 255 255 / 0.5), inset 0 -2px 4px color-mix(in oklch, var(--gel-bottom, #10b981), black 45%), 0 4px 12px -2px color-mix(in oklch, var(--gel-bottom, #10b981) 45%, transparent);
   opacity: 0;
   transition: opacity 220ms ease;
 }

@@ -232,7 +232,7 @@ pub struct Settings {
     pub app_volume_step: u32,
     /// A lone Windows key press opens Lucent search instead of Start (off by default).
     pub win_key_search: bool,
-    /// A lone Windows key press opens Lucent's Start menu instead of Windows' (off by default; wins over search).
+    /// A lone Windows key press opens Lucent's Start menu instead of Windows' (on by default, Windows Start stays one more press away; wins over search).
     pub win_key_menu: bool,
     /// The dock's Start button picture: a `storage::media` file name (GIF / PNG / JPG / WebP in `widget_media`),
     /// `None` = the default mark.
@@ -264,7 +264,7 @@ impl Default for WorldClock {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            theme: "liquid-glass".into(),
+            theme: "beige".into(), // the Lucent icon colour; a new install starts in Lucent, not the WinGlass glass
             size: "medium".into(),
             position: "bottom".into(),
             monitor: None,
@@ -297,7 +297,7 @@ impl Default for Settings {
             apps_max: 0,
             app_volume_step: 5,
             win_key_search: false,
-            win_key_menu: false,
+            win_key_menu: true, // on by default (also for WinGlass users, whose settings never had the key)
             start_button_image_path: None,
             start_button_width: 1.0,
             start_button_fit: "cover".into(),
@@ -429,10 +429,12 @@ mod tests {
     }
 
     #[test]
-    fn first_launch_is_french_matte_live_glass_with_hidden_taskbar() {
+    fn first_launch_is_french_lucent_beige_with_hidden_taskbar() {
         let s = Settings::default();
         assert_eq!(s.language, "fr");
-        assert_eq!(s.theme, "liquid-glass");
+        assert_eq!(s.theme, "beige");
+        assert!(s.win_key_menu);
+        assert!(Settings::parse(r#"{"theme":"black"}"#).0.win_key_menu, "a WinGlass settings file without the key gets it on");
         assert_eq!(s.glass_frost_level, DEFAULT_FROST_LEVEL);
         assert!(s.launch_at_login);
         assert_eq!(s.taskbar_mode, "completely_hidden");
