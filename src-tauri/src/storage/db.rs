@@ -153,6 +153,46 @@ CREATE TABLE IF NOT EXISTS secrets (
 );
 "#;
 
+/// Copies every row a table scan can read into a fresh file, then swaps it in; the damaged file stays beside it as
+/// `lucent.db.damaged-<time>`. Rows only the broken index still knew are lost (they were unreadable anyway).
+// shortcut: a table whose scan itself fails midway is skipped whole; copy row by row if that is ever seen.
+fn rebuild(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
+    let fresh = path.with_extension("db.rebuild");
+    let _ = std::fs::remove_file(&fresh);
+    {
+        let conn = Connection::open(&fresh)?;
+        conn.execute_batch(SCHEMA)?;
+        conn.execute("ATTACH ?1 AS old", params![path.to_string_lossy()])?;
+        // `WHERE` turns off SQLite's bulk-copy shortcut, which would copy the broken index pages along.
+        for table in ["kv", "notes", "todos", "screen_time", "secrets"] {
+            if let Err(err) = conn.execute(&format!("INSERT OR IGNORE INTO main.{table} SELECT * FROM old.{table} NOT INDEXED WHERE true"), []) {
+                eprintln!("[lucent] {table} could not be recovered: {err}");
+            }
+        }
+        conn.execute_batch("DETACH old")?;
+    }
+    let with = |p: &std::path::Path, suffix: &str| {
+        let mut s = p.as_os_str().to_owned();
+        s.push(suffix);
+        PathBuf::from(s)
+    };
+    let damaged = with(path, &format!(".damaged-{}", now_ts()));
+    // The old WAL must leave with its db: replayed onto the fresh file it would corrupt it again.
+    for suffix in ["-wal", "-shm"] {
+        if with(path, suffix).exists() {
+            std::fs::rename(with(path, suffix), with(&damaged, suffix))?;
+        }
+    }
+    if let Err(err) = std::fs::rename(path, &damaged) {
+        for suffix in ["-wal", "-shm"] {
+            let _ = std::fs::rename(with(&damaged, suffix), with(path, suffix));
+        }
+        return Err(err.into());
+    }
+    std::fs::rename(&fresh, path)?;
+    Ok(())
+}
+
 fn now_ts() -> i64 {
     chrono::Utc::now().timestamp()
 }
@@ -161,7 +201,21 @@ impl Db {
     pub fn open() -> rusqlite::Result<Db> {
         let dir = data_dir();
         let _ = std::fs::create_dir_all(&dir);
-        let conn = Connection::open(dir.join("lucent.db"))?;
+        Self::open_file(&dir.join("lucent.db"))
+    }
+
+    /// A damaged file (seen live: a WinGlass db whose kv tree was out of order) could not be read or written by key,
+    /// so settings silently never loaded nor saved. It is rebuilt from every row a table scan still reads.
+    fn open_file(path: &std::path::Path) -> rusqlite::Result<Db> {
+        let mut conn = Connection::open(path)?;
+        let healthy = conn.query_row("PRAGMA integrity_check", [], |r| r.get::<_, String>(0)).is_ok_and(|s| s == "ok");
+        if !healthy {
+            drop(conn);
+            if let Err(err) = rebuild(path) {
+                eprintln!("[lucent] could not rebuild the damaged database: {err}");
+            }
+            conn = Connection::open(path)?;
+        }
         conn.execute_batch(SCHEMA)?;
         Ok(Db { conn: Mutex::new(conn) })
     }
@@ -356,7 +410,35 @@ impl Db {
 
 #[cfg(test)]
 mod tests {
-    use super::{legacy_source, migrate_dir};
+    use super::{Db, legacy_source, migrate_dir};
+
+    #[test]
+    fn a_damaged_db_is_rebuilt_and_keeps_its_readable_rows() {
+        let root = std::env::temp_dir().join(format!("lucent-damaged-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("lucent.db");
+        {
+            let db = Db::open_file(&path).unwrap();
+            db.kv_set("settings", "{\"theme\":\"black\"}").unwrap();
+            db.kv_set("layout", "[]").unwrap();
+            // Damage it: the kv key index now points at the notes index (empty), like the user's file.
+            let conn = db.conn.lock();
+            let notes_root: i64 = conn.query_row("SELECT rootpage FROM sqlite_master WHERE name = 'sqlite_autoindex_notes_1'", [], |r| r.get(0)).unwrap();
+            conn.execute_batch(&format!("PRAGMA writable_schema = ON; UPDATE sqlite_master SET rootpage = {notes_root} WHERE name = 'sqlite_autoindex_kv_1'; PRAGMA writable_schema = OFF;")).unwrap();
+        }
+        let raw = rusqlite::Connection::open(&path).unwrap();
+        assert!(raw.query_row("SELECT value FROM kv WHERE key = 'settings'", [], |r| r.get::<_, String>(0)).is_err(), "damaged: the key lookup misses");
+        drop(raw);
+        // Next start: quick_check fails, the file is rebuilt, the rows read and write by key again.
+        let db = Db::open_file(&path).unwrap();
+        assert_eq!(db.kv_get("settings").as_deref(), Some("{\"theme\":\"black\"}"));
+        db.kv_set("settings", "{}").unwrap();
+        assert_eq!(db.kv_get("layout").as_deref(), Some("[]"));
+        assert!(std::fs::read_dir(&root).unwrap().any(|e| e.unwrap().file_name().to_string_lossy().starts_with("lucent.db.damaged-")));
+        drop(db);
+        let _ = std::fs::remove_dir_all(&root);
+    }
 
     #[test]
     fn the_winglass_folder_is_copied_once_with_the_db_renamed() {
