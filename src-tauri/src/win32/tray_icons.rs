@@ -21,8 +21,10 @@
 //!
 //! **Actions** act on the application, never on the shell:
 //! * Open: restore + focus the app's main window; else a silent UIA Invoke when the item happens
-//!   to be exposed (no cursor, no reveal); else relaunch the executable (single-instance tray apps
-//!   surface their window); else show its hidden window.
+//!   to be exposed (no cursor, no reveal); else the shell's own left click posted to the app's tray
+//!   host window when its framework is known (WinForms, WPF, Qt, Electron: `tray_host`), counted only once
+//!   a window of the app shows; else relaunch the executable from its own folder (single-instance tray apps surface their window); else show its
+//!   hidden window.
 //! * Quit: `WM_CLOSE` to every top-level window of the app's processes, then, once no visible
 //!   window remains, terminate what is still running (a visible "save changes?" prompt is left alone).
 //! lucent's own entry is handled by the dock (Settings modal / restore-and-quit).
@@ -53,9 +55,11 @@ use windows::Win32::UI::Accessibility::{
     TreeScope_Descendants, UIA_InvokePatternId, UIA_LegacyIAccessiblePatternId,
 };
 use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, FindWindowW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextLengthW, IsIconic,
-    IsWindowVisible, PostMessageW, SW_RESTORE, SW_SHOW, ShowWindow, WM_CLOSE, WS_CAPTION, WS_EX_TOOLWINDOW,
+    AllowSetForegroundWindow, EnumWindows, FindWindowW, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow, GetWindowLongW,
+    GetWindowRect, GetWindowTextLengthW, IsIconic, IsWindowVisible, PostMessageW, SW_RESTORE, SW_SHOW, ShowWindow, WM_APP, WM_CLOSE,
+    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_USER, WS_CAPTION, WS_EX_TOOLWINDOW,
 };
 use windows::core::{BOOL, GUID, PCWSTR, PWSTR, w};
 
@@ -684,6 +688,115 @@ fn main_window(windows: &[ProcWindow], visible: bool) -> Option<ProcWindow> {
         .cloned()
 }
 
+/// Tray frameworks whose hidden icon host window has a fixed, public callback message, so Lucent can post the
+/// same left click the shell would, without the shell (its icon table lives in Explorer's memory, never read).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrayHost {
+    /// .NET `NotifyIcon` (G-Helper, many vendor utilities): legacy callback `WM_USER + 1024`, lParam = mouse message.
+    WinForms,
+    /// Hardcodet `TaskbarIcon` (WPF apps): `WM_USER`, lParam = mouse message (icon id 0 in the high word).
+    Wpf,
+    /// Qt `QSystemTrayIcon`: `WM_APP + 101`, NOTIFYICON_VERSION_4 (lParam = NIN_SELECT | id << 16, wParam = x, y).
+    Qt,
+    /// Electron `Tray` (O+Connect and other Electron apps): `WM_APP + 1`, wParam = icon id, lParam = mouse message; the
+    /// click fires on the button down.
+    Electron,
+}
+
+/// The host a hidden, untitled top-level window stands for, from its class name.
+pub fn tray_host(class: &str) -> Option<TrayHost> {
+    // `.0.` = class style 0, the bare NativeWindow NotifyIcon uses; forms and controls register CS_DBLCLKS (`.8.`, `.b.`).
+    if class.starts_with("WindowsForms10.Window.0.app.") {
+        Some(TrayHost::WinForms)
+    } else if class.starts_with("WPFTaskbarIcon_") {
+        Some(TrayHost::Wpf)
+    } else if class == "QTrayIconMessageWindowClass" {
+        Some(TrayHost::Qt)
+    } else if class == "Electron_NotifyIconHostWindow" {
+        Some(TrayHost::Electron)
+    } else {
+        None
+    }
+}
+
+/// Messages (msg, wParam, lParam) of one left click on that host's icon, cursor at `x`, `y`.
+pub fn tray_click_messages(host: TrayHost, x: i32, y: i32) -> Vec<(u32, usize, isize)> {
+    const NIN_SELECT: u32 = WM_USER;
+    let (down, up) = (WM_LBUTTONDOWN as isize, WM_LBUTTONUP as isize);
+    match host {
+        TrayHost::WinForms => vec![(WM_USER + 1024, 0, down), (WM_USER + 1024, 0, up)],
+        TrayHost::Wpf => vec![(WM_USER, 0, down), (WM_USER, 0, up)],
+        // Version 4 reports a left click as NIN_SELECT only (Qt ignores the raw button messages there).
+        TrayHost::Qt => vec![(WM_APP + 101, ((y as u16 as usize) << 16) | x as u16 as usize, NIN_SELECT as isize)],
+        // shortcut: 3 = the first Tray an Electron app creates (ids start at 2 + 1); an app that rebuilt its icon has a
+        // later id, the click is then ignored and open_target falls through to relaunching the exe.
+        TrayHost::Electron => vec![(WM_APP + 1, 3, down)],
+    }
+}
+
+/// Which host to click when an app owns several: a precise framework window wins over the WinForms class, which
+/// also names any bare NativeWindow (O+Connect, an Electron app, carries one from a .NET component).
+fn host_rank(host: TrayHost) -> u8 {
+    match host {
+        TrayHost::WinForms => 0,
+        TrayHost::Wpf | TrayHost::Qt | TrayHost::Electron => 1,
+    }
+}
+
+/// Post a left click to the app's tray icon host, as the shell would: `AllowSetForegroundWindow` first so the app may
+/// raise its window, `PostMessageW` only (a hung app never blocks Lucent). False when no known host exists or Windows
+/// refused the post (an elevated app: UIPI), and when nothing of the app showed within `CLICK_ANSWER` (wrong host
+/// guessed, or an app that opens on double-click only): the caller then tries its next way.
+fn post_tray_click(pids: &HashSet<u32>) -> bool {
+    const CLICK_ANSWER: Duration = Duration::from_millis(900);
+    struct Ctx<'a> {
+        pids: &'a HashSet<u32>,
+        found: Option<(HWND, u32, TrayHost)>,
+    }
+    unsafe extern "system" fn cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = unsafe { &mut *(lparam.0 as *mut Ctx) };
+        let pid = apps_enum::window_pid(hwnd);
+        if ctx.pids.contains(&pid) && unsafe { !IsWindowVisible(hwnd).as_bool() } {
+            let mut buf = [0u16; 128];
+            let len = unsafe { GetClassNameW(hwnd, &mut buf) }.max(0) as usize;
+            // NotifyIcon's window has no title; other untitled-class WinForms windows (timers…) carry one.
+            let host = tray_host(&from_wide(&buf[..len])).filter(|h| *h != TrayHost::WinForms || unsafe { GetWindowTextLengthW(hwnd) } == 0);
+            if let Some(host) = host.filter(|h| ctx.found.is_none_or(|(_, _, f)| host_rank(*h) > host_rank(f))) {
+                ctx.found = Some((hwnd, pid, host));
+            }
+        }
+        BOOL(1)
+    }
+    let mut ctx = Ctx { pids, found: None };
+    unsafe {
+        let _ = EnumWindows(Some(cb), LPARAM(&mut ctx as *mut Ctx as isize));
+    }
+    let Some((hwnd, pid, host)) = ctx.found else { return false };
+    let shown_before: HashSet<isize> = windows_of(pids).iter().filter(|w| w.visible).map(|w| w.hwnd.0 as isize).collect();
+    let fg_before = unsafe { GetForegroundWindow() };
+    let mut cursor = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut cursor);
+        let _ = AllowSetForegroundWindow(pid);
+    }
+    let posted = tray_click_messages(host, cursor.x, cursor.y)
+        .into_iter()
+        .all(|(msg, w, l)| unsafe { PostMessageW(Some(hwnd), msg, WPARAM(w), LPARAM(l)) }.is_ok());
+    if !posted {
+        return false;
+    }
+    // PostMessage succeeds whether or not the app reacts: wait for a window (panel, menu) of the app to appear.
+    let start = Instant::now();
+    while start.elapsed() < CLICK_ANSWER {
+        std::thread::sleep(Duration::from_millis(50));
+        let fg = unsafe { GetForegroundWindow() };
+        if (fg != fg_before && pids.contains(&apps_enum::window_pid(fg))) || windows_of(pids).iter().any(|w| w.visible && !shown_before.contains(&(w.hwnd.0 as isize))) {
+            return true;
+        }
+    }
+    false
+}
+
 /// What an action needs to know about its target app.
 struct Target {
     exe: String,
@@ -702,6 +815,10 @@ fn open_target(t: &Target) -> Result<Outcome, String> {
     }
     let candidates = t.candidates.clone();
     if on_uia_thread(move || silent_invoke(&candidates)).unwrap_or(false) {
+        return Ok(Outcome::Invoked);
+    }
+    // The click the user meant: the app's own tray handler opens whatever it opens (G-Helper's panel).
+    if post_tray_click(&t.pids) {
         return Ok(Outcome::Invoked);
     }
     // Packaged apps (WindowsApps) cannot be started from their image path.
@@ -815,6 +932,23 @@ mod tests {
         assert!(split_known_folder(r"{nope}\x.exe").is_none());
         let expanded = expand_known_folder(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Riot Vanguard\vgtray.exe");
         assert!(expanded.to_ascii_lowercase().ends_with(r"program files\riot vanguard\vgtray.exe"), "{expanded}");
+    }
+
+    #[test]
+    fn tray_clicks_match_each_framework_callback() {
+        assert_eq!(tray_host("WindowsForms10.Window.0.app.0.141b42a_r6_ad1"), Some(TrayHost::WinForms));
+        assert_eq!(tray_host("WindowsForms10.Window.8.app.0.141b42a_r6_ad1"), None, "a form, not the NotifyIcon window");
+        assert_eq!(tray_host("WPFTaskbarIcon_6f2d0c1e-0000-0000-0000-000000000000"), Some(TrayHost::Wpf));
+        assert_eq!(tray_host("QTrayIconMessageWindowClass"), Some(TrayHost::Qt));
+        assert_eq!(tray_host("Electron_NotifyIconHostWindow"), Some(TrayHost::Electron));
+        assert!(host_rank(TrayHost::Electron) > host_rank(TrayHost::WinForms));
+        assert_eq!(tray_host("Chrome_WidgetWin_1"), None);
+        // WinForms: legacy callback, button down then up (MouseClick fires on the up).
+        assert_eq!(tray_click_messages(TrayHost::WinForms, 10, 20), vec![(0x800, 0, 0x201), (0x800, 0, 0x202)]);
+        assert_eq!(tray_click_messages(TrayHost::Wpf, 10, 20), vec![(0x400, 0, 0x201), (0x400, 0, 0x202)]);
+        // Version 4: NIN_SELECT with icon id 0 in the high word, the cursor in wParam (negative x on a left screen).
+        assert_eq!(tray_click_messages(TrayHost::Qt, -5, 20), vec![(0x8065, (20 << 16) | 0xFFFB, 0x400)]);
+        assert_eq!(tray_click_messages(TrayHost::Electron, 10, 20), vec![(0x8001, 3, 0x201)]);
     }
 
     #[test]

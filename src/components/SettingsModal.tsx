@@ -34,6 +34,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { getVersion } from "@tauri-apps/api/app";
+import { availableMonitors, primaryMonitor } from "@tauri-apps/api/window";
 import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { BrandGlyph } from "./ui";
 import { AppIcon } from "./AppIcon";
@@ -375,6 +376,48 @@ function DockOffset({ value }: { value: number }) {
   );
 }
 
+/** « Écran » (#9): which screen the single dock lives on. « Follow the cursor » keeps the old behaviour (it moves to
+ * the edge the cursor touches); a picked screen pins it there. An unplugged screen falls back to the primary one. */
+function ScreenPicker({ s }: { s: Settings }) {
+  const { t, lang } = useI18n();
+  const [screens, setScreens] = useState<{ name: string; label: string }[]>([]);
+  useEffect(() => {
+    void Promise.all([availableMonitors(), primaryMonitor()]).then(([all, primary]) => {
+      const named = all.filter((m) => m.name);
+      // Primary first, then left to right, numbered in that order.
+      named.sort((a, b) => Number(b.name === primary?.name) - Number(a.name === primary?.name) || a.position.x - b.position.x);
+      setScreens(
+        named.map((m, i) => ({
+          name: m.name as string,
+          label: `${t(m.name === primary?.name ? "settings.screenPrimary" : "settings.screenN", { n: i + 1 })} · ${m.size.width}×${m.size.height}`,
+        })),
+      );
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- labels follow the language only
+  }, [lang]);
+  if (screens.length < 2) return null;
+  const value = s.monitorPinned ? (s.monitor ?? screens[0].name) : "";
+  return (
+    <Row label={t("settings.screen")} hint={t("settings.screenHint")}>
+      <select
+        className="lb-focus max-w-[210px] rounded-full border-none px-3 py-1.5 text-[12px]"
+        style={{ colorScheme: "light" }}
+        aria-label={t("settings.screen")}
+        value={value}
+        onChange={(e) => {
+          const name = e.target.value;
+          update((x) => (name ? { ...x, monitor: name, monitorPinned: true } : { ...x, monitorPinned: false }));
+        }}
+      >
+        <option value="">{t("settings.screenFollow")}</option>
+        {screens.map((m) => (
+          <option key={m.name} value={m.name}>{m.label}</option>
+        ))}
+      </select>
+    </Row>
+  );
+}
+
 /** Alt+Space search, with a warning when another app (PowerToys Run…) already owns the shortcut. */
 function SearchHotkeyRow({ on }: { on: boolean }) {
   const { t } = useI18n();
@@ -438,6 +481,7 @@ function GeneralTab({ s }: { s: Settings }) {
         <Row label={t("settings.allMonitors")} hint={t("settings.allMonitorsHint")}>
           <Toggle label={t("settings.allMonitors")} checked={s.dockAllMonitors ?? true} onChange={(v) => update((x) => ({ ...x, dockAllMonitors: v }))} />
         </Row>
+        {!(s.dockAllMonitors ?? true) && <ScreenPicker s={s} />}
         {(s.dockAllMonitors ?? true) && (
           <Row label={t("settings.glassAllMonitors")} hint={t("settings.glassAllMonitorsHint")}>
             <Toggle label={t("settings.glassAllMonitors")} checked={s.glassAllMonitors ?? false} onChange={(v) => update((x) => ({ ...x, glassAllMonitors: v }))} />
@@ -580,7 +624,9 @@ function AppearanceTab({ s }: { s: Settings }) {
                 <span
                   className="block h-11 w-11 rounded-full"
                   style={{
-                    background: tokens.usesGlassShader
+                    background: id === "transparent"
+                      ? "repeating-conic-gradient(rgb(255 255 255 / 0.22) 0 25%, transparent 0 50%) 0 0 / 11px 11px"
+                      : tokens.usesGlassShader
                       ? `radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.55), transparent 42%), linear-gradient(${tokens.surface}, ${tokens.surface}), linear-gradient(135deg in oklch, rgb(120 160 255), rgb(255 140 190))`
                       : `radial-gradient(circle at 32% 28%, rgb(255 255 255 / 0.35), transparent 45%), ${tokens.surface}`,
                     border: tokens.border,
@@ -1484,6 +1530,32 @@ function AutomationsTab({ s }: { s: Settings }) {
   );
 }
 
+/** « CSS personnalisé » (#15): power users restyle the docks (gaps, padding, fonts, a widget by its
+ * `[data-instance]`). Saved when the field loses focus; the backend caps it at 32 KB. */
+function CustomCss({ value }: { value: string }) {
+  const { t } = useI18n();
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const commit = () => draft !== value && update((x) => ({ ...x, customCss: draft }));
+  return (
+    <Section title={t("settings.customCss")} description={t("settings.customCssHint")}>
+      <textarea
+        data-setting={t("settings.customCss")}
+        value={draft}
+        maxLength={32 * 1024}
+        spellCheck={false}
+        rows={6}
+        placeholder={".lb-pill { --lb-gap: 12px; }"}
+        aria-label={t("settings.customCss")}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        className="lb-focus mt-1 w-full resize-y rounded-lg border-none px-2.5 py-2 font-mono text-[11.5px] outline-none"
+        style={{ background: "var(--lb-track)", color: "var(--lb-text)" }}
+      />
+    </Section>
+  );
+}
+
 function AdvancedTab({ s }: { s: Settings }) {
   const { t } = useI18n();
   const [glass, setGlass] = useState("");
@@ -1522,6 +1594,7 @@ function AdvancedTab({ s }: { s: Settings }) {
           <span className="max-w-[260px] truncate text-[11.5px] lb-muted" title={glass}>{glass || "–"}</span>
         </Row>
       </Section>
+      <CustomCss value={s.customCss ?? ""} />
       <Section title={t("settings.safety")}>
         <Row label={t("settings.restoreNow")} hint={t("settings.restoreNowHint")}>
           <button className="lgs-btn lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void ipc.setTaskbarMode("native")}>

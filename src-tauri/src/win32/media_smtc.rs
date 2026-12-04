@@ -304,18 +304,59 @@ fn read_thumbnail(session: &GlobalSystemMediaTransportControlsSession) -> Option
     let reference = props.Thumbnail().ok()?;
     let stream = reference.OpenReadAsync().ok()?.join().ok()?;
     let content_type = stream.ContentType().map(|c| c.to_string()).unwrap_or_default();
-    let size = stream.Size().ok()? as u32;
-    if size == 0 || size > 8 * 1024 * 1024 {
+    let size = stream.Size().unwrap_or(0);
+    if size > MAX_COVER_BYTES as u64 {
         return None;
     }
     let input = stream.GetInputStreamAt(0).ok()?;
     let reader = DataReader::CreateDataReader(&input).ok()?;
-    reader.SetInputStreamOptions(InputStreamOptions::ReadAhead).ok()?;
-    let loaded = reader.LoadAsync(size).ok()?.join().ok()?;
-    let mut bytes = vec![0u8; loaded as usize];
-    reader.ReadBytes(&mut bytes).ok()?;
-    let mime = if content_type.starts_with("image/") { content_type } else { "image/png".to_string() };
+    let mut bytes = Vec::new();
+    if size > 0 {
+        reader.SetInputStreamOptions(InputStreamOptions::ReadAhead).ok()?;
+        let loaded = reader.LoadAsync(size as u32).ok()?.join().ok()?;
+        bytes.resize(loaded as usize, 0);
+        reader.ReadBytes(&mut bytes).ok()?;
+    } else {
+        // Some players publish their cover as a stream of unknown length (Size() = 0), which used to be dropped: the
+        // likely reason Dotify's art showed in Windows' controls but not here (#22). Read it in chunks until it ends.
+        reader.SetInputStreamOptions(InputStreamOptions::Partial).ok()?;
+        loop {
+            let n = reader.LoadAsync(64 * 1024).ok()?.join().ok()? as usize;
+            if n == 0 {
+                break;
+            }
+            let start = bytes.len();
+            bytes.resize(start + n, 0);
+            reader.ReadBytes(&mut bytes[start..]).ok()?;
+            if bytes.len() > MAX_COVER_BYTES {
+                return None;
+            }
+        }
+    }
+    if bytes.is_empty() {
+        return None;
+    }
+    // Unknown bytes keep the old default: WebView2 sniffs the real type of an <img> data URL anyway.
+    let mime = image_mime(&bytes)
+        .map(str::to_string)
+        .or_else(|| content_type.starts_with("image/").then_some(content_type))
+        .unwrap_or_else(|| "image/png".to_string());
     Some(format!("data:{mime};base64,{}", STANDARD.encode(bytes)))
+}
+
+/// Largest cover read from a media session.
+const MAX_COVER_BYTES: usize = 8 * 1024 * 1024;
+
+/// Image type from the first bytes: players often leave the stream's content type empty or wrong.
+pub fn image_mime(bytes: &[u8]) -> Option<&'static str> {
+    match bytes {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xFF, 0xD8, 0xFF, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        [b'B', b'M', ..] => Some("image/bmp"),
+        _ => None,
+    }
 }
 
 struct Cover {
@@ -602,6 +643,16 @@ pub fn start(app: AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cover_type_comes_from_its_bytes() {
+        assert_eq!(image_mime(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A]), Some("image/png"));
+        assert_eq!(image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        assert_eq!(image_mime(b"RIFF\x10\x00\x00\x00WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_mime(b"GIF89a"), Some("image/gif"));
+        assert_eq!(image_mime(b"<svg"), None);
+        assert_eq!(image_mime(&[]), None);
+    }
 
     #[test]
     fn a_kept_cover_stays_out_of_the_media_event() {

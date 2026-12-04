@@ -133,6 +133,26 @@ export const THEMES: Record<ThemeId, ThemeTokens> = {
     shadow: "none",
     usesGlassShader: false,
   },
+  // Fully transparent: the bar and every pill have no fill at all, only a 1 px white hairline; white type and icons
+  // carry a soft shadow (index.css) so they read on bright and dark wallpapers. Flyouts keep a readable dark glass.
+  transparent: {
+    id: "transparent",
+    scheme: "dark",
+    surface: "transparent",
+    border: "1px solid rgb(255 255 255 / 0.18)",
+    // Cards inside flyouts keep a faint fill; on the bar itself index.css takes every fill away.
+    card: "rgb(255 255 255 / 0.06)",
+    cardBorder: "rgb(255 255 255 / 0.18)",
+    cardHover: "rgb(255 255 255 / 0.1)",
+    text: "#FFFFFF",
+    muted: "rgb(255 255 255 / 0.82)",
+    faint: "rgb(255 255 255 / 0.55)",
+    track: "rgb(255 255 255 / 0.28)",
+    backdrop: "none",
+    menu: "linear-gradient(180deg in oklch, rgb(255 255 255 / 0.08), rgb(255 255 255 / 0) 42%), rgba(24, 26, 32, 0.86)",
+    shadow: "none",
+    usesGlassShader: false,
+  },
 };
 
 /** Glass tint swatches, fed to the shader as its ambient palette (dominant, mid, far end). Clear = none. */
@@ -179,7 +199,7 @@ export function activeGlassStyle(s: { theme: ThemeId; glassFrostLevel?: number; 
 
 export const THEME_ORDER: ThemeId[] = [
   "liquid-glass", "matte-glass", "white", "beige",
-  "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black",
+  "obsidian", "cobalt", "purple", "teal", "frost", "rose", "orange", "cerulean", "black", "transparent",
 ];
 
 /** Themes with their own app icon (beige = the original). PNGs in public/app-icons, made by scripts/gen-app-icons.py. */

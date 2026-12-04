@@ -41,8 +41,21 @@ function useThemeSync(): void {
 }
 
 function DockWindow() {
+  const settings = useSettings();
   // First launch: the Setup Wizard opens once settings say it was never finished.
-  const needsSetup = useSettings()?.hasCompletedSetup === false;
+  const needsSetup = settings?.hasCompletedSetup === false;
+  // « CSS personnalisé » (#15): the user's own rules, after every built-in style so they win at equal specificity.
+  const customCss = settings?.customCss ?? "";
+  useEffect(() => {
+    let style = document.getElementById("lucent-custom-css");
+    if (!customCss) return void style?.remove();
+    if (!style) {
+      style = document.createElement("style");
+      style.id = "lucent-custom-css";
+      document.head.appendChild(style);
+    }
+    style.textContent = customCss;
+  }, [customCss]);
   useEffect(() => {
     if (needsSetup) void ipc.openWindow("setup").catch(() => undefined);
   }, [needsSetup]);

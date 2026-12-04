@@ -511,10 +511,11 @@ html[data-hidden="true"] *::after {
   transform: scale(0.94);
 }
 .lb-tray-tip {
-  position: absolute;
-  z-index: 2;
+  /* Portalled to <body>, viewport coordinates: above every popover card. */
+  position: fixed;
+  z-index: 110;
   pointer-events: none;
-  /* `left` is set (clamped inside the card) by HiddenTrayButton. */
+  /* `left` is set (clamped inside the window) by HiddenTrayButton. */
   transform: translateY(calc(-100% - 9px));
   white-space: nowrap;
   padding: 4px 10px;
@@ -783,6 +784,41 @@ html[data-hidden="true"] *::after {
     transition: none;
     animation: none;
   }
+}
+
+/* ---------------------------------------------------------------- Fully transparent theme */
+
+/* No fill anywhere on the bar: the dock capsule, the Start tile, app groups, search, media and widget pills
+   (Mode Clear's floating capsules too) keep only a 1 px hairline. Flyouts are portalled out of .lb-pill and keep
+   their readable glass. Type and icons get a soft shadow so they hold on bright and dark wallpapers. */
+[data-theme="transparent"] .lb-pill,
+[data-theme="transparent"] .lb-pill .lb-card:not(:hover),
+[data-theme="transparent"] .lb-pill .lb-winbtn,
+[data-theme="transparent"] .lb-pill [data-instance]::before {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+[data-theme="transparent"] .lb-pill:not(.lb-clear) {
+  box-shadow: none;
+}
+/* The AI quota alert keeps its amber / red ring. */
+[data-theme="transparent"] .lb-pill .lb-card:not([data-alert]),
+[data-theme="transparent"] .lb-pill [data-instance]::before {
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.18);
+}
+[data-theme="transparent"] .lb-pill .lb-winbtn {
+  border-color: rgb(255 255 255 / 0.18);
+  box-shadow: none;
+}
+[data-theme="transparent"] .lb-pill .lb-ambient {
+  opacity: 0;
+}
+[data-theme="transparent"] .lb-pill {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.55), 0 0 1px rgb(0 0 0 / 0.4);
+}
+[data-theme="transparent"] .lb-pill :is(svg, img) {
+  filter: drop-shadow(0 1px 1.5px rgb(0 0 0 / 0.5));
 }
 
 /* ---------------------------------------------------------------- Mode Clear */

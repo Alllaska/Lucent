@@ -8,7 +8,9 @@ import type { LucideIcon } from "lucide-react";
 /** beige + obsidian … cerulean: matte bars in the app-icon tile colours, each with its own app icon. */
 export type ThemeId =
   | "liquid-glass" | "matte-glass" | "white" | "beige" | "black"
-  | "obsidian" | "cobalt" | "purple" | "teal" | "frost" | "rose" | "orange" | "cerulean";
+  | "obsidian" | "cobalt" | "purple" | "teal" | "frost" | "rose" | "orange" | "cerulean"
+  /** Fully transparent: no fill on the bar or its pills, only a hairline; icons and text sit on the wallpaper. */
+  | "transparent";
 /** Extra small · Small (`compact`, its historic id) · Medium · Large. */
 export type SizePreset = "xs" | "compact" | "medium" | "large";
 export type DockPosition = "bottom" | "top" | "left" | "right";
@@ -97,6 +99,8 @@ export interface Settings {
   size: SizePreset;
   position: DockPosition;
   monitor: string | null;
+  /** Picked in Settings › Dock: the dock stays on `monitor` instead of following the cursor to other screens. */
+  monitorPinned: boolean;
   taskbarMode: TaskbarMode;
   hideOnFullscreen: boolean;
   /** Over a fullscreen app, a still cursor resting 650 ms at the docked edge peeks the dock (off by default). */
@@ -157,6 +161,8 @@ export interface Settings {
   startButtonImagePath: string | null;
   /** Start button width in square tiles (1..4), dragged from its edge. */
   startButtonWidth: number;
+  /** Settings › Avancé « CSS personnalisé »: the user's stylesheet, applied to the docks only (<= 32 KB). */
+  customCss: string;
   /** How the picture fills the Start button. */
   startButtonFit: "cover" | "contain";
   /** Dock corner radius in px; cards stay concentric (radius − padding). */

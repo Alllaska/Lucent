@@ -171,6 +171,9 @@ pub const DEFAULT_FROST_LEVEL: f64 = 0.2;
 pub const DEFAULT_DOCK_OFFSET: f64 = 10.0;
 pub const MAX_DOCK_OFFSET: f64 = 48.0;
 
+/// Largest « CSS personnalisé » kept (bytes).
+pub const MAX_CUSTOM_CSS: usize = 32 * 1024;
+
 /// Current settings document revision.
 pub const SCHEMA: u32 = 8;
 
@@ -181,6 +184,9 @@ pub struct Settings {
     pub size: String,
     pub position: String,
     pub monitor: Option<String>,
+    /// The screen was picked in Settings › Dock: the dock stays there instead of following the cursor to another
+    /// screen's edge (auto-hide then reacts on that screen only). Off: it follows, as before.
+    pub monitor_pinned: bool,
     pub taskbar_mode: String,
     pub hide_on_fullscreen: bool,
     /// While a fullscreen app has the dock hidden, a cursor resting still at the docked edge (no
@@ -251,6 +257,9 @@ pub struct Settings {
     pub start_button_image_path: Option<String>,
     /// Start button width in square tiles (1 .. 4), set by dragging its edge.
     pub start_button_width: f64,
+    /// Settings › Avancé « CSS personnalisé »: the user's own stylesheet, applied to the docks only (#15).
+    /// Capped at `MAX_CUSTOM_CSS` bytes.
+    pub custom_css: String,
     /// How the picture fills the Start button: "cover" | "contain".
     pub start_button_fit: String,
     /// Dock corner radius in px (cards follow concentrically).
@@ -280,6 +289,7 @@ impl Default for Settings {
             size: "medium".into(),
             position: "bottom".into(),
             monitor: None,
+            monitor_pinned: false,
             taskbar_mode: "completely_hidden".into(),
             hide_on_fullscreen: true,
             fullscreen_dwell_reveal: false,
@@ -316,6 +326,7 @@ impl Default for Settings {
             time_format: "auto".into(),
             start_button_image_path: None,
             start_button_width: 1.0,
+            custom_css: String::new(),
             start_button_fit: "cover".into(),
             dock_radius: 22.0,
             glass_refraction: 1.0,
@@ -345,6 +356,17 @@ impl Settings {
     }
 
     /// Parse a stored document, upgrading older revisions. Returns `(settings, changed)`.
+    /// Cut an oversized custom stylesheet at a character boundary.
+    pub fn cap_custom_css(&mut self) {
+        if self.custom_css.len() > MAX_CUSTOM_CSS {
+            let mut end = MAX_CUSTOM_CSS;
+            while !self.custom_css.is_char_boundary(end) {
+                end -= 1;
+            }
+            self.custom_css.truncate(end);
+        }
+    }
+
     pub fn parse(json: &str) -> (Settings, bool) {
         let Ok(mut settings) = serde_json::from_str::<Settings>(json) else { return (Settings::default(), false) };
         // `#[serde(default)]` fills a missing `schema` with the current one, so read it raw.
@@ -400,6 +422,7 @@ impl Settings {
         settings.glass_frost_level = if settings.glass_frost_level.is_finite() { settings.glass_frost_level.clamp(0.0, 1.0) } else { DEFAULT_FROST_LEVEL };
         settings.dock_radius = if settings.dock_radius.is_finite() { settings.dock_radius.clamp(8.0, 34.0) } else { 22.0 };
         settings.glass_refraction = if settings.glass_refraction.is_finite() { settings.glass_refraction.clamp(0.5, 2.0) } else { 1.0 };
+        settings.cap_custom_css();
         settings.dock_offset = if settings.dock_offset.is_finite() { settings.dock_offset.clamp(0.0, MAX_DOCK_OFFSET) } else { DEFAULT_DOCK_OFFSET };
         if !matches!(settings.time_format.as_str(), "12h" | "24h") {
             settings.time_format = "auto".into();
@@ -448,7 +471,7 @@ impl Settings {
 
 #[cfg(test)]
 mod tests {
-    use super::{DEFAULT_FROST_LEVEL, Settings};
+    use super::{DEFAULT_FROST_LEVEL, MAX_CUSTOM_CSS, Settings};
 
     #[test]
     fn the_start_button_picture_is_only_ever_one_of_our_media_files() {
@@ -463,6 +486,16 @@ mod tests {
         assert_eq!(s.start_button_fit, "cover");
         let d = Settings::default();
         assert_eq!((d.start_button_image_path, d.start_button_width, d.start_button_fit.as_str()), (None, 1.0, "cover"));
+    }
+
+    #[test]
+    fn custom_css_is_capped_on_a_character_boundary() {
+        let mut s = Settings { custom_css: "é".repeat(MAX_CUSTOM_CSS), ..Settings::default() };
+        s.cap_custom_css();
+        assert!(s.custom_css.len() <= MAX_CUSTOM_CSS && s.custom_css.chars().all(|c| c == 'é'));
+        let (loaded, _) = Settings::parse(&format!(r#"{{"customCss":"{}"}}"#, "a".repeat(MAX_CUSTOM_CSS + 10)));
+        assert_eq!(loaded.custom_css.len(), MAX_CUSTOM_CSS);
+        assert!(!Settings::default().monitor_pinned, "the dock keeps following the cursor until a screen is picked");
     }
 
     #[test]

@@ -41,7 +41,8 @@ pub fn get_settings(state: State<'_, AppState>) -> Settings {
 
 /// Replace the settings document and apply every side effect of what changed.
 #[tauri::command]
-pub fn update_settings(app: AppHandle, state: State<'_, AppState>, settings: Settings) -> Result<Settings, String> {
+pub fn update_settings(app: AppHandle, state: State<'_, AppState>, mut settings: Settings) -> Result<Settings, String> {
+    settings.cap_custom_css();
     let previous = state.settings.read().clone();
     settings.save(&state.db)?;
     *state.settings.write() = settings.clone();

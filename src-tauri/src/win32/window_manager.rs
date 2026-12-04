@@ -1398,19 +1398,20 @@ fn sample_auto_hide(app: &AppHandle, dock_hwnd: HWND, edge: DockEdge) -> Option<
     let margin = (AUTO_HIDE_MARGIN * scale).round() as i32;
     let modal_open = ["settings", "picker", "setup"].iter().any(|l| app.get_webview_window(l).is_some());
     let span = if edge.vertical() { (window.top, window.bottom) } else { (window.left, window.right) };
-    let mut at_edge = at_reveal_edge(cursor, monitor, span, edge);
+    let at_edge = at_reveal_edge(cursor, monitor, span, edge);
     let mut move_to = None;
     if !at_edge {
         if let Some((other, name)) = monitor_at(cursor).filter(|(r, _)| *r != monitor) {
+            // Not a reveal yet: the move is queued on the main thread, and revealing now slid the dock in on the
+            // screen it was leaving. A later tick reveals it once the window really sits on the cursor's monitor.
             if at_reveal_edge(cursor, other, dock_span_on(other, edge), edge) {
-                at_edge = true;
                 move_to = Some(name);
             }
         }
     }
     let away = !rects.is_empty() && !near_any(cursor, &rects, margin) && !in_edge_gap(cursor, &rects, monitor, edge);
-    let sample = AutoHideSample { away, at_edge, hold: held || modal_open || super::genie::busy() };
-    let near = at_edge || near_any(cursor, &rects, POLL_NEAR_PX) || near_edge(cursor, monitor, edge, POLL_NEAR_PX);
+    let sample = AutoHideSample { away, at_edge, hold: held || modal_open };
+    let near = at_edge || move_to.is_some() || near_any(cursor, &rects, POLL_NEAR_PX) || near_edge(cursor, monitor, edge, POLL_NEAR_PX);
     Some((sample, move_to, near))
 }
 
@@ -1427,7 +1428,7 @@ fn sample_extra(window: &WebviewWindow, edge: DockEdge) -> Option<(AutoHideSampl
     let span = if edge.vertical() { (rect.top, rect.bottom) } else { (rect.left, rect.right) };
     let at_edge = at_reveal_edge(cursor, monitor, span, edge);
     let away = !rects.is_empty() && !near_any(cursor, &rects, margin) && !in_edge_gap(cursor, &rects, monitor, edge);
-    let sample = AutoHideSample { away, at_edge, hold: held || super::genie::busy() };
+    let sample = AutoHideSample { away, at_edge, hold: held };
     let near = at_edge || near_any(cursor, &rects, POLL_NEAR_PX) || near_edge(cursor, monitor, edge, POLL_NEAR_PX);
     Some((sample, near))
 }
@@ -1456,11 +1457,15 @@ pub fn summon_search(app: &AppHandle) {
     let _ = app.emit("search:summon", label.clone());
 }
 
-/// Put the dock on another monitor (same edge) and remember it, like a drag-snap does.
+/// Put the dock on another monitor (same edge) and remember it, like a drag-snap does. A move already asked
+/// for (the window has not landed yet) is not asked again on every tick.
 fn move_dock_to(app: &AppHandle, monitor_name: String) {
     {
         let state = app.state::<AppState>();
         let mut settings = state.settings.write();
+        if settings.monitor.as_deref() == Some(monitor_name.as_str()) {
+            return;
+        }
         settings.monitor = Some(monitor_name);
         let _ = settings.save(&state.db);
     }
@@ -1623,13 +1628,23 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                     if !hidden {
                         // Auto-hide only runs while no fullscreen app already has the dock hidden.
                         let sample = if auto_on { sample_auto_hide(&app, dock_hwnd, edge) } else { Some((AutoHideSample::default(), None, true)) };
-                        let sample = sample.map(|(s, move_to, near)| {
+                        let stays = {
+                            let s = app.state::<AppState>();
+                            let s = s.settings.read();
+                            s.dock_all_monitors || s.monitor_pinned
+                        };
+                        let genie = super::genie::busy();
+                        let sample = sample.map(|(mut s, move_to, near)| {
                             // Mid-slide the state machine needs its fine steps; otherwise poll by distance.
                             auto_poll = if near || matches!(auto.phase, AutoHidePhase::Leaving(_)) { AUTO_HIDE_POLL } else { AUTO_HIDE_IDLE_POLL };
-                            if let Some(name) = move_to.filter(|_| extra_docks(&app).is_empty()) {
-                                // Second screen: the dock follows the cursor to the edge it touches.
+                            // Second screen: the dock follows the cursor to the edge it touches. Never with a dock on
+                            // every screen, even while those are still being built (the main dock jumped screens then),
+                            // nor once a screen was picked in Settings (#9).
+                            if let Some(name) = move_to.filter(|_| !stays) {
                                 move_dock_to(&app, name);
                             }
+                            // A genie keeps a shown dock up but never reveals a hidden one (it woke every screen's dock).
+                            s.hold |= genie && !auto.is_hidden();
                             s
                         });
                         match sample.and_then(|s| auto.step(auto_on, s, Instant::now())) {
@@ -1657,7 +1672,8 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                             }
                             let machine = extra_auto.entry(label.clone()).or_default();
                             let sample = if auto_on { sample_extra(&window, edge) } else { Some((AutoHideSample::default(), true)) };
-                            let Some((s, near)) = sample else { continue };
+                            let Some((mut s, near)) = sample else { continue };
+                            s.hold |= genie && !machine.is_hidden();
                             if near || matches!(machine.phase, AutoHidePhase::Leaving(_)) {
                                 auto_poll = AUTO_HIDE_POLL;
                             }

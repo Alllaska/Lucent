@@ -1374,10 +1374,23 @@ pub fn shell_exec_sta(verb: &'static str, target: &'static str, args: Option<&'s
         .map_err(|_| "launch thread panicked".to_string())?
 }
 
+/// Folder of an absolute `.exe` path (None for bare names such as `explorer.exe`, URLs, shortcuts).
+pub fn working_dir(target: &str) -> Option<String> {
+    let path = Path::new(target);
+    let exe = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"));
+    if !exe || !path.is_absolute() {
+        return None;
+    }
+    path.parent().filter(|p| !p.as_os_str().is_empty()).map(|p| p.to_string_lossy().into_owned())
+}
+
 fn shell_exec(verb: &str, target: &str, args: Option<&str>, show: SHOW_WINDOW_CMD) -> Result<(), String> {
     let wverb = wide(verb);
     let wtarget = wide(target);
     let wargs = args.map(wide);
+    // Start in the program's own folder, like Explorer does: apps such as G-Helper only open their window when
+    // started from there (otherwise they assume an autostart and stay in the tray). `.lnk` keep their own folder.
+    let wdir = working_dir(target).map(|d| wide(&d));
     // FLAG_NO_UI: a missing target returns an error instead of a modal "Windows cannot find…" box that
     // stays hidden behind the (hidden) taskbar and pins this thread. The UAC prompt still shows.
     let mut info = SHELLEXECUTEINFOW {
@@ -1386,6 +1399,7 @@ fn shell_exec(verb: &str, target: &str, args: Option<&str>, show: SHOW_WINDOW_CM
         lpVerb: PCWSTR(wverb.as_ptr()),
         lpFile: PCWSTR(wtarget.as_ptr()),
         lpParameters: wargs.as_ref().map(|a| PCWSTR(a.as_ptr())).unwrap_or(PCWSTR::null()),
+        lpDirectory: wdir.as_ref().map(|d| PCWSTR(d.as_ptr())).unwrap_or(PCWSTR::null()),
         nShow: show.0,
         ..Default::default()
     };
@@ -1395,6 +1409,15 @@ fn shell_exec(verb: &str, target: &str, args: Option<&str>, show: SHOW_WINDOW_CM
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn programs_start_in_their_own_folder() {
+        assert_eq!(working_dir(r"C:\Tools\GHelper\GHelper.exe").as_deref(), Some(r"C:\Tools\GHelper"));
+        assert_eq!(working_dir(r"C:\Tools\App.EXE").as_deref(), Some(r"C:\Tools"));
+        assert_eq!(working_dir("explorer.exe"), None);
+        assert_eq!(working_dir(r"C:\Users\me\Desktop\Steam.lnk"), None);
+        assert_eq!(working_dir("ms-settings:network-wifi"), None);
+    }
 
     #[test]
     fn browsers_open_a_new_window_with_their_own_switch() {

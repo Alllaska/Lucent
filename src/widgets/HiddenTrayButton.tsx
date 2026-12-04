@@ -164,16 +164,15 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
   const [icons, setIcons] = useState<TrayIcon[]>(lastIcons);
   const [loaded, setLoaded] = useState(lastIcons.length > 0);
   const [error, setError] = useState<string | null>(null);
+  // Viewport coordinates: the name lives in a portal above the card, so the card never clips it (a single row
+  // of icons left no room below a top-row icon) and never scrolls sideways under a long one.
   const [tip, setTip] = useState<{ name: string; x: number; y: number; below: boolean } | null>(null);
   const tipRef = useRef<HTMLDivElement | null>(null);
-  // Keep the name inside the card: a long one centred on an edge column ran past its side and the card
-  // scrolled sideways under the pointer; above a top-row icon it ran past the card's top and was cut.
   useLayoutEffect(() => {
     const el = tipRef.current;
-    const box = el?.offsetParent as HTMLElement | null;
-    if (!el || !box || !tip) return;
-    const max = Math.max(0, box.clientWidth - el.offsetWidth);
-    el.style.left = `${Math.min(max, Math.max(0, tip.x - el.offsetWidth / 2))}px`;
+    if (!el || !tip) return;
+    const max = Math.max(8, window.innerWidth - el.offsetWidth - 8);
+    el.style.left = `${Math.min(max, Math.max(8, tip.x - el.offsetWidth / 2))}px`;
   }, [tip]);
   const [menu, setMenu] = useState<MenuState | null>(null);
 
@@ -280,10 +279,10 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
                   style={{ width: ICON, height: ICON }}
                   aria-label={icon.name}
                   onPointerEnter={(e) => {
-                    const el = e.currentTarget;
-                    // Top row: below the icon (there is no room above it inside the card).
-                    const below = el.offsetTop < 36;
-                    setTip({ name: icon.name, x: el.offsetLeft + el.offsetWidth / 2, y: below ? el.offsetTop + el.offsetHeight : el.offsetTop, below });
+                    const r = e.currentTarget.getBoundingClientRect();
+                    // Above the icon, unless the window's top edge is too close (36 px = the name + its 9 px gap).
+                    const below = r.top < 36;
+                    setTip({ name: icon.name, x: r.left + r.width / 2, y: below ? r.bottom : r.top, below });
                   }}
                   onPointerLeave={() => setTip(null)}
                   onClick={(e) => {
@@ -310,11 +309,13 @@ export function HiddenTrayButton({ preview: previewProp }: WidgetProps) {
               {loaded ? t("tray.none") : t("tray.loading")}
             </div>
           )}
-          {tip && (
-            <div ref={tipRef} data-testid="tray-tooltip" className="lb-tray-tip" data-below={tip.below ? "" : undefined} style={{ top: tip.y }}>
-              {tip.name}
-            </div>
-          )}
+          {tip &&
+            createPortal(
+              <div ref={tipRef} data-testid="tray-tooltip" className="lb-tray-tip" data-below={tip.below ? "" : undefined} style={{ top: tip.y }}>
+                {tip.name}
+              </div>,
+              document.body,
+            )}
         </div>
         {usb.drives && usb.drives.length > 0 && (
           <div data-testid="tray-usb" className="mt-3">

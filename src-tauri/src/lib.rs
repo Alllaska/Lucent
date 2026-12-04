@@ -58,6 +58,7 @@ fn emergency_restore(app: &AppHandle) {
         settings.taskbar_mode = "native".into();
         settings.position = "bottom".into();
         settings.monitor = None;
+        settings.monitor_pinned = false;
         // `taskbar::restore` gave the whole work area back: keep it that way.
         settings.window_overlap = "float".into();
         let _ = settings.save(&state.db);
