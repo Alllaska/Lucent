@@ -1,6 +1,6 @@
 [package]
 name = "lucent"
-version = "2.0.3"
+version = "2.0.4"
 description = "Floating smart widget dock for Windows"
 authors = ["Ayoub-Yone"]
 license = "MIT"
