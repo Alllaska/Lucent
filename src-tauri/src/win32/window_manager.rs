@@ -1313,6 +1313,7 @@ pub fn start_fullscreen_watch(app: AppHandle) {
             let mut extra_auto: HashMap<String, AutoHide> = HashMap::new();
             let mut stale: HashMap<String, StaleHold> = HashMap::new();
             let mut last_monitor_count = 0usize;
+            let mut dwm = super::compositor::RestartWatch::default();
             loop {
                 let auto_on = app.state::<AppState>().settings.read().auto_hide_dock;
                 let foreground_changed = wait_foreground_change(if auto_on { auto_poll.min(FULLSCREEN_POLL) } else { FULLSCREEN_POLL });
@@ -1328,6 +1329,10 @@ pub fn start_fullscreen_watch(app: AppHandle) {
 
                 if last_housekeeping.elapsed() >= HOUSEKEEPING_EVERY {
                     last_housekeeping = Instant::now();
+                    // A new dwm.exe forgot every window's transparency: the dock became a black band.
+                    if dwm.step(super::compositor::compositor_window()) {
+                        super::compositor::recover(&app);
+                    }
                     taskbar::enforce_hidden();
                     graphics::dxgi_capture::verify_affinity();
                     // A screen plugged in or out: add / drop its extra dock.

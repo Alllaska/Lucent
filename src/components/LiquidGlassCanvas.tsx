@@ -30,7 +30,7 @@
 //               Hover only re-runs this composite pass; the blur stays cached.
 
 import { convertFileSrc } from "@tauri-apps/api/core";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { brightDiffusion, type FrostPreset } from "../engine/ThemeEngine";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { isExtraDock, subscribe } from "../lib/ipc";
@@ -733,6 +733,8 @@ export function LiquidGlassCanvas(props: {
   const activeCb = useRef(onActiveChange);
   activeCb.current = onActiveChange;
   const redraw = useRef<(() => void) | null>(null);
+  // Bumped when the browser gives back a lost WebGL context: the renderer is rebuilt from scratch.
+  const [generation, setGeneration] = useState(0);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -748,6 +750,9 @@ export function LiquidGlassCanvas(props: {
     rendererRef.current = renderer;
 
     let disposed = false;
+    // GPU process reset (driver update or reset, DWM restart): every GL object is gone until the
+    // context comes back, so nothing is drawn or uploaded meanwhile and the CSS fallback shows.
+    let lost = false;
     let inflight = false;
     let wanted = 0;
     let fetched = -1;
@@ -779,7 +784,7 @@ export function LiquidGlassCanvas(props: {
 
     const draw = (now: number) => {
       raf = 0;
-      if (disposed) return;
+      if (disposed || lost) return;
       // More diffusion over bright backdrops (from the eased luminance), in 0.1 steps so the cached
       // blur pyramid is rebuilt at most ~10 times while the luminance eases.
       const frost = brightDiffusion(frostRef.current, lum < 0 ? 0 : Math.round(10 * smoothstep(0.4, 0.8, lum)) / 10);
@@ -829,7 +834,7 @@ export function LiquidGlassCanvas(props: {
           const w = Number(resp.headers.get("X-Width"));
           const h = Number(resp.headers.get("X-Height"));
           const buf = new Uint8Array(await resp.arrayBuffer());
-          if (w > 0 && h > 0 && buf.length === w * h * 4 && !disposed) {
+          if (w > 0 && h > 0 && buf.length === w * h * 4 && !disposed && !lost) {
             renderer.upload(w, h, buf, parseInner(resp.headers.get("X-Inner"), w, h));
             scheduleDraw();
           }
@@ -866,6 +871,22 @@ export function LiquidGlassCanvas(props: {
       if (hasFrame) scheduleDraw();
     });
 
+    // preventDefault keeps the context restorable; once it is back the effect runs again.
+    const onLost = (e: Event) => {
+      e.preventDefault();
+      lost = true;
+      if (raf) cancelAnimationFrame(raf);
+      raf = 0;
+      if (hasFrame) {
+        hasFrame = false;
+        activeCb.current(false);
+      }
+      console.warn("[lucent] liquid glass lost its WebGL context");
+    };
+    const onRestored = () => setGeneration((g) => g + 1);
+    canvas.addEventListener("webglcontextlost", onLost);
+    canvas.addEventListener("webglcontextrestored", onRestored);
+
     // Solid themes never read the desktop: their flat source is uploaded by the effect below.
     const off = solidRef.current
       ? () => undefined
@@ -886,14 +907,17 @@ export function LiquidGlassCanvas(props: {
       off();
       offHover();
       ro.disconnect();
+      canvas.removeEventListener("webglcontextlost", onLost);
+      canvas.removeEventListener("webglcontextrestored", onRestored);
       if (raf) cancelAnimationFrame(raf);
-      renderer.dispose();
+      // A lost context's objects are already gone (deleting them on the restored one only warns).
+      if (!lost) renderer.dispose();
       host?.style.removeProperty("--lb-glass-lum");
       host?.style.removeProperty("--glass-contrast-boost");
       if (host) delete host.dataset.glassBright;
       activeCb.current(false);
     };
-  }, []);
+  }, [generation]);
 
   // Solid source: a small flat frame of the theme's surface colour (BGRA, like the capture).
   useEffect(() => {
@@ -912,7 +936,7 @@ export function LiquidGlassCanvas(props: {
     }
     renderer.upload(w, h, px, [0, 0, w, h]);
     redraw.current?.();
-  }, [solid]);
+  }, [solid, generation]);
 
   // Slider / theme / radius / ambient / bulge changes re-composite the frame already on the GPU.
   useEffect(() => {
