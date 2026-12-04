@@ -121,7 +121,14 @@ pub fn overlay_ready(app: AppHandle, window: WebviewWindow) {
     let label = window.label().to_string();
     // Win32 show + SetWindowPos belong on the main thread.
     let h = app.clone();
-    let _ = app.run_on_main_thread(move || window_manager::mark_overlay_ready(&h, &label));
+    let _ = app.run_on_main_thread(move || {
+        // The main dock's page is up: only now does the taskbar go (see `setup`).
+        if label == "dock" && window_manager::first_dock_report() {
+            let mode = h.state::<AppState>().settings.read().taskbar_mode.clone();
+            taskbar::apply(TaskbarMode::parse(&mode));
+        }
+        window_manager::mark_overlay_ready(&h, &label);
+    });
 }
 
 #[tauri::command]
@@ -684,9 +691,27 @@ pub fn set_win_key_search(app: AppHandle, window: WebviewWindow, enabled: bool) 
     Ok(())
 }
 
+/// The dock page handled lone Windows key press `press` (`winkey:press`): it is alive.
 #[tauri::command]
-pub fn cycle_keyboard_layout() -> Result<(), String> {
-    telemetry::cycle_keyboard_layout()
+pub fn winkey_ack(press: u64) {
+    crate::win32::win_key::answered(press);
+}
+
+/// Settings' « Check for updates »: `None` when this is the latest version, else the version now downloading
+/// (the installer then replaces and relaunches Lucent; a dev build only reports it).
+#[tauri::command]
+pub async fn check_for_update(app: AppHandle) -> Result<Option<String>, String> {
+    crate::updater::check(&app).await
+}
+
+#[tauri::command]
+pub fn keyboard_layouts() -> Vec<telemetry::KeyboardLayoutEntry> {
+    telemetry::keyboard_layouts()
+}
+
+#[tauri::command]
+pub fn set_keyboard_layout(hkl: i64) -> Result<(), String> {
+    telemetry::set_keyboard_layout(hkl)
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -10,7 +10,7 @@ use windows::Networking::NetworkOperators::{
     NetworkOperatorTetheringManager, TetheringOperationStatus, TetheringOperationalState,
 };
 use windows::Win32::Foundation::{FILETIME, HWND, LPARAM, WPARAM};
-use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME2};
+use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME2, LOCALE_SNATIVEDISPLAYNAME};
 use windows::Win32::Foundation::ERROR_BUFFER_OVERFLOW;
 use windows::Win32::NetworkManagement::IpHelper::{
     FreeMibTable, GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_DNS_SERVER, GAA_FLAG_SKIP_MULTICAST,
@@ -24,7 +24,7 @@ use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
 use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
-use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardLayout, GetKeyboardLayoutList, HKL};
 use windows::Win32::UI::WindowsAndMessaging::{GetWindowThreadProcessId, PostMessageW, WM_INPUTLANGCHANGEREQUEST};
 use windows::core::w;
 
@@ -265,27 +265,79 @@ fn battery() -> (bool, Option<u8>, bool) {
     (has_battery, percent, status.ACLineStatus == 1)
 }
 
-/// ISO 639-2 code of the foreground window's input language, uppercased ("ENG", "FRA").
-pub fn keyboard_layout() -> String {
+/// One installed keyboard in the Keyboard tile's list.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeyboardLayoutEntry {
+    /// The HKL, handed back as is to `set_keyboard_layout`.
+    pub hkl: i64,
+    /// ISO 639-2 code, uppercased ("FRA"), as on the tile.
+    pub code: String,
+    /// The language in its own words ("Français (France)", "English (South Africa)").
+    pub name: String,
+    /// The foreground app types with it.
+    pub active: bool,
+}
+
+fn locale_text(langid: u32, kind: u32) -> Option<String> {
+    let mut buf = [0u16; 128];
+    let len = unsafe { GetLocaleInfoW(langid, kind, Some(&mut buf)) };
+    (len > 0).then(|| from_wide(&buf))
+}
+
+fn iso_code(hkl: HKL) -> String {
+    let langid = (hkl.0 as usize & 0xFFFF) as u32;
+    locale_text(langid, LOCALE_SISO639LANGNAME2).map(|s| s.to_uppercase()).unwrap_or_else(|| format!("{langid:04X}"))
+}
+
+fn foreground_layout() -> HKL {
     unsafe {
         let fg = HWND(sentinel::last_external_foreground() as *mut core::ffi::c_void);
         let thread = if fg.is_invalid() { 0 } else { GetWindowThreadProcessId(fg, None) };
-        let hkl = GetKeyboardLayout(thread);
-        let langid = (hkl.0 as usize & 0xFFFF) as u32;
-        let mut buf = [0u16; 16];
-        let len = GetLocaleInfoW(langid, LOCALE_SISO639LANGNAME2, Some(&mut buf));
-        if len > 0 { from_wide(&buf).to_uppercase() } else { format!("{langid:04X}") }
+        GetKeyboardLayout(thread)
     }
 }
 
-/// Ask the foreground app to switch to the next installed input language (like Win+Space).
-pub fn cycle_keyboard_layout() -> Result<(), String> {
+fn installed_layouts() -> Vec<HKL> {
+    unsafe {
+        let mut list = vec![HKL::default(); GetKeyboardLayoutList(None).max(0) as usize];
+        let got = GetKeyboardLayoutList(Some(&mut list)).max(0) as usize;
+        list.truncate(got);
+        list
+    }
+}
+
+/// ISO 639-2 code of the foreground window's input language, uppercased ("ENG", "FRA").
+pub fn keyboard_layout() -> String {
+    iso_code(foreground_layout())
+}
+
+/// Installed keyboards in Windows' order. shortcut: a row names the language only, so two layouts of one language look
+/// alike; read the layout's « Layout Display Name » from the registry if someone installs both.
+pub fn keyboard_layouts() -> Vec<KeyboardLayoutEntry> {
+    let current = foreground_layout();
+    installed_layouts()
+        .into_iter()
+        .map(|hkl| {
+            let langid = (hkl.0 as usize & 0xFFFF) as u32;
+            let name = locale_text(langid, LOCALE_SNATIVEDISPLAYNAME).map(|n| {
+                let mut chars = n.chars();
+                chars.next().map(|first| first.to_uppercase().chain(chars).collect()).unwrap_or_default()
+            });
+            KeyboardLayoutEntry { hkl: hkl.0 as isize as i64, code: iso_code(hkl), name: name.unwrap_or_else(|| iso_code(hkl)), active: hkl == current }
+        })
+        .collect()
+}
+
+/// Switch the foreground app to an installed keyboard the user picked (every app, while Windows keeps one input
+/// language for all). Only a keyboard Windows lists is posted.
+pub fn set_keyboard_layout(hkl: i64) -> Result<(), String> {
+    let hkl = installed_layouts().into_iter().find(|h| h.0 as isize as i64 == hkl).ok_or_else(|| "this keyboard is not installed".to_string())?;
     let fg = HWND(sentinel::last_external_foreground() as *mut core::ffi::c_void);
     if fg.is_invalid() {
         return Err("no foreground window to switch".into());
     }
-    // HKL_NEXT = 1
-    unsafe { PostMessageW(Some(fg), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(1)) }.map_err(|e| e.to_string())
+    unsafe { PostMessageW(Some(fg), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(hkl.0 as isize)) }.map_err(|e| e.to_string())
 }
 
 /// Hottest thermal zone in °C (CPU temperature tile). Per zone the tenths-of-kelvin reading, else the
@@ -807,6 +859,22 @@ mod monitor_tests {
         assert!((hottest_zone(&[inst("A", 3181.5)], &[]).unwrap() - 45.0).abs() < 1e-9);
         // 0 K and absurd readings are no reading.
         assert_eq!(hottest_zone(&[inst("A", 0.0)], &[inst("A", 0.0), inst("B", 5000.0)]), None);
+    }
+
+    #[test]
+    fn an_unlisted_keyboard_is_refused() {
+        // Checked against the installed list before anything is posted.
+        assert_eq!(set_keyboard_layout(0x7777_7777), Err("this keyboard is not installed".to_string()));
+    }
+
+    /// Hand check of the keyboard list: `cargo test --lib live_keyboard_layouts -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn live_keyboard_layouts() {
+        let list = keyboard_layouts();
+        println!("{list:#?}");
+        assert!(!list.is_empty());
+        assert!(list.iter().filter(|l| l.active).count() <= 1);
     }
 
     /// Hand check of the real counters: `cargo test --lib live_pdh_sample -- --ignored --nocapture`.

@@ -61,6 +61,8 @@ type Drag =
 const TEAR_DISTANCE = 50;
 /** A left / right dock is this much thicker than the size preset's horizontal bar. */
 const SIDE_SCALE = 1.25;
+/** Live glass still without a desktop frame after this long: no capture on this PC, show the readable smoke. */
+const FIRST_FRAME_WAIT = 2500;
 /** The pill's side that faces the screen centre, per docked edge. */
 const INNER_SIDE = { bottom: "top", top: "bottom", left: "right", right: "left" } as const;
 
@@ -232,6 +234,16 @@ export function DockContainer() {
   useEffect(() => {
     if (clear) setGlassActive(false);
   }, [clear]);
+
+  // Until the first desktop frame the bar wears its theme tint: the dark smoke read as a black bar for a second or
+  // two on slow PCs (#10). It comes only when no frame arrives at all (no capture), so the text stays readable.
+  const [frameLate, setFrameLate] = useState(false);
+  useEffect(() => {
+    setFrameLate(false);
+    if (!glass || solid) return;
+    const t = window.setTimeout(() => setFrameLate(true), FIRST_FRAME_WAIT);
+    return () => window.clearTimeout(t);
+  }, [glass, solid]);
 
   // ------------------------------------------------------------ layout load / sync / persist
 
@@ -627,7 +639,7 @@ export function DockContainer() {
               ? "transform 260ms cubic-bezier(0.4, 0, 1, 1), opacity 220ms ease-in, filter 220ms ease-in"
               : "transform 460ms cubic-bezier(0.22, 1.18, 0.36, 1), opacity 260ms ease-out, filter 320ms ease-out"
           }, background-color 220ms ease, border-color 220ms ease, box-shadow 220ms ease, --lb-amb-1 600ms ease, --lb-amb-2 600ms ease, --lb-amb-3 600ms ease`,
-    background: glass ? (glassActive ? "transparent" : solid ? undefined : "rgba(22, 22, 26, 0.72)") : undefined,
+    background: glass ? (glassActive ? "transparent" : solid || !frameLate ? undefined : "rgba(22, 22, 26, 0.72)") : undefined,
     // The shader paints its own rim light; the CSS border is only for the fallback surface.
     borderColor: glass && glassActive ? "transparent" : undefined,
     backdropFilter: theme.usesGlassShader ? "none" : undefined,

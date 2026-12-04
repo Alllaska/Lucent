@@ -748,6 +748,7 @@ export function LiquidGlassCanvas(props: {
       return;
     }
     rendererRef.current = renderer;
+    canvas.style.opacity = "0";
 
     let disposed = false;
     // GPU process reset (driver update or reset, DWM restart): every GL object is gone until the
@@ -816,6 +817,8 @@ export function LiquidGlassCanvas(props: {
       }
       if (ok !== hasFrame) {
         hasFrame = ok;
+        // Fades in over the CSS fallback (the pill's background eases out at the same pace) instead of popping.
+        canvas.style.opacity = ok ? "1" : "0";
         activeCb.current(ok);
       }
     };
@@ -950,7 +953,7 @@ export function LiquidGlassCanvas(props: {
     <canvas
       ref={canvasRef}
       className="pointer-events-none absolute"
-      style={{ left: -1 - PAD, top: -1 - PAD, width: `calc(100% + ${2 + 2 * PAD}px)`, height: `calc(100% + ${2 + 2 * PAD}px)` }}
+      style={{ left: -1 - PAD, top: -1 - PAD, width: `calc(100% + ${2 + 2 * PAD}px)`, height: `calc(100% + ${2 + 2 * PAD}px)`, transition: "opacity 220ms ease" }}
       aria-hidden
     />
   );

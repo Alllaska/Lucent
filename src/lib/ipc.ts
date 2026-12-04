@@ -10,6 +10,7 @@ import type {
   AppHit,
   BrightnessDisplay,
   ClipItem,
+  KeyboardLayoutEntry,
   MicState,
   RecentItem,
   BrowserProfile,
@@ -105,6 +106,10 @@ export const ipc = {
   closeAppWindow: (hwnd: number) => invoke<void>("close_app_window", { hwnd }),
   /** Main dock only: lone Windows key -> `search:open` (hook installed) or Start (removed). */
   setWinKeySearch: (enabled: boolean) => invoke<void>("set_win_key_search", { enabled }),
+  /** The page handled lone Windows key press `press`: without it the backend gives the key back to Windows. */
+  winKeyAck: (press: number) => invoke<void>("winkey_ack", { press }),
+  /** `null`: this is the latest version; else the version now downloading (it installs and relaunches Lucent). */
+  checkForUpdate: () => invoke<string | null>("check_for_update"),
   launchApp: (path: string) => invoke<void>("launch_app", { path }),
   /** « Nouvelle fenêtre »: starts the app again (a browser with its new-window switch), never focuses the open one. */
   launchNewWindow: (path: string) => invoke<void>("launch_new_window", { path }),
@@ -160,7 +165,9 @@ export const ipc = {
   getScreenTime: (day?: string) => invoke<ScreenTimeDay>("get_screen_time", { day: day ?? null }),
   setRadio: (kind: "wifi" | "bluetooth", on: boolean) => invoke<void>("set_radio", { kind, on }),
   setHotspot: (on: boolean) => invoke<void>("set_hotspot", { on }),
-  cycleKeyboardLayout: () => invoke<void>("cycle_keyboard_layout"),
+  keyboardLayouts: () => invoke<KeyboardLayoutEntry[]>("keyboard_layouts"),
+  /** Only a keyboard from `keyboardLayouts`; the backend refuses any other. */
+  setKeyboardLayout: (hkl: number) => invoke<void>("set_keyboard_layout", { hkl }),
   /** Restart / shutdown must be confirmed in the UI first. */
   openWinxItem: (id: string) => invoke<void>("open_winx_item", { id }),
   powerAction: (action: "lock" | "sleep" | "restart" | "shutdown") => invoke<void>("power_action", { action }),
@@ -262,7 +269,7 @@ export interface AppEvents {
   /** The music tile was pulled out of the bar: detach it into the floating player. */
   "miniplayer:detach": null;
   /** A lone Windows key press (backend `win_key`): the Lucent menu (`winKeyMenu`) toggles, or the Search widget opens. */
-  "winkey:press": null;
+  "winkey:press": number;
   /** Alt+Space (`searchHotkey`): the dock with this label, on the cursor's screen, opens its search. */
   "search:summon": string;
 }
@@ -298,10 +305,18 @@ export function errorMessage(err: unknown): string {
 /** Dock parts that want the lone Windows key (Start button, Search widget): the hook stays installed while at
  * least one of them holds it, and Start opens as usual once none does. */
 let winKeyUsers = 0;
+let winKeyAnswer: (() => void) | null = null;
 export function acquireWinKey(): () => void {
-  if (winKeyUsers++ === 0) void ipc.setWinKeySearch(true).catch(() => undefined);
+  if (winKeyUsers++ === 0) {
+    void ipc.setWinKeySearch(true).catch(() => undefined);
+    // Every press is answered: a page that stopped answering (crashed, hung) gets Start handed back to Windows.
+    winKeyAnswer = subscribe("winkey:press", (press) => void ipc.winKeyAck(press).catch(() => undefined));
+  }
   return () => {
-    if (--winKeyUsers === 0) void ipc.setWinKeySearch(false).catch(() => undefined);
+    if (--winKeyUsers > 0) return;
+    void ipc.setWinKeySearch(false).catch(() => undefined);
+    winKeyAnswer?.();
+    winKeyAnswer = null;
   };
 }
 

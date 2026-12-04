@@ -567,8 +567,9 @@ pub fn on_toast_destroyed(app: &AppHandle) {
     }
 }
 
-/// Settings is clear glass over the live desktop: it is excluded from capture and the region behind it
-/// (screen-space physical px) is captured for its page (`glass://capture?panel=1`).
+/// Settings is clear glass over the desktop: the region behind it (screen-space physical px) is captured for its
+/// page (`glass://capture?panel=1`), live, or one still per placement with « Visible dans les captures » so the
+/// window shows in screenshots.
 pub fn track_panel(window: &tauri::Window) {
     let (Ok(pos), Ok(size), Ok(raw)) = (window.inner_position(), window.inner_size(), window.hwnd()) else { return };
     let rect = RECT { left: pos.x, top: pos.y, right: pos.x + size.width as i32, bottom: pos.y + size.height as i32 };
@@ -1470,6 +1471,18 @@ fn move_dock_to(app: &AppHandle, monitor_name: String) {
         let _ = settings.save(&state.db);
     }
     relayout_and_broadcast(app);
+}
+
+/// The main dock's page reported once (`overlay_ready`): the taskbar mode is applied from then on.
+static DOCK_REPORTED: AtomicBool = AtomicBool::new(false);
+
+/// True on the main dock page's first report only.
+pub fn first_dock_report() -> bool {
+    !DOCK_REPORTED.swap(true, Ordering::SeqCst)
+}
+
+pub fn dock_reported() -> bool {
+    DOCK_REPORTED.load(Ordering::SeqCst)
 }
 
 /// A fullscreen app has the main dock hidden (Alt+Space then leaves it alone).

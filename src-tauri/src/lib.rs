@@ -17,7 +17,7 @@ use i18n::{Lang, Text, tr};
 use storage::db::Db;
 use storage::settings::Settings;
 use win32::sentinel::{self, SentinelEvent};
-use win32::taskbar::{self, TaskbarMode};
+use win32::taskbar;
 use win32::window_manager;
 
 pub use win32::guardian::GUARDIAN_FLAG;
@@ -242,7 +242,10 @@ pub fn run() {
             commands::focus_app_window,
             commands::close_app_window,
             commands::set_win_key_search,
-            commands::cycle_keyboard_layout,
+            commands::winkey_ack,
+            commands::check_for_update,
+            commands::keyboard_layouts,
+            commands::set_keyboard_layout,
             commands::get_providers,
             commands::refresh_provider,
             commands::set_secret,
@@ -329,7 +332,8 @@ pub fn run() {
             let handle = app.handle().clone();
             let settings = handle.state::<AppState>().settings.read().clone();
 
-            taskbar::apply(TaskbarMode::parse(&settings.taskbar_mode));
+            // The taskbar mode is applied by the dock page's first `overlay_ready`, never before: a dock that never came up
+            // (broken WebView2, GPU) left the PC with neither taskbar nor Start, again after every reboot (autostart).
             // A Lucent killed before its guardian ran may have left its reserved bands behind.
             win32::appbar::repair_from_persisted();
             win32::sentinel::set_search_hotkey(settings.search_hotkey);
@@ -340,10 +344,13 @@ pub fn run() {
                 // Shown by `overlay_ready` once the webview painted.
                 window_manager::prepare_overlay(&window);
             }
-            // Fallback: never leave the user without a dock if the frontend fails to report.
+            // Fallback: never leave the user without a dock if the frontend fails to report. The taskbar stays as it is then.
             let ready_handle = handle.clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(30));
+                if !window_manager::dock_reported() {
+                    win32::exit_log("the dock page did not come up within 30 s: the taskbar is left as it is");
+                }
                 let h = ready_handle.clone();
                 let _ = ready_handle.run_on_main_thread(move || window_manager::mark_overlay_ready(&h, "dock"));
             });

@@ -18,7 +18,7 @@
 //! close the open menu went to Windows Start. The helper posts each toggle to the dock process's `lucent-winkey`
 //! thread, which brings the dock forward and emits `winkey:press`.
 
-use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, AtomicU64, Ordering};
 
 use once_cell::sync::OnceCell;
 use tauri::{AppHandle, Emitter};
@@ -123,6 +123,13 @@ static WIN_DOWN: AtomicU32 = AtomicU32::new(0);
 static WIN_CHORD: AtomicBool = AtomicBool::new(false);
 static DOCK: AtomicIsize = AtomicIsize::new(0);
 static APP: OnceCell<AppHandle> = OnceCell::new();
+/// Dock process: lone Win presses handed to the dock page (`winkey:press` carries the number), and the last it answered.
+static PRESSES: AtomicU64 = AtomicU64::new(0);
+static ANSWERED: AtomicU64 = AtomicU64::new(0);
+/// A dock page that has not answered a press after this long is gone (renderer crashed or hung).
+const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
+const VK_CONTROL: u16 = 0x11;
+const VK_ESCAPE: u16 = 0x1B;
 
 /// Start (`Some(dock)`) or stop (`None`) the helper process. Idempotent; the helper is killed by the thread
 /// that started it, and exits on its own when Lucent does.
@@ -345,9 +352,22 @@ fn open_search() {
     if dock != 0 {
         take_foreground(HWND(dock as *mut core::ffi::c_void));
     }
-    if let Some(app) = APP.get() {
-        let _ = app.emit("winkey:press", ());
+    let Some(app) = APP.get() else { return };
+    let press = PRESSES.fetch_add(1, Ordering::SeqCst) + 1;
+    let _ = app.emit("winkey:press", press);
+    std::thread::sleep(ANSWER_WAIT);
+    if ANSWERED.load(Ordering::SeqCst) < press {
+        // Nothing on screen takes the key (with the taskbar hidden, the PC had no Start at all): Windows gets it back
+        // until the dock asks for it again, and Start opens for this press (Ctrl+Esc, injected, so no hook holds it).
+        super::exit_log("the dock did not answer the Windows key: Start handed back to Windows");
+        set_enabled(app, None);
+        send(&[(VK_CONTROL, 0, false, false), (VK_ESCAPE, 0, false, false), (VK_ESCAPE, 0, true, false), (VK_CONTROL, 0, true, false)]);
     }
+}
+
+/// The dock page handled press `press` (`winkey_ack`).
+pub fn answered(press: u64) {
+    ANSWERED.fetch_max(press, Ordering::SeqCst);
 }
 
 #[cfg(test)]

@@ -11,6 +11,7 @@ import {
   BatteryLow,
   BatteryMedium,
   Bluetooth,
+  Check,
   Cpu,
   Gpu,
   HardDrive,
@@ -31,7 +32,7 @@ import { useI18n, type Translate, type TranslationKey } from "../i18n";
 import { formatBytesPerSecond, formatGb, formatPercent } from "../lib/format";
 import { errorMessage, ipc } from "../lib/ipc";
 import { patchSettings, usePolled, usePreview, useSettings, useTelemetry } from "../lib/hooks";
-import type { SystemDetails, TelemetrySample, TopProcesses, WidgetProps } from "../types/lucent";
+import type { KeyboardLayoutEntry, SystemDetails, TelemetrySample, TopProcesses, WidgetProps } from "../types/lucent";
 
 // ---------------------------------------------------------------- quick toggles
 
@@ -584,21 +585,64 @@ function TopAppsWidget({ span, kind }: WidgetProps & { kind: "cpu" | "ram" }) {
 export const TopCpuWidget = (p: WidgetProps) => <TopAppsWidget {...p} kind="cpu" />;
 export const TopRamWidget = (p: WidgetProps) => <TopAppsWidget {...p} kind="ram" />;
 
+/** Click: the installed keyboards, the foreground app's one checked; a pick switches to it. Never a one-click cycle: a
+ *  stray click at the end of the bar switched the input language behind the user's back. */
 export function KeyboardLayoutWidget({ span }: WidgetProps) {
   const history = useTelemetry();
   const preview = usePreview();
   const { t } = useI18n();
+  const cardRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const [layouts, setLayouts] = useState<KeyboardLayoutEntry[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const layout = history[history.length - 1]?.keyboardLayout ?? "–";
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    ipc.keyboardLayouts().then(setLayouts).catch((e) => setError(errorMessage(e)));
+  }, [open]);
+  const pick = (l: KeyboardLayoutEntry) => {
+    if (l.active) return setOpen(false);
+    ipc
+      .setKeyboardLayout(l.hkl)
+      .then(() => setOpen(false))
+      .catch((e) => setError(errorMessage(e)));
+  };
   return (
-    <WidgetCard
-      span={span}
-      title={t("keyboard.title")}
-      onClick={() => !preview && void ipc.cycleKeyboardLayout().catch(() => undefined)}
-    >
-      <div className="flex w-full items-center justify-center gap-1.5">
-        <Keyboard size={15} className="lb-muted" />
-        <span className="font-semibold tracking-wide">{layout}</span>
-      </div>
-    </WidgetCard>
+    <>
+      <WidgetCard span={span} cardRef={cardRef} title={t("widget.keyboard.name")} onClick={() => !preview && setOpen((o) => !o)} className="cursor-pointer">
+        <div className="flex w-full items-center justify-center gap-1.5">
+          <Keyboard size={15} className="lb-muted" />
+          <span className="font-semibold tracking-wide">{layout}</span>
+        </div>
+      </WidgetCard>
+      <Popover anchor={cardRef} open={open} onClose={() => setOpen(false)} width={280} testId="keyboard-flyout">
+        <div className="mb-1 font-semibold">{t("widget.keyboard.name")}</div>
+        {error && <div className="mb-1 text-[11.5px]" style={{ color: "var(--lb-red)" }}>{error}</div>}
+        {!layouts ? (
+          <div className="px-1.5 py-4 text-center text-[12px] lb-muted">{t("common.loading")}</div>
+        ) : (
+          <div role="radiogroup" aria-label={t("widget.keyboard.name")}>
+            {layouts.map((l) => (
+              <button
+                key={l.hkl}
+                role="radio"
+                aria-checked={l.active}
+                data-testid="keyboard-layout"
+                className="lb-row lb-focus flex w-full items-center gap-2.5 rounded-lg border-none bg-transparent px-2 py-1.5 text-start"
+                style={{ color: "var(--lb-text)" }}
+                onClick={() => pick(l)}
+              >
+                <span className="w-8 shrink-0 text-[11px] font-semibold tracking-wide" style={{ color: l.active ? "var(--lb-accent)" : "var(--lb-muted)" }}>
+                  {l.code}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-[12.5px] font-semibold">{l.name}</span>
+                {l.active && <Check size={15} strokeWidth={2.6} className="shrink-0" style={{ color: "var(--lb-accent)" }} />}
+              </button>
+            ))}
+          </div>
+        )}
+      </Popover>
+    </>
   );
 }

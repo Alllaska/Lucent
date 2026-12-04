@@ -1653,6 +1653,8 @@ export function SettingsModal() {
   /** Label of the setting a search result jumped to: scrolled into view and flashed once rendered. */
   const [focusSetting, setFocusSetting] = useState<string | null>(null);
   const [version, setVersion] = useState("");
+  /** « Check for updates »: running, or what it found (shown in place of the version for a few seconds). */
+  const [updateCheck, setUpdateCheck] = useState<{ checking: true } | { checking: false; text: string; failed: boolean; installing: boolean } | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -1705,6 +1707,21 @@ export function SettingsModal() {
     const timer = window.setTimeout(() => setSaving(false), 500);
     return () => window.clearTimeout(timer);
   }, [settings]);
+
+  // An answer stays a few seconds; « Installing… » stays until the installer closes Lucent.
+  useEffect(() => {
+    if (!updateCheck || updateCheck.checking || updateCheck.installing) return;
+    const timer = window.setTimeout(() => setUpdateCheck(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [updateCheck]);
+  const checkUpdate = () => {
+    if (updateCheck?.checking) return;
+    setUpdateCheck({ checking: true });
+    ipc
+      .checkForUpdate()
+      .then((next) => setUpdateCheck({ checking: false, failed: false, installing: next !== null, text: next ? t("update.installing", { version: next }) : t("update.upToDate") }))
+      .catch((e) => setUpdateCheck({ checking: false, failed: true, installing: false, text: `${t("update.failed")}: ${errorMessage(e)}` }));
+  };
 
   useEffect(() => {
     if (!confirmReset) return;
@@ -1759,9 +1776,27 @@ export function SettingsModal() {
           <div data-tauri-drag-region className="flex items-center gap-2 px-1 pt-0.5">
             <img src={appIconUrl(settings?.theme)} alt="" width={26} height={26} className="rounded-[7px]" draggable={false} />
             <span data-tauri-drag-region className="text-[15px] font-bold tracking-tight">Lucent</span>
-            {version && (
-              <span className="rounded-full px-1.5 py-[1px] text-[10px] font-semibold tabular-nums lb-muted" style={{ background: "var(--g-hair)" }}>
-                v{version}
+            <button
+              type="button"
+              onClick={checkUpdate}
+              disabled={updateCheck?.checking}
+              aria-label={t("update.check")}
+              title={t("update.check")}
+              data-testid="check-update"
+              className="lb-focus grid size-5 shrink-0 place-items-center rounded-full border-none bg-transparent p-0 lb-muted hover:bg-[var(--g-hair)]"
+              style={{ color: "inherit" }}
+            >
+              <RefreshCw size={11} strokeWidth={2.4} className={updateCheck?.checking ? "motion-safe:animate-spin" : ""} />
+            </button>
+            {(version || updateCheck) && (
+              <span
+                aria-live="polite"
+                title={updateCheck && !updateCheck.checking ? updateCheck.text : undefined}
+                data-testid="version-badge"
+                className="min-w-0 truncate rounded-full px-1.5 py-[1px] text-[10px] font-semibold tabular-nums lb-muted"
+                style={{ background: "var(--g-hair)", color: updateCheck && !updateCheck.checking && updateCheck.failed ? "var(--lb-red)" : undefined }}
+              >
+                {updateCheck && !updateCheck.checking ? (updateCheck.failed ? t("update.failed") : updateCheck.text) : `v${version}`}
               </span>
             )}
           </div>

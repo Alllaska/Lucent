@@ -647,6 +647,17 @@ export interface RadioStatus {
   hotspot: boolean | null;
 }
 
+/** One installed keyboard (Keyboard tile list). `hkl` goes back as is to `setKeyboardLayout`. */
+export interface KeyboardLayoutEntry {
+  hkl: number;
+  /** ISO 639-2, uppercased ("FRA"). */
+  code: string;
+  /** The language in its own words ("Français (France)"). */
+  name: string;
+  /** The foreground app types with it. */
+  active: boolean;
+}
+
 export interface TelemetrySample {
   ts: number;
   cpuPercent: number;

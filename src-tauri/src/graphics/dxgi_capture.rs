@@ -21,10 +21,12 @@
 //!   2004 (8.1, early 10) that flag acts as WDA_MONITOR (a black window in its own capture), so
 //!   nothing is captured there: the dock and Settings keep their frosted fallback surfaces.
 //! * Frames are served to WebGL through the `glass://capture?t=<seq>` URI scheme.
-//! * Second region, the Settings window ("panel"): captured exactly behind it (it is excluded from
-//!   capture too) so its clear glass can blur and refract the live desktop. Same thread and same
-//!   duplication (one per output per process); served as `glass://capture?panel=1`, announced to the
-//!   Settings window with `glass:panel`. Runs whenever Settings is open, whatever the theme. Half
+//! * Second region, the Settings window ("panel"): captured exactly behind it so its clear glass can blur and
+//!   refract the desktop. Same thread and same duplication (one per output per process); served as
+//!   `glass://capture?panel=1`, announced to the Settings window with `glass:panel`. The window is excluded from
+//!   capture and its glass follows the live desktop; with « Visible dans les captures » (`SNAPSHOT`) it takes one
+//!   still per placement instead, excluded only until that picture is taken (`PANEL_DONE`), then it shows in
+//!   screenshots and streams again; moving it takes a new one. Runs whenever Settings is open, whatever the theme. Half
 //!   resolution RGBA (no per-pixel work in the page), at most ~15 fps, and never refreshed while the
 //!   pointer is over Settings: a software cursor is baked into the desktop image and showed up behind
 //!   the glass (frames that must be taken then, on open / move, get the pointer box painted over).
@@ -89,6 +91,12 @@ static PANEL: Lazy<Mutex<FrameBuffer>> = Lazy::new(|| Mutex::new(FrameBuffer::em
 static PANEL_FORCE: AtomicBool = AtomicBool::new(true);
 /// The region behind Settings changed but was not refreshed yet (pointer over it, or throttled).
 static PANEL_PENDING: AtomicBool = AtomicBool::new(false);
+/// Window the panel belongs to (Settings, or the dock for its Start menu), excluded until its still is taken.
+static PANEL_HWND: AtomicIsize = AtomicIsize::new(0);
+/// Snapshot mode only: the still behind the panel is taken, its window is capturable again and nothing is read for it.
+static PANEL_DONE: AtomicBool = AtomicBool::new(false);
+/// When the panel's exclusion went on (DWM applies it on a later composition).
+static PANEL_EXCLUDED_AT: Lazy<Mutex<Instant>> = Lazy::new(|| Mutex::new(Instant::now()));
 /// Settings frames are downsampled by this factor (seen through blurred, distorted glass).
 const PANEL_SCALE: usize = 2;
 /// Settings refreshes at most this often; the dock keeps MAX_FPS.
@@ -140,28 +148,29 @@ fn wake() {
 fn targets() -> (Option<RECT>, Option<RECT>) {
     let frozen = SNAPSHOT.load(Ordering::SeqCst) && SNAP_DONE.load(Ordering::SeqCst);
     let dock = if !ENABLED.load(Ordering::SeqCst) || PAUSED.load(Ordering::SeqCst) || frozen { None } else { *CAPTURE_RECT.lock() };
-    (dock, *PANEL_RECT.lock())
+    let panel = if PANEL_DONE.load(Ordering::SeqCst) { None } else { *PANEL_RECT.lock() };
+    (dock, panel)
 }
 
-/// Track the Settings window (`hwnd`, screen-space physical `rect`): exclude it from capture and
-/// capture what is behind it. `None` (window destroyed) stops and frees the frame.
+/// Track the Settings window (`hwnd`, screen-space physical `rect`): exclude it from capture (in snapshot mode until
+/// the still behind it is taken). `None` (window destroyed) stops and frees the frame.
 pub fn set_panel(hwnd: isize, rect: Option<RECT>) {
     let rect = rect.filter(|_| live_supported());
-    if rect.is_some() && hwnd != 0 {
-        let hwnd = HWND(hwnd as *mut core::ffi::c_void);
-        unsafe {
-            let mut current = 0u32;
-            if GetWindowDisplayAffinity(hwnd, &mut current).is_err() || current != WDA_EXCLUDEFROMCAPTURE.0 {
-                let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
-            }
-        }
-    }
     let mut current = PANEL_RECT.lock();
-    if *current == rect {
+    if *current == rect && PANEL_HWND.load(Ordering::SeqCst) == hwnd {
         return;
     }
     *current = rect;
     drop(current);
+    let previous = PANEL_HWND.swap(hwnd, Ordering::SeqCst);
+    if previous != 0 && previous != hwnd {
+        release_panel(previous);
+    }
+    PANEL_DONE.store(false, Ordering::SeqCst);
+    if rect.is_some() && hwnd != 0 {
+        set_affinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+        *PANEL_EXCLUDED_AT.lock() = Instant::now();
+    }
     if rect.is_none() {
         let mut frame = PANEL.lock();
         frame.seq = 0;
@@ -169,6 +178,15 @@ pub fn set_panel(hwnd: isize, rect: Option<RECT>) {
     }
     PANEL_FORCE.store(true, Ordering::SeqCst);
     wake();
+}
+
+/// The panel's window shows in captures again: Settings plainly, the dock with its own rule (`apply_affinity`).
+fn release_panel(hwnd: isize) {
+    if hwnd == DOCK_HWND.load(Ordering::SeqCst) {
+        apply_affinity();
+    } else {
+        set_affinity(hwnd, WDA_NONE);
+    }
 }
 
 /// Screen-space physical rect behind the dock pill.
@@ -208,7 +226,9 @@ fn apply_affinity() {
         return;
     }
     let frozen = SNAPSHOT.load(Ordering::SeqCst) && SNAP_DONE.load(Ordering::SeqCst);
-    let wanted = wanted_affinity(ENABLED.load(Ordering::SeqCst), PAUSED.load(Ordering::SeqCst), frozen);
+    // The Start menu's still is being taken behind the dock: it stays excluded until then.
+    let menu_still = raw == PANEL_HWND.load(Ordering::SeqCst) && !PANEL_DONE.load(Ordering::SeqCst) && PANEL_RECT.lock().is_some();
+    let wanted = if menu_still { WDA_EXCLUDEFROMCAPTURE } else { wanted_affinity(ENABLED.load(Ordering::SeqCst), PAUSED.load(Ordering::SeqCst), frozen) };
     if set_affinity(raw, wanted) && wanted == WDA_EXCLUDEFROMCAPTURE {
         *EXCLUDED_AT.lock() = Instant::now();
     }
@@ -377,7 +397,9 @@ fn extra_loop(app: AppHandle, label: String, slot: Arc<ExtraSlot>) {
             if force || (presented && cap.region_changed(&info, &watch)) {
                 if let Ok(seq) = cap.read_region(&texture, &local, inner_rect(&local, &pill), 0, &slot.frame) {
                     cap.dock_read = Some(local);
-                    slot.force.store(false, Ordering::SeqCst);
+                    if force {
+                        slot.force.store(false, Ordering::SeqCst);
+                    }
                     if let Some(seq) = seq {
                         let _ = app.emit_to(label.as_str(), "glass:frame", seq);
                     }
@@ -413,7 +435,25 @@ pub fn set_snapshot(enabled: bool) {
     SNAP_DONE.store(false, Ordering::SeqCst);
     FORCE_FULL.store(true, Ordering::SeqCst);
     apply_affinity();
+    rearm_panel();
     wake();
+}
+
+/// The open panel (Settings, or the dock's Start menu) takes a new picture: excluded again until it is read, then
+/// released in snapshot mode or kept live otherwise.
+fn rearm_panel() {
+    let hwnd = PANEL_HWND.load(Ordering::SeqCst);
+    if hwnd == 0 || PANEL_RECT.lock().is_none() {
+        return;
+    }
+    PANEL_DONE.store(false, Ordering::SeqCst);
+    if hwnd == DOCK_HWND.load(Ordering::SeqCst) {
+        apply_affinity();
+    } else {
+        set_affinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
+    }
+    *PANEL_EXCLUDED_AT.lock() = Instant::now();
+    PANEL_FORCE.store(true, Ordering::SeqCst);
 }
 
 fn inflate(rect: &RECT, by: i32) -> RECT {
@@ -843,6 +883,10 @@ pub fn start(app: AppHandle) {
                     continue;
                 }
                 let panel_force = panel_region.is_some() && PANEL_FORCE.load(Ordering::SeqCst);
+                if panel_force && PANEL_EXCLUDED_AT.lock().elapsed() < EXCLUDE_SETTLE {
+                    std::thread::sleep(Duration::from_millis(30));
+                    continue;
+                }
                 let forced = dock_force || panel_force;
                 let timeout = if forced { 100 } else { ACQUIRE_TIMEOUT_MS };
                 match unsafe { cap.duplication.AcquireNextFrame(timeout, &mut info, &mut resource) } {
@@ -889,7 +933,9 @@ pub fn start(app: AppHandle) {
                         match cap.read_region(texture, &local, inner_rect(&local, &pill), 0, &LATEST) {
                             Ok(seq) => {
                                 cap.dock_read = Some(local);
-                                FORCE_FULL.store(false, Ordering::SeqCst);
+                                if dock_force {
+                                    FORCE_FULL.store(false, Ordering::SeqCst);
+                                }
                                 if let Some(seq) = seq {
                                     let _ = app.emit_to("dock", "glass:frame", seq);
                                 }
@@ -917,11 +963,20 @@ pub fn start(app: AppHandle) {
                         let baked = pointer.map(|(x, y)| (x - cap.desktop.left, y - cap.desktop.top));
                         match cap.read_panel(texture, &local, inner_rect(&rect, &screen), baked) {
                             Ok(seq) => {
-                                PANEL_FORCE.store(false, Ordering::SeqCst);
+                                // Only the read that consumed the flag clears it: one set meanwhile (switch, move) still counts.
+                                if panel_force {
+                                    PANEL_FORCE.store(false, Ordering::SeqCst);
+                                }
                                 PANEL_PENDING.store(false, Ordering::SeqCst);
                                 last_panel = Instant::now();
                                 if let Some(seq) = seq {
                                     let _ = app.emit_to("settings", "glass:panel", seq);
+                                }
+                                // « Visible dans les captures »: still taken, the panel's window shows in screenshots
+                                // again until it moves. Otherwise it stays excluded and its glass stays live.
+                                if panel_force && SNAPSHOT.load(Ordering::SeqCst) {
+                                    PANEL_DONE.store(true, Ordering::SeqCst);
+                                    release_panel(PANEL_HWND.load(Ordering::SeqCst));
                                 }
                             }
                             Err(err) => set_status(&format!("error: {err}")),
