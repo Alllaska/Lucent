@@ -1200,6 +1200,7 @@ html[data-preview="on"] .lb-mag-label {
 .lgw-stage[data-play="genie"] .lgw-win { animation-name: lgw-genie; }
 .lgw-stage[data-play="pop"] .lgw-win { animation-name: lgw-pop; transform-origin: 50% 50%; }
 .lgw-stage[data-play="glide"] .lgw-win { animation-name: lgw-glide; }
+.lgw-stage[data-play="windows"] .lgw-win { animation-name: lgw-windows; transform-origin: 50% 50%; }
 .lgw-stage[data-play="none"] .lgw-win { animation-name: lgw-none; animation-timing-function: step-end; }
 @keyframes lgw-genie {
   0%, 100% { transform: none; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%); opacity: 1; animation-timing-function: cubic-bezier(0.5, 0, 0.75, 0); }
@@ -1219,6 +1220,11 @@ html[data-preview="on"] .lb-mag-label {
 @keyframes lgw-glide {
   0%, 100% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(0.55, 0, 1, 0.45); }
   32%, 64% { transform: translateY(14px); opacity: 0; animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1); }
+}
+/* Windows 11: shrinks to 30 % toward the dock icon and fades, on Windows' cubic-bezier(0, 0, 0, 1). */
+@keyframes lgw-windows {
+  0%, 100% { transform: none; opacity: 1; animation-timing-function: cubic-bezier(0, 0, 0, 1); }
+  24%, 64% { transform: translateY(26px) scale(0.3); opacity: 0; animation-timing-function: cubic-bezier(0, 0, 0, 1); }
 }
 @media (prefers-reduced-motion: reduce) {
   .lgw-slide,

@@ -15,7 +15,7 @@ export type DockPosition = "bottom" | "top" | "left" | "right";
 export type TaskbarMode = "native" | "auto_hide" | "completely_hidden";
 export type Language = "fr" | "en" | "es" | "ar" | "de" | "tr" | "ja" | "pt" | "it" | "ru" | "ko" | "zh" | "nl" | "fa";
 /** « Window Animation Style » (genie.rs `Style`): "none" = instant, no transition at all. */
-export type WindowAnimationStyle = "genie" | "pop" | "glide" | "none";
+export type WindowAnimationStyle = "genie" | "pop" | "glide" | "windows" | "none";
 /** Genie length preset: fast 190 ms, normal 260 ms, smooth 340 ms (other styles scale with it). */
 export type WindowAnimationSpeed = "fast" | "normal" | "smooth";
 export type GlassTint = "clear" | "azure" | "violet" | "mint" | "smoke" | "rose" | "amber" | "ocean";

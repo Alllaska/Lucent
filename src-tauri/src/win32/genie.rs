@@ -47,6 +47,8 @@ pub enum Style {
     Glide,
     /// « None (Instant) »: no overlay and no Windows transition.
     Instant,
+    /// « Windows 11 »: Windows' own minimize, shrink toward the icon with a fade (see `layout`).
+    Windows,
 }
 
 static STYLE: AtomicU8 = AtomicU8::new(0);
@@ -57,11 +59,18 @@ impl Style {
             "pop" => Style::Pop,
             "glide" => Style::Glide,
             "none" => Style::Instant,
+            "windows" => Style::Windows,
             _ => Style::Genie,
         }
     }
-    fn ms(self, restoring: bool) -> u64 {
+    /// Time easing of the overlay run (the funnel's restore has its own `RESTORE_EASE`).
+    pub(crate) fn ease(self) -> Option<(f32, f32, f32, f32)> {
+        (self == Style::Windows).then_some(WIN11_EASE)
+    }
+    pub(crate) fn ms(self, restoring: bool) -> u64 {
         let base = match (self, restoring) {
+            (Style::Windows, false) => 250,
+            (Style::Windows, true) => 333,
             (Style::Pop, false) => 300,
             (Style::Pop, true) => 360,
             (Style::Glide, false) => 320,
@@ -88,16 +97,12 @@ pub fn set_style(s: &str, speed: &str) {
     SPEED_MS.store(speed_ms(speed), Ordering::Relaxed);
 }
 
-/// Genie length of the current speed preset (Settings preview).
-pub fn genie_ms() -> u64 {
-    Style::Genie.ms(false)
-}
-
-fn style() -> Style {
+pub(crate) fn style() -> Style {
     match STYLE.load(Ordering::Relaxed) {
         1 => Style::Pop,
         2 => Style::Glide,
         3 => Style::Instant,
+        4 => Style::Windows,
         _ => Style::Genie,
     }
 }
@@ -259,6 +264,7 @@ pub(crate) fn opacity(p: f32) -> u8 {
 
 /// Frame of `style` at progress `p` (0 = the window as it is, 1 = gone): strips + their opacity.
 /// Pop / Glide are eased on `p²`, which reads as an ease-in when minimizing and a soft deceleration when restoring.
+/// Windows is linear in `p`: its run eases time instead (`Style::ease`).
 pub fn layout(style: Style, win: Rf, icon: Rf, p: f32, n: usize) -> (Vec<Strip>, u8) {
     let q = p * p;
     let fade = (255.0 * (1.0 - q)).round() as u8;
@@ -274,9 +280,25 @@ pub fn layout(style: Style, win: Rf, icon: Rf, p: f32, n: usize) -> (Vec<Strip>,
             let dy = toward * 0.18 * h * q;
             (vec![Strip { v0: 0.0, v1: 1.0, dst: Rf { t: win.t + dy, b: win.b + dy, ..win } }], fade)
         }
+        Style::Windows => {
+            let s = lerp(1.0, WIN11_SCALE, p);
+            let (x, y) = (lerp(cx, (icon.l + icon.r) / 2.0, p), lerp(cy, (icon.t + icon.b) / 2.0, p));
+            let dst = Rf { l: x - 0.5 * w * s, t: y - 0.5 * h * s, r: x + 0.5 * w * s, b: y + 0.5 * h * s };
+            (vec![Strip { v0: 0.0, v1: 1.0, dst }], (255.0 * (1.0 - p)).round() as u8)
+        }
         Style::Genie | Style::Instant => (strips(win, icon, p, n), opacity(p)),
     }
 }
+
+/// « Windows 11 » style, a copy of Windows 11's own minimize / restore. Windows gives no figures for
+/// the window itself; its motion guidance (learn.microsoft.com, « Motion in Windows 11 ») gives the
+/// curves: an exit is « Fast Out » cubic-bezier(0, 0, 0, 1) combined with a fade out, an entrance is
+/// « Fast In » on the same curve, timed 167 / 250 / 333 ms. So the window shrinks to 30 % of its size
+/// while its centre travels to the icon and it fades out (opacity follows progress), on that curve in
+/// time: 250 ms out, 333 ms back at normal speed. Restore is the same path backwards on the same curve,
+/// so it leaves the icon fast and lands softly at full size.
+pub(crate) const WIN11_EASE: (f32, f32, f32, f32) = (0.0, 0.0, 0.0, 1.0);
+const WIN11_SCALE: f32 = 0.3;
 
 
 static BUSY: Lazy<Mutex<HashSet<isize>>> = Lazy::new(|| Mutex::new(HashSet::new()));
@@ -609,7 +631,7 @@ impl Overlay {
             // per frame (~42 µs measured), so the count follows the refresh rate: 96 at 60 Hz, 82 at
             // 144 Hz, 49 at 240 Hz (≈ 50 % of a refresh), and strips stay ≥ 8 px of window each.
             // Genie, Pop and Glide move the window as one piece: a single thumbnail.
-            let n = if matches!(style, Style::Genie | Style::Pop | Style::Glide) { 1 } else { strip_budget().min(((win.b - win.t) / 8.0) as usize).clamp(24, 96) };
+            let n = if matches!(style, Style::Genie | Style::Pop | Style::Glide | Style::Windows) { 1 } else { strip_budget().min(((win.b - win.t) / 8.0) as usize).clamp(24, 96) };
             let mut thumbs = Vec::with_capacity(n);
             for _ in 0..n {
                 match DwmRegisterThumbnail(hwnd, source) {
@@ -667,7 +689,7 @@ impl Overlay {
 
     /// Runs the animation to its end, vsynced on DWM (`reverse`: icon -> window).
     fn run(&self, ms: u64, reverse: bool) {
-        run_frames(ms, reverse, None, |p| self.frame(p));
+        run_frames(ms, reverse, self.style.ease(), |p| self.frame(p));
     }
 }
 
@@ -1107,7 +1129,7 @@ mod tests {
 
     #[test]
     fn every_style_starts_as_the_window_opaque_and_ends_invisible() {
-        for style in [Style::Genie, Style::Pop, Style::Glide] {
+        for style in [Style::Genie, Style::Pop, Style::Glide, Style::Windows] {
             for icon in [ICON_BELOW, ICON_ABOVE] {
                 let (s0, a0) = layout(style, WIN, icon, 0.0, 24);
                 assert!(close(union(&s0), WIN), "{style:?} p=0 is not the window");
@@ -1118,10 +1140,36 @@ mod tests {
     }
 
     #[test]
+    fn windows_style_shrinks_into_the_icon_and_fades() {
+        for icon in [ICON_BELOW, ICON_ABOVE] {
+            let centre = |r: Rf| ((r.l + r.r) / 2.0, (r.t + r.b) / 2.0);
+            let (ix, iy) = centre(icon);
+            let mut prev = (WIN.r - WIN.l, f32::MAX, 256u16);
+            for k in 1..=20 {
+                let (s, a) = layout(Style::Windows, WIN, icon, k as f32 / 20.0, 1);
+                let d = s[0].dst;
+                let (w, (x, y)) = (d.r - d.l, centre(d));
+                let dist = ((x - ix).powi(2) + (y - iy).powi(2)).sqrt();
+                // Smaller, nearer the icon and fainter at every step; the window keeps its proportions.
+                assert!(w < prev.0 && dist < prev.1 && (a as u16) < prev.2, "k = {k}");
+                assert!(((d.b - d.t) / w - (WIN.b - WIN.t) / (WIN.r - WIN.l)).abs() < 1e-3);
+                prev = (w, dist, a as u16);
+            }
+            // Lands on the icon at 30 % of the window, invisible.
+            let (s, a) = layout(Style::Windows, WIN, icon, 1.0, 1);
+            assert!(prev.1 < 0.01 && (s[0].dst.r - s[0].dst.l - 0.3 * (WIN.r - WIN.l)).abs() < 0.01 && a == 0);
+        }
+        // Windows' « Fast » curve front-loads the motion: most of the way after a fifth of the time.
+        assert!(bezier(WIN11_EASE, 0.2) > 0.6);
+        assert_eq!(Style::Windows.ease(), Some(WIN11_EASE));
+        assert_eq!(Style::Pop.ease(), None);
+    }
+
+    #[test]
     fn bezier_matches_css_and_is_monotonic() {
         // `ease` = cubic-bezier(0.25, 0.1, 0.25, 1) is 0.8024 at x = 0.5 (browser value).
         assert!((bezier((0.25, 0.1, 0.25, 1.0), 0.5) - 0.8024).abs() < 2e-3);
-        for c in [PINCH, POUR, RESTORE_EASE] {
+        for c in [PINCH, POUR, RESTORE_EASE, WIN11_EASE] {
             assert!(bezier(c, 0.0).abs() < 1e-4 && (bezier(c, 1.0) - 1.0).abs() < 1e-4);
             let v: Vec<f32> = (0..=100).map(|i| bezier(c, i as f32 / 100.0)).collect();
             assert!(v.windows(2).all(|w| w[1] >= w[0] - 1e-5), "{c:?} not monotonic");
@@ -1157,6 +1205,7 @@ mod tests {
         assert_eq!(Style::parse("warp"), Style::Genie); // removed style: old settings fall back
         assert_eq!(Style::parse("none"), Style::Instant);
         assert_eq!(Style::parse("glide"), Style::Glide);
+        assert_eq!(Style::parse("windows"), Style::Windows);
         assert_eq!(Style::parse("bogus"), Style::Genie);
     }
 

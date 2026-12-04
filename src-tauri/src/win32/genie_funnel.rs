@@ -25,7 +25,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::w;
 
-use super::genie::{Rf, Shape, opacity};
+use super::genie::{Rf, Shape, Style, layout, opacity};
 
 /// `PW_RENDERFULLCONTENT`: also captures DirectX / Chromium / UWP content (Windows 8.1+).
 const PW_RENDERFULLCONTENT: u32 = 2;
@@ -255,6 +255,8 @@ pub struct Funnel {
     snap: Arc<Snap>,
     /// Rows [top, bottom) drawn last frame: only those (plus the new ones) are cleared.
     drawn: std::cell::Cell<(i32, i32)>,
+    /// Genie draws the funnel; a single-piece style (Settings preview only) draws its `layout` rectangle.
+    style: Style,
 }
 
 impl Funnel {
@@ -287,7 +289,7 @@ impl Funnel {
             )
             .ok()?
         };
-        Some(Funnel { hwnd, dib, origin: (l, t), size: (w, h), win, icon, snap, drawn: std::cell::Cell::new((0, h)) })
+        Some(Funnel { hwnd, dib, origin: (l, t), size: (w, h), win, icon, snap, drawn: std::cell::Cell::new((0, h)), style: Style::Genie })
     }
 
     /// Shows the window and waits for the composition that puts it on screen, so whatever the caller
@@ -307,7 +309,17 @@ impl Funnel {
         let shape = Shape::at(self.win, self.icon, p);
         let snap: &Snap = &self.snap;
         let base = &snap.levels[0];
-        let span = span(&shape);
+        // Single-piece styles: one rectangle, every row maps linearly onto the whole source.
+        let flat = matches!(self.style, Style::Pop | Style::Glide | Style::Windows).then(|| layout(self.style, self.win, self.icon, p, 1));
+        let rect = flat.as_ref().map(|(s, a)| (s[0].dst, *a));
+        let span = match rect {
+            Some((d, _)) => (d.b - d.t >= 0.5).then_some((d.t, d.b)),
+            None => span(&shape),
+        };
+        let row_at = |y: f32| match rect {
+            Some((d, _)) => Some(((y - d.t) / (d.b - d.t), d.l, d.r)),
+            None => row_of(&shape, y),
+        };
         // Rows to draw this frame; every row in [lo, hi) is either cleared (drawn last frame) or drawn.
         let (draw_t, draw_b) = span.map_or((0, 0), |(t, b)| (((t - oy).floor() as i32).max(0), ((b - oy).ceil() as i32).min(h)));
         let (lo, hi) = (prev_t.max(0).min(draw_t), prev_b.min(h).max(draw_b));
@@ -326,7 +338,7 @@ impl Funnel {
             if cover_y <= 0.0 {
                 return false;
             }
-            let Some((v, l, r)) = row_of(&shape, (y + 0.5).clamp(span_t + 1e-3, span_b - 1e-3)) else { return false };
+            let Some((v, l, r)) = row_at((y + 0.5).clamp(span_t + 1e-3, span_b - 1e-3)) else { return false };
             let (l, r) = (l - ox, r - ox);
             if r - l < 0.25 {
                 return false;
@@ -373,7 +385,7 @@ impl Funnel {
         };
         self.drawn.set((top, bottom.max(top)));
         let dirty = RECT { left: 0, top: prev_t.min(top).max(0), right: w, bottom: prev_b.max(bottom).min(h) };
-        self.present(opacity(p), (dirty.bottom > dirty.top).then_some(dirty));
+        self.present(rect.map_or_else(|| opacity(p), |(_, a)| a), (dirty.bottom > dirty.top).then_some(dirty));
     }
 
     /// Pushes the bitmap (only `dirty` rows re-read) with a constant `alpha` over its per-pixel alpha.
@@ -452,8 +464,8 @@ fn draw_row(snap: &Snap, line: &mut [u32], v: f32, l: f32, r: f32, squeeze: f32,
     }
 }
 
-/// Settings › « Aperçu du génie »: a stand-in window over `area` pours into `icon` and comes back, at
-/// the current speed. Nothing real is minimized. One preview at a time.
+/// Settings › « Aperçu du génie »: a stand-in window over `area` goes into `icon` and comes back in the
+/// current style, at the current speed. Nothing real is minimized. One preview at a time.
 pub fn preview(area: Rf, icon: Rf) {
     use std::sync::atomic::{AtomicBool, Ordering};
     static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -466,14 +478,20 @@ pub fn preview(area: Rf, icon: Rf) {
             let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         }
         let (w, h) = ((area.r - area.l).round().max(1.0) as usize, (area.b - area.t).round().max(1.0) as usize);
-        if let Some(funnel) = Funnel::new(area, icon, Snap::sample(w, h, 0xFF0A_84FF)) {
-            let ms = super::genie::genie_ms();
+        if let Some(mut funnel) = Funnel::new(area, icon, Snap::sample(w, h, 0xFF0A_84FF)) {
+            // « None » has no preview button; it falls back to the genie here.
+            let style = match super::genie::style() {
+                Style::Instant => Style::Genie,
+                s => s,
+            };
+            funnel.style = style;
+            let back = if style == Style::Genie { Some(super::genie::RESTORE_EASE) } else { style.ease() };
             funnel.frame(0.0);
             funnel.show();
             std::thread::sleep(Duration::from_millis(150));
-            super::genie::run_frames(ms, false, None, |p| funnel.frame(p));
+            super::genie::run_frames(style.ms(false), false, style.ease(), |p| funnel.frame(p));
             std::thread::sleep(Duration::from_millis(350));
-            super::genie::run_frames(ms, true, Some(super::genie::RESTORE_EASE), |p| funnel.frame(p));
+            super::genie::run_frames(style.ms(true), true, back, |p| funnel.frame(p));
             funnel.hold_and_fade(Duration::from_millis(300), Duration::from_millis(160));
         }
         RUNNING.store(false, Ordering::SeqCst);
