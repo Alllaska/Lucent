@@ -1484,6 +1484,94 @@ html[data-preview="on"] .lb-mag-label {
   box-shadow: 0 0 0 1px rgb(255 255 255 / 0.2);
 }
 
+/* Settings in a Lucent colour theme: the theme tile and its ink instead of dark glass over the desktop (the glass
+   themes keep the black glass above). `--th-ink` is the theme ink read at the root, before `.lgs` overrides it. */
+:root {
+  --th-ink: var(--lb-text);
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs {
+  --lb-text: var(--th-ink);
+  --lb-muted: color-mix(in oklch, var(--th-ink) 74%, transparent);
+  --lb-faint: color-mix(in oklch, var(--th-ink) 60%, transparent);
+  --lb-card: color-mix(in oklch, var(--th-ink) 6%, transparent);
+  --lb-card-hover: color-mix(in oklch, var(--th-ink) 11%, transparent);
+  --lb-track: color-mix(in oklch, var(--th-ink) 10%, transparent);
+  --lb-menu: var(--lb-surface);
+  --lb-border: 1px solid color-mix(in oklch, var(--th-ink) 12%, transparent);
+  --g-hair: color-mix(in oklch, var(--th-ink) 9%, transparent);
+  --g-title-shadow: none;
+  text-shadow: none;
+  background: var(--lb-surface);
+}
+/* Status colours dark enough to read on the light tiles. */
+:is([data-theme="beige"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"]) .lgs {
+  --lb-green: oklch(52% 0.14 150);
+  --lb-red: oklch(52% 0.19 25);
+  --lb-amber: oklch(58% 0.13 70);
+}
+/* No desktop behind a matte window: the capture and its smoke stay hidden. */
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs > [aria-hidden].absolute {
+  display: none;
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs::after {
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--th-ink) 12%, transparent);
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) :is(.lgs-main, .lgs-side) {
+  --lb-text: var(--th-ink);
+  --lb-muted: color-mix(in oklch, var(--th-ink) 74%, transparent);
+  --lb-faint: color-mix(in oklch, var(--th-ink) 60%, transparent);
+  backdrop-filter: none;
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-main {
+  background: color-mix(in oklch, var(--lb-surface), var(--th-ink) 4%);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--th-ink) 8%, transparent);
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgs-side,
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-main .lgs-glass {
+  background: color-mix(in oklch, var(--lb-surface), var(--th-ink) 7%);
+  border: 1px solid color-mix(in oklch, var(--th-ink) 10%, transparent);
+  box-shadow: none;
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs :is(input:not([type="range"], [type="checkbox"], [type="color"], .bg-transparent), select, textarea),
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs label:has(> input.bg-transparent),
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-seg,
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgw-stage {
+  background: color-mix(in oklch, var(--th-ink) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--th-ink) 10%, transparent);
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-seg > button[aria-checked="true"],
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lb-glass-capsule {
+  background: var(--lb-surface);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--th-ink) 22%, transparent);
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-btn {
+  background: color-mix(in oklch, var(--th-ink) 7%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--th-ink) 14%, transparent);
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-primary {
+  background: var(--th-ink);
+  color: var(--lb-surface);
+  box-shadow: none;
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs-orb {
+  border-color: color-mix(in oklch, var(--th-ink) 30%, transparent);
+  background: transparent;
+  box-shadow: none;
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgw-choice {
+  border-color: color-mix(in oklch, var(--th-ink) 12%, transparent);
+  background: transparent;
+  box-shadow: none;
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgw-choice[aria-checked="true"] {
+  border-color: color-mix(in oklch, var(--th-ink) 60%, transparent);
+  background: color-mix(in oklch, var(--th-ink) 8%, transparent);
+}
+:is([data-theme="beige"], [data-theme="obsidian"], [data-theme="cobalt"], [data-theme="purple"], [data-theme="teal"], [data-theme="frost"], [data-theme="rose"], [data-theme="orange"], [data-theme="cerulean"]) .lgs .lgw-dock {
+  background: color-mix(in oklch, var(--th-ink) 16%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in oklch, var(--th-ink) 18%, transparent);
+}
+
 /* « Cadre image »: concentric glass frame with a soft specular rim over the picture. */
 .lb-frame::after {
   content: "";

@@ -478,8 +478,8 @@ function AppearanceTab({ s }: { s: Settings }) {
                 data-testid={`glass-style-${id}`}
                 className="lb-focus flex items-center gap-2 rounded-full border-none py-1 ps-1 pe-3 text-[12px]"
                 style={{
-                  background: active ? "color-mix(in srgb, var(--set-accent) 26%, transparent)" : "rgb(255 255 255 / 0.06)",
-                  boxShadow: active ? "inset 0 0 0 1px var(--set-accent)" : "inset 0 0 0 1px rgb(255 255 255 / 0.1)",
+                  background: active ? "color-mix(in srgb, var(--set-accent) 26%, transparent)" : "color-mix(in oklch, var(--lb-text) 6%, transparent)",
+                  boxShadow: active ? "inset 0 0 0 1px var(--set-accent)" : "inset 0 0 0 1px color-mix(in oklch, var(--lb-text) 10%, transparent)",
                   color: "var(--lb-text)",
                   fontWeight: active ? 650 : 500,
                 }}
@@ -826,9 +826,9 @@ const CAPABILITY_LABEL: Record<Capability, TranslationKey> = {
 function RecipeStrip({ layout }: { layout: Recipe["layout"] }) {
   const width = (span: string, id: string) => (span === "auto" ? (id === "apps" ? 34 : 8) : span === "1x1" ? 8 : span === "2x1" ? 16 : 24);
   return (
-    <span className="flex h-4 shrink-0 items-center gap-[3px] rounded-full px-1" style={{ background: "rgb(255 255 255 / 0.06)", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.1)" }} aria-hidden="true">
+    <span className="flex h-4 shrink-0 items-center gap-[3px] rounded-full px-1" style={{ background: "color-mix(in oklch, var(--lb-text) 6%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in oklch, var(--lb-text) 10%, transparent)" }} aria-hidden="true">
       {layout.slice(0, 14).map((item, i) => (
-        <span key={i} className="h-2 rounded-full" style={{ width: width(item.span, item.widgetId), background: item.widgetId === "apps" ? "var(--set-accent)" : "rgb(255 255 255 / 0.34)" }} />
+        <span key={i} className="h-2 rounded-full" style={{ width: width(item.span, item.widgetId), background: item.widgetId === "apps" ? "var(--set-accent)" : "color-mix(in oklch, var(--lb-text) 34%, transparent)" }} />
       ))}
     </span>
   );
@@ -973,7 +973,7 @@ function ModulesTab({ s }: { s: Settings }) {
                           <span className="text-[10.5px] lb-faint">{t("cap.none")}</span>
                         ) : (
                           (def.capabilities ?? []).map((c) => (
-                            <span key={c} className="rounded-full px-1.5 text-[10px] leading-[16px]" style={{ background: "rgb(255 255 255 / 0.07)", boxShadow: "inset 0 0 0 1px rgb(255 255 255 / 0.1)", color: "var(--lb-muted)" }}>
+                            <span key={c} className="rounded-full px-1.5 text-[10px] leading-[16px]" style={{ background: "color-mix(in oklch, var(--lb-text) 7%, transparent)", boxShadow: "inset 0 0 0 1px color-mix(in oklch, var(--lb-text) 10%, transparent)", color: "var(--lb-muted)" }}>
                               {t(CAPABILITY_LABEL[c])}
                             </span>
                           ))
