@@ -653,17 +653,6 @@ pub fn set_win_key_search(app: AppHandle, window: WebviewWindow, enabled: bool) 
     Ok(())
 }
 
-/// The main dock's Start menu while it owns the Windows key: `Some(open)`; `None` when it does not. With the
-/// menu open, the next lone Win press opens Windows Start instead (safety fallback, see `win_key`).
-#[tauri::command]
-pub fn set_win_menu_state(window: WebviewWindow, open: Option<bool>) -> Result<(), String> {
-    if window.label() != "dock" {
-        return Err("only the main dock owns the Windows key".into());
-    }
-    crate::win32::win_key::set_menu_state(open);
-    Ok(())
-}
-
 #[tauri::command]
 pub fn cycle_keyboard_layout() -> Result<(), String> {
     telemetry::cycle_keyboard_layout()

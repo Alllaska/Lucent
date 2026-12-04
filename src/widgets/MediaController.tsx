@@ -456,7 +456,7 @@ export function MediaController({ span }: WidgetProps) {
   );
 
   const seekBar = span !== "1x1" && media.canSeek && media.durationMs > 0 && <SeekBar media={media} onError={setError} />;
-  const title = error ?? `${media.title} — ${secondLine} · ${state}\n${t("media.wheelHint")}`;
+  const title = error ?? `${media.title} · ${secondLine} · ${state}\n${t("media.wheelHint")}`;
 
   const flyout = (
     <Popover anchor={cardRef} open={open} onClose={() => setOpen(false)} width={280} testId="media-flyout">

@@ -102,14 +102,14 @@ pub fn apply_claude_refresh(creds: &mut Value, response: &Value, now_ms: i64) ->
 async fn refresh_claude(path: &PathBuf, client: &reqwest::Client, force: bool) -> Result<String, String> {
     let _guard = REFRESH_LOCK.lock().await;
     // Re-read under the lock: Claude Code (or a previous call) may have refreshed meanwhile.
-    let mut creds = read_json(path).ok_or("Claude Code credentials are missing — sign in again")?;
+    let mut creds = read_json(path).ok_or("Claude Code credentials are missing. Sign in again")?;
     let now = Utc::now().timestamp_millis();
     if !force {
         if let Some(token) = claude_valid_token(&creds, now) {
             return Ok(token);
         }
     }
-    let refresh = str_at(&creds, "/claudeAiOauth/refreshToken").ok_or("Claude Code session expired — use « Se connecter avec Claude »")?;
+    let refresh = str_at(&creds, "/claudeAiOauth/refreshToken").ok_or("Claude Code session expired. Use « Se connecter avec Claude »")?;
     let scopes = creds
         .pointer("/claudeAiOauth/scopes")
         .and_then(|s| s.as_array())
@@ -124,7 +124,7 @@ async fn refresh_claude(path: &PathBuf, client: &reqwest::Client, force: bool) -
     let status = resp.status();
     let body: Value = resp.json().await.map_err(|e| format!("invalid token response: {e}"))?;
     if !status.is_success() {
-        return Err(format!("Claude token refresh failed (HTTP {}) — use « Se connecter avec Claude »", status.as_u16()));
+        return Err(format!("Claude token refresh failed (HTTP {}). Use « Se connecter avec Claude »", status.as_u16()));
     }
     let token = apply_claude_refresh(&mut creds, &body, Utc::now().timestamp_millis())?;
     write_atomic(path, &creds)?;

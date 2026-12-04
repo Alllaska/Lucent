@@ -220,7 +220,7 @@ const METRICS: Record<string, MetricSpec> = {
     label: "metric.gpu",
     color: "var(--lb-green)",
     value: (s) => s.gpuPercent,
-    format: (s) => (s.gpuPercent === null ? "—" : formatPercent(s.gpuPercent)),
+    format: (s) => (s.gpuPercent === null ? "–" : formatPercent(s.gpuPercent)),
     max: () => 100,
   },
   temp: {
@@ -228,7 +228,7 @@ const METRICS: Record<string, MetricSpec> = {
     label: "metric.temp",
     color: "var(--lb-amber)",
     value: (s) => s.cpuTempC,
-    format: (s) => (s.cpuTempC === null ? "—" : `${Math.round(s.cpuTempC)}°C`),
+    format: (s) => (s.cpuTempC === null ? "–" : `${Math.round(s.cpuTempC)}°C`),
   },
   network: {
     icon: ArrowDown,
@@ -476,7 +476,7 @@ function HardwareMetricWidget(props: WidgetProps & { metric: keyof typeof METRIC
         <Icon size={16} className="shrink-0" style={{ color: last?.networkType === "disconnected" && network ? "var(--lb-red)" : spec.color }} />
         <div className="min-w-0 leading-tight">
           <div className="truncate font-semibold tabular-nums">
-            {span === "1x1" ? <StableValue widest={spec.format(WIDEST, t)}>{last ? spec.format(last, t) : "—"}</StableValue> : last ? spec.format(last, t) : "—"}
+            {span === "1x1" ? <StableValue widest={spec.format(WIDEST, t)}>{last ? spec.format(last, t) : "–"}</StableValue> : last ? spec.format(last, t) : "–"}
           </div>
           {/* 1x1 capsules hug icon + value; the label stays in the tooltip. */}
           {metric !== "network" && span !== "1x1" && (
@@ -588,7 +588,7 @@ export function KeyboardLayoutWidget({ span }: WidgetProps) {
   const history = useTelemetry();
   const preview = usePreview();
   const { t } = useI18n();
-  const layout = history[history.length - 1]?.keyboardLayout ?? "—";
+  const layout = history[history.length - 1]?.keyboardLayout ?? "–";
   return (
     <WidgetCard
       span={span}

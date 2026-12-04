@@ -954,7 +954,6 @@ static FG_WAKE: Lazy<(Mutex<bool>, Condvar)> = Lazy::new(|| (Mutex::new(false), 
 
 /// Called from the WinEvent hook: re-evaluate fullscreen immediately instead of on the next tick.
 pub fn notify_foreground_changed() {
-    super::win_key::foreground_changed();
     let (lock, cvar) = &*FG_WAKE;
     *lock.lock() = true;
     cvar.notify_one();

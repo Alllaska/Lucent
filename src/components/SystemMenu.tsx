@@ -777,16 +777,11 @@ export function WindowsButton() {
   const settings = useSettings();
   const glass = settings ? (THEMES[settings.theme]?.usesGlassShader ?? false) && !settings.clearMode : false;
   const winKey = settings?.winKeyMenu === true && !isExtraDock;
-  // « La touche Windows ouvre le menu Lucent »: a lone Win press opens this menu like Start (the backend
-  // already brought the dock to the front, so the search box gets the caret). Safety fallback, on purpose:
-  // a second lone press while it is open goes to Windows Start and this menu closes (`winkey:native`).
+  // « La touche Windows ouvre le menu Lucent »: every lone Win press toggles this menu like Start (the backend
+  // already brought the dock to the front, so the search box gets the caret). It flips the real open state, so a
+  // menu closed by a click outside or Esc opens again on the next press. Windows Start never opens from a lone press.
   useEffect(() => (winKey ? acquireWinKey() : undefined), [winKey]);
-  useEffect(() => (winKey ? subscribe("winkey:press", () => setOpen(true)) : undefined), [winKey]);
-  useEffect(() => (winKey ? subscribe("winkey:native", () => setOpen(false)) : undefined), [winKey]);
-  useEffect(() => {
-    if (winKey) void ipc.setWinMenuState(open).catch(() => undefined);
-  }, [winKey, open]);
-  useEffect(() => (winKey ? () => void ipc.setWinMenuState(null).catch(() => undefined) : undefined), [winKey]);
+  useEffect(() => (winKey ? subscribe("winkey:press", () => setOpen((o) => !o)) : undefined), [winKey]);
 
   // Custom picture (right-click menu): a GIF / PNG / JPG / WebP stored like the Image Frame widget's
   // (`widget_media`, served by wgmedia://, settings keep only the file name). Square tile or a wide banner.

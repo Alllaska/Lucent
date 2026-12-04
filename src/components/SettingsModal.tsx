@@ -707,7 +707,7 @@ function WidgetsTab({ s }: { s: Settings }) {
           <CitySearch onDone={() => setWeatherSearch(false)} />
         ) : (
           <>
-            <Row label={p.weatherCity || "—"} hint={`${p.weatherLatitude.toFixed(2)}, ${p.weatherLongitude.toFixed(2)}`}>
+            <Row label={p.weatherCity || "–"} hint={`${p.weatherLatitude.toFixed(2)}, ${p.weatherLongitude.toFixed(2)}`}>
               <span />
             </Row>
             <Row label={t("settings.units")}>
@@ -1441,7 +1441,7 @@ function AdvancedTab({ s }: { s: Settings }) {
           <span className="text-[11.5px] lb-muted">%APPDATA%\lucent\lucent.db</span>
         </Row>
         <Row label={t("settings.glassCapture")} hint={t("settings.glassCaptureHint")}>
-          <span className="max-w-[260px] truncate text-[11.5px] lb-muted" title={glass}>{glass || "—"}</span>
+          <span className="max-w-[260px] truncate text-[11.5px] lb-muted" title={glass}>{glass || "–"}</span>
         </Row>
       </Section>
       <Section title={t("settings.safety")}>

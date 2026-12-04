@@ -36,7 +36,7 @@ Get-FileHash .\Lucent_*_x64-setup.exe -Algorithm SHA256
 - Automatic updates: the app checks GitHub Releases for new versions (no other data is sent).
 - No telemetry. Your data stays in `%APPDATA%\lucent`.
 - **Coming from WinGloss or WinGlass** (the former names): installing Lucent removes the old app, and the first start copies your settings, layout, pinned apps and images from `%APPDATA%\wingloss` (or `%APPDATA%\winglass`). The old folder stays as a backup.
-- **Windows key**: opens the Lucent menu. Press it again while the menu is open to get the Windows Start menu.
+- **Windows key**: opens the Lucent menu, and a second press closes it. Shortcuts like Win+E, Win+D or Win+Shift+S still work. If the dock stops answering, Ctrl+Alt+Shift+R restores the Windows taskbar.
 - **Start button**: right-click it to use your own image or GIF, as a square icon or a wide banner.
 - The app's interface is in English, French and 12 other languages, Arabic and Persian right to left (Settings › General).
 

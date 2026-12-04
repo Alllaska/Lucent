@@ -270,7 +270,7 @@ function AiUsageWidget(props: WidgetProps & { providerId: ProviderId; name: stri
         {glyph}
         <div className="min-w-0 flex-1 leading-tight">
           <div className="font-bold tabular-nums" style={{ fontSize: "var(--lb-large)", color: top ? usageColor(top.percent, "var(--lb-text)") : undefined }}>
-            {top ? formatPercent(top.percent) : "—"}
+            {top ? formatPercent(top.percent) : "–"}
           </div>
           <div className="truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>
             {top ? td(`tier.${top.key}`, top.label) : name}

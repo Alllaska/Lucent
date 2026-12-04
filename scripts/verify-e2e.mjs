@@ -34,7 +34,7 @@ const notes = [];
 function check(name, ok, detail = "") {
   results.push({ name, ok: Boolean(ok), detail });
   const tag = ok ? styleText(["bold", "green"], "PASS") : styleText(["bold", "red"], "FAIL");
-  console.log(`${tag}  ${name}${detail ? styleText("dim", `  — ${detail}`) : ""}`);
+  console.log(`${tag}  ${name}${detail ? styleText("dim", `  : ${detail}`) : ""}`);
 }
 const note = (line) => {
   notes.push(line);
@@ -247,7 +247,7 @@ try {
   // A second instance exits immediately (single-instance mutex) and the checks would silently
   // run against whatever is already on the debugging port.
   if (/lucent.exe/i.test(execFileSync("tasklist", ["/FI", "IMAGENAME eq lucent.exe", "/NH"], { encoding: "utf8" }))) {
-    throw new Error("lucent.exe is already running — quit it before verifying");
+    throw new Error("lucent.exe is already running; quit it before verifying");
   }
 
   // ---------------------------------------------------------------- first launch

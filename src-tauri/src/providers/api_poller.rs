@@ -277,7 +277,7 @@ async fn fetch_gemini(ctx: &Ctx) -> R<Outcome> {
         if let Some(creds) = home_file(".gemini\\oauth_creds.json") {
             let expiry_ms = creds.get("expiry_date").and_then(num).unwrap_or(f64::MAX);
             if expiry_ms < Utc::now().timestamp_millis() as f64 {
-                return Err("Gemini CLI token expired — run `gemini` once to refresh it".into());
+                return Err("Gemini CLI token expired. Run `gemini` once to refresh it".into());
             }
             token = creds.get("access_token").and_then(|t| t.as_str()).map(String::from);
         }

@@ -47,7 +47,7 @@ export function ScreenTimeWidget({ span }: WidgetProps) {
               {span === "1x1" ? t("screenTime.short") : t("screenTime.label")}
             </div>
             <div className="font-semibold tabular-nums" style={{ fontSize: "var(--lb-large)" }}>
-              {data ? formatDuration(data.totalSeconds) : "—"}
+              {data ? formatDuration(data.totalSeconds) : "–"}
             </div>
           </div>
           {span !== "1x1" && (
@@ -71,7 +71,7 @@ export function ScreenTimeWidget({ span }: WidgetProps) {
       <Popover anchor={ref} open={open} onClose={() => setOpen(false)} width={280}>
         <div className="mb-2 flex items-baseline justify-between">
           <span className="font-semibold">{t("common.today")}</span>
-          <span className="tabular-nums lb-muted">{data ? formatDuration(data.totalSeconds) : "—"}</span>
+          <span className="tabular-nums lb-muted">{data ? formatDuration(data.totalSeconds) : "–"}</span>
         </div>
         {/* Whole day, hour by hour. */}
         <div data-testid="screen-time-hours" className="mb-1 flex h-[44px] items-end gap-[2px]">

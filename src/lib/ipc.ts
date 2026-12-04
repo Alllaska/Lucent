@@ -104,7 +104,6 @@ export const ipc = {
   closeAppWindow: (hwnd: number) => invoke<void>("close_app_window", { hwnd }),
   /** Main dock only: lone Windows key -> `search:open` (hook installed) or Start (removed). */
   setWinKeySearch: (enabled: boolean) => invoke<void>("set_win_key_search", { enabled }),
-  setWinMenuState: (open: boolean | null) => invoke<void>("set_win_menu_state", { open }),
   launchApp: (path: string) => invoke<void>("launch_app", { path }),
   openFilesWith: (path: string, files: string[]) => invoke<void>("open_files_with", { path, files }),
   pinApp: (target: string, name: string, iconKey: string) => invoke<void>("pin_app", { target, name, iconKey }),
@@ -254,10 +253,8 @@ export interface AppEvents {
   "miniplayer:attach": null;
   /** The music tile was pulled out of the bar: detach it into the floating player. */
   "miniplayer:detach": null;
-  /** A lone Windows key press (backend `win_key`): the Lucent menu (`winKeyMenu`) or Search widget opens. */
+  /** A lone Windows key press (backend `win_key`): the Lucent menu (`winKeyMenu`) toggles, or the Search widget opens. */
   "winkey:press": null;
-  /** A lone Win press with the Start menu open went to Windows Start (safety fallback): close the menu. */
-  "winkey:native": null;
 }
 
 export function on<K extends keyof AppEvents>(event: K, handler: (payload: AppEvents[K]) => void): Promise<UnlistenFn> {

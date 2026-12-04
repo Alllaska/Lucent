@@ -21,12 +21,18 @@ use win32::taskbar::{self, TaskbarMode};
 use win32::window_manager;
 
 pub use win32::guardian::GUARDIAN_FLAG;
+pub use win32::win_key::WINKEY_FLAG;
 
 const TRAY_ID: &str = "lucent-tray";
 
 /// Entry point of the out-of-process taskbar guardian (see win32/guardian.rs).
 pub fn run_guardian(pid: u32) {
     win32::guardian::run(pid);
+}
+
+/// Entry point of the Windows key helper process (see win32/win_key.rs).
+pub fn run_win_key_helper(args: &[String]) {
+    win32::win_key::run_helper(args);
 }
 
 pub struct AppState {
@@ -233,7 +239,6 @@ pub fn run() {
             commands::focus_app_window,
             commands::close_app_window,
             commands::set_win_key_search,
-            commands::set_win_menu_state,
             commands::cycle_keyboard_layout,
             commands::get_providers,
             commands::refresh_provider,
@@ -305,8 +310,6 @@ pub fn run() {
             }
             // Settings refracts the desktop behind it: the capture follows the window.
             WindowEvent::Moved(_) | WindowEvent::Resized(_) if window.label() == "settings" => window_manager::track_panel(window),
-            // The sentinel skips Lucent's own windows: a focused webview installs its own keyboard hook ahead of ours.
-            WindowEvent::Focused(true) => win32::win_key::foreground_changed(),
             WindowEvent::Destroyed if window.label() == "toast" => window_manager::on_toast_destroyed(window.app_handle()),
             WindowEvent::Destroyed => {
                 if window_manager::modal_spec(window.label(), Lang::Fr).is_some() {

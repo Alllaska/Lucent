@@ -59,7 +59,7 @@ function WeatherGlyph({ code, isDay = true, size }: { code: number | null; isDay
   return <Icon size={size} strokeWidth={2.2} className="shrink-0" style={{ color: sunny ? "oklch(86% 0.15 85)" : "rgb(255 255 255 / 0.92)", filter: "drop-shadow(0 1px 2px rgb(0 0 0 / 0.25))" }} />;
 }
 
-const deg = (v: number | null | undefined) => (v === null || v === undefined ? "—" : `${Math.round(v)}°`);
+const deg = (v: number | null | undefined) => (v === null || v === undefined ? "–" : `${Math.round(v)}°`);
 
 export function CitySearch({ onDone }: { onDone: () => void }) {
   const { t, lang } = useI18n();
@@ -177,7 +177,7 @@ export function WeatherWidget({ span }: WidgetProps) {
         span={span}
         cardRef={ref}
         className="gap-2 text-white"
-        title={view.error ?? t("weather.title", { city: d.city, high: d.high ?? "—", low: d.low ?? "—" })}
+        title={view.error ?? t("weather.title", { city: d.city, high: d.high ?? "–", low: d.low ?? "–" })}
         onClick={() => !preview && setOpen((o) => !o)}
       >
         <div aria-hidden className="pointer-events-none absolute inset-0" style={{ background: sky, boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.35), inset 0 0 0 1px rgb(255 255 255 / 0.12)", borderRadius: "inherit" }} />

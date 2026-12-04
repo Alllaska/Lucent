@@ -131,7 +131,7 @@ export function BrightnessWidget({ span, preview: previewProp }: WidgetProps) {
           {span === "1x1" ? (
             <div className="min-w-0 leading-tight">
               <div className="font-semibold tabular-nums" style={{ fontSize: "var(--lb-large)" }}>
-                {main ? formatPercent(main.percent) : "—"}
+                {main ? formatPercent(main.percent) : "–"}
               </div>
               <div className="truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>
                 {main ? t("brightness.short") : displays ? t("brightness.none") : t("brightness.short")}
@@ -156,7 +156,7 @@ export function BrightnessWidget({ span, preview: previewProp }: WidgetProps) {
                 </>
               ) : (
                 <span className="truncate lb-muted" style={{ fontSize: "var(--lb-small)" }}>
-                  {displays ? t("brightness.none") : "—"}
+                  {displays ? t("brightness.none") : "–"}
                 </span>
               )}
             </div>

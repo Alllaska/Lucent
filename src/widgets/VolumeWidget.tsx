@@ -329,7 +329,7 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
     if (!state.available) setOpen(false);
   }, [state.available]);
 
-  const label = state.available ? (state.muted ? t("volume.muted") : `${shown}%`) : "—";
+  const label = state.available ? (state.muted ? t("volume.muted") : `${shown}%`) : "–";
   const wide = span !== "1x1";
 
   return (
@@ -360,7 +360,7 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
               </div>
             ) : (
               <StableValue widest="100%" className="font-semibold tabular-nums" style={{ fontSize: "var(--lb-small)" }}>
-                {state.available ? (state.muted ? "0%" : `${shown}%`) : "—"}
+                {state.available ? (state.muted ? "0%" : `${shown}%`) : "–"}
               </StableValue>
             )}
           </div>
