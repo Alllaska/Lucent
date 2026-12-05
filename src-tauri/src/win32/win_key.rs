@@ -354,6 +354,7 @@ fn open_search() {
     }
     let Some(app) = APP.get() else { return };
     let press = PRESSES.fetch_add(1, Ordering::SeqCst) + 1;
+    crate::diagnostics::action("winkey", "Win key: Lucent menu toggled");
     let _ = app.emit("winkey:press", press);
     std::thread::sleep(ANSWER_WAIT);
     if ANSWERED.load(Ordering::SeqCst) < press {
@@ -366,6 +367,12 @@ fn open_search() {
 }
 
 /// The dock page handled press `press` (`winkey_ack`).
+/// Bug report: helper started, lone Win presses handed to the dock page and the last one it answered. The key state
+/// itself (`WIN_DOWN` / `WIN_CHORD`) lives in the helper process.
+pub fn diagnostics() -> serde_json::Value {
+    serde_json::json!({ "helperRunning": HOOK_THREAD.load(Ordering::SeqCst) != 0, "presses": PRESSES.load(Ordering::SeqCst), "answered": ANSWERED.load(Ordering::SeqCst) })
+}
+
 pub fn answered(press: u64) {
     ANSWERED.fetch_max(press, Ordering::SeqCst);
 }

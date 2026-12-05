@@ -40,6 +40,7 @@ use super::taskbar;
 
 pub const HOTKEY_RESTORE_ID: i32 = 0x4C42; // "LB"
 pub const HOTKEY_SEARCH_ID: i32 = 0x4C53; // "LS"
+pub const HOTKEY_REPORT_ID: i32 = 0x4C52; // "LR"
 /// Apply the wanted appbars (`appbar::sync`) on this thread.
 const WM_APP_APPBARS: u32 = WM_APP + 0x30;
 /// Register (wParam 1) or release (0) Alt+Space on this thread: a hotkey belongs to the thread of its window.
@@ -59,6 +60,8 @@ pub enum SentinelEvent {
     ForegroundChanged(isize),
     /// Alt+Space (`searchHotkey`): open Lucent search.
     SearchHotkey,
+    /// Ctrl+Alt+Shift+B: snapshot Lucent's state, then open the bug report.
+    BugReportHotkey,
 }
 
 type Callback = Box<dyn Fn(SentinelEvent) + Send + Sync>;
@@ -134,6 +137,10 @@ unsafe extern "system" fn wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam:
         WM_HOTKEY if wparam.0 as i32 == HOTKEY_RESTORE_ID => {
             taskbar::restore();
             dispatch(SentinelEvent::EmergencyRestore);
+            LRESULT(0)
+        }
+        WM_HOTKEY if wparam.0 as i32 == HOTKEY_REPORT_ID => {
+            dispatch(SentinelEvent::BugReportHotkey);
             LRESULT(0)
         }
         WM_HOTKEY if wparam.0 as i32 == HOTKEY_SEARCH_ID => {
@@ -266,6 +273,10 @@ pub fn start(callback: Callback) {
             ) {
                 eprintln!("[lucent] could not register Ctrl+Alt+Shift+R: {err}");
             }
+            // Bug report: snapshot taken on the press, before anything opens (a glitch is still on screen).
+            if let Err(err) = RegisterHotKey(Some(hwnd), HOTKEY_REPORT_ID, MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT, u32::from(b'B')) {
+                eprintln!("[lucent] could not register Ctrl+Alt+Shift+B: {err}");
+            }
 
             // Out of context: Windows posts the event to this thread's queue, nothing is loaded
             // into other processes.
@@ -301,6 +312,7 @@ pub fn start(callback: Callback) {
             HWND_SENTINEL.store(0, Ordering::SeqCst);
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_RESTORE_ID);
             let _ = UnregisterHotKey(Some(hwnd), HOTKEY_SEARCH_ID);
+            let _ = UnregisterHotKey(Some(hwnd), HOTKEY_REPORT_ID);
             let _ = DestroyWindow(hwnd);
         })
         .expect("spawn sentinel thread");

@@ -114,29 +114,42 @@ export function WindowPreviewCard(props: {
   };
 
   // Live thumbnails over the boxes that are fully visible (the strip scrolls when there are many windows),
-  // sent once the card's pop-in has settled. Unmount removes them all.
+  // sent once the card's pop-in or slide has settled. Unmount removes them all.
   const boxes = useRef(new Map<number, HTMLElement>());
   const liveKey = items.map((w) => `${w.hwnd}:${w.isMinimized ? 1 : 0}`).join(",");
   useEffect(() => {
     if (left === null) return;
+    // DWM thumbnails sit over the page and do not follow its transforms: the previous ones stayed where the card
+    // was while it slid to the next icon, spilling out of it. Off at once; the PNG under them shows meanwhile.
+    void ipc.setLiveThumbnails([]).catch(() => undefined);
     const send = () => {
       const card = ref.current?.querySelector(".lb-preview-card")?.getBoundingClientRect();
       const out: [number, [number, number, number, number]][] = [];
+      // Inside the box's rounded corners: a thumbnail is a square-cornered rectangle that nothing clips.
+      const inset = Math.ceil((ITEM_RADIUS - ITEM_PAD) * 0.3);
       for (const w of items) {
         const el = boxes.current.get(w.hwnd);
         if (w.isMinimized || !el || !card) continue;
         const r = el.getBoundingClientRect();
         if (r.left < card.left - 0.5 || r.right > card.right + 0.5) continue;
-        out.push([w.hwnd, [r.left, r.top, r.width, r.height]]);
+        out.push([w.hwnd, [r.left + inset, r.top + inset, r.width - 2 * inset, r.height - 2 * inset]]);
       }
       void ipc.setLiveThumbnails(out).catch(() => undefined);
     };
     const timer = window.setTimeout(send, 260);
-    const strip = ref.current?.querySelector(".lb-preview-card");
+    const root = ref.current;
+    const strip = root?.querySelector(".lb-preview-card");
     strip?.addEventListener("scroll", send, { passive: true });
+    // A slow frame can stretch the 220 ms slide past the timer: re-measure where it really ended.
+    // Only the card's own slide / pop-in (a hovered item's colour fade bubbles up too).
+    const settled = (e: Event) => (e.target === root || e.target === strip) && send();
+    root?.addEventListener("transitionend", settled);
+    root?.addEventListener("animationend", settled);
     return () => {
       window.clearTimeout(timer);
       strip?.removeEventListener("scroll", send);
+      root?.removeEventListener("transitionend", settled);
+      root?.removeEventListener("animationend", settled);
     };
     // items is read through liveKey (thumbnail refreshes alone must not re-send).
     // eslint-disable-next-line react-hooks/exhaustive-deps

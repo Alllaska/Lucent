@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from
 import { createPortal } from "react-dom";
 import { useCapture } from "../lib/hitRegions";
 import { isRtl } from "../lib/rtl";
+import { noteAction, safeId } from "../lib/reportErrors";
 
 export interface MenuItem {
   id: string;
@@ -79,6 +80,7 @@ function MenuList(props: { items: MenuItem[]; onClose: () => void; style: CSSPro
               }}
               onClick={() => {
                 if (item.submenu) return openSubmenu(item);
+                noteAction(`menu ${safeId(item.id)}`);
                 item.onSelect?.();
                 onClose();
               }}

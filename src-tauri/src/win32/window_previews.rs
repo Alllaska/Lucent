@@ -16,7 +16,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, IsHungAppWindow, IsIconic, PostMessageW, SW_RESTORE, ShowWindow, WM_CLOSE,
+    GetWindowRect, IsHungAppWindow, IsIconic, PostMessageW, SC_CLOSE, SW_RESTORE, ShowWindow, WM_SYSCOMMAND,
 };
 
 use super::apps_enum;
@@ -173,12 +173,14 @@ pub fn focus(hwnd: i64) -> Result<(), String> {
     Ok(())
 }
 
-/// Ask the window to close (WM_CLOSE: the app may still prompt to save).
+/// Ask the window to close (the app may still prompt to save, or hide to the tray).
 pub fn close(hwnd: i64) -> Result<(), String> {
     if !listed(hwnd) {
         return Err("window is not an open app window".into());
     }
-    unsafe { PostMessageW(Some(hwnd_of(hwnd)), WM_CLOSE, WPARAM(0), LPARAM(0)) }.map_err(|e| e.to_string())
+    // What the Windows taskbar's « Close window » sends. A bare WM_CLOSE made apps that hide to the tray quit
+    // instead (#38: Cider, Discord, Spotify, Steam; WinForms, for one, reports it as a non-user close).
+    unsafe { PostMessageW(Some(hwnd_of(hwnd)), WM_SYSCOMMAND, WPARAM(SC_CLOSE as usize), LPARAM(0)) }.map_err(|e| e.to_string())
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -1092,6 +1092,17 @@ pub fn launch_elevated(target: &str) -> Result<(), String> {
     })
 }
 
+/// Runs an app's uninstaller (`uninstall::uninstall`), elevated for a machine-wide install. Brought to the
+/// front like any launch: the dock never activates, so its prompts would otherwise open behind the user's app.
+pub fn run_uninstaller(file: String, args: String, elevate: bool) -> Result<(), String> {
+    on_launch_thread(move || {
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+        }
+        shell_exec(if elevate { "runas" } else { "open" }, &file, (!args.is_empty()).then_some(args.as_str()), SW_SHOWNORMAL)
+    })
+}
+
 /// PKEY_Link_TargetParsingPath: the file a Start entry runs.
 const PKEY_LINK_TARGET_PARSING_PATH: windows::Win32::Foundation::PROPERTYKEY =
     windows::Win32::Foundation::PROPERTYKEY { fmtid: windows::core::GUID::from_u128(0xb9b4b3fc_2b51_4a42_b5d8_324146afcf25), pid: 2 };

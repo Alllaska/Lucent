@@ -17,6 +17,8 @@ export const PRAYER_METHODS: Array<{ id: number; label: string }> = [
   { id: 12, label: "UOIF (France)" },
   { id: 2, label: "ISNA" },
   { id: 4, label: "Umm al-Qura" },
+  // Aladhan's JAKIM angles from the chosen city (#29); JAKIM's official per-zone tables (TRG02…) are not used.
+  { id: 17, label: "JAKIM (Malaysia)" },
 ];
 
 const setPrayer = (patch: Partial<PrayerSettings>) => void patchSettings((s) => ({ ...s, prayer: { ...s.prayer, ...patch } }));

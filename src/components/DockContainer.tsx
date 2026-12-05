@@ -12,6 +12,7 @@ import {
   PanelLeft,
   PanelRight,
   PanelTop,
+  Bug,
   Power,
   Ruler,
   Settings as SettingsIcon,
@@ -135,7 +136,9 @@ export function DockContainer() {
   const vertical = position === "left" || position === "right";
   const fullscreen = useHub((s) => s.fullscreen);
   // « Distance du bord »: the backend sized the window with this margin (`dock:layout`), the setting until it says.
-  const edgeGap = useHub((s) => s.dockLayout?.edgeMargin) ?? settings?.dockOffset ?? 10;
+  // « Pleine largeur »: a top / bottom bar across the whole edge, flush with it, square corners (like the taskbar).
+  const full = !vertical && (settings?.fullWidth ?? false);
+  const edgeGap = useHub((s) => s.dockLayout?.edgeMargin) ?? (full ? 0 : settings?.dockOffset ?? 10);
   const [layout, setLayout] = useState<LayoutItem[] | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [instant, setInstant] = useState(false);
@@ -225,11 +228,13 @@ export function DockContainer() {
   const frost = useMemo(() => {
     const preset = frostPreset(settings?.theme, settings?.glassFrostLevel);
     const pure = flat ? { rim: 0, pure: 1 } : {};
-    return { ...preset, refraction: preset.refraction * refraction, ...pure };
-  }, [settings?.theme, settings?.glassFrostLevel, refraction, flat]);
+    // « Contour » off: no specular rim line round the glass either.
+    const rim = settings?.barOutline === false ? { rim: 0 } : {};
+    return { ...preset, refraction: preset.refraction * refraction, ...pure, ...rim };
+  }, [settings?.theme, settings?.glassFrostLevel, refraction, flat, settings?.barOutline]);
   // Settings › Apparence dial; cards stay concentric (radius − padding − 1, never below 8).
   // Never rounder than a full capsule: the SDF and the concentric cards both assume r <= height / 2.
-  const dockRadius = Math.min(settings?.dockRadius ?? size.radius, size.height / 2);
+  const dockRadius = full ? 0 : Math.min(settings?.dockRadius ?? size.radius, size.height / 2);
 
   useEffect(() => {
     if (clear) setGlassActive(false);
@@ -379,6 +384,12 @@ export function DockContainer() {
     const p = pending.current;
     // A side dock is placed from Settings / the menu: no reorder or edge-snap drags there.
     if (!p || !layout || vertical) return;
+    // No button down: the release went elsewhere. Cancel instead of letting a hover start (or keep) a drag.
+    if ((e.buttons & 1) === 0) {
+      if (p.started) finishPointer();
+      else pending.current = null;
+      return;
+    }
     const dx = e.clientX - p.x;
     const dy = e.clientY - p.y;
 
@@ -576,6 +587,8 @@ export function DockContainer() {
       },
       { id: "automations", label: t("menu.automations"), icon: Zap, onSelect: () => openSettings("automations") },
       { id: "settings", label: t("menu.settings"), icon: SettingsIcon, onSelect: () => openSettings("general") },
+      // The snapshot is taken now, before Settings opens over the dock's state.
+      { id: "report", label: t("report.title"), icon: Bug, onSelect: () => void ipc.openBugReport() },
       { id: "quit", label: t("menu.quit"), icon: Power, danger: true, separatorBefore: true, onSelect: () => void ipc.restoreTaskbarAndQuit() },
     );
     return items;
@@ -617,7 +630,8 @@ export function DockContainer() {
     // the backend's 80 px VERTICAL_THICKNESS column).
     ...(vertical && { ["--lb-height" as string]: `${size.height * SIDE_SCALE}px`, ["--lb-icon" as string]: `${Math.round(size.icon * SIDE_SCALE)}px` }),
     height: vertical ? undefined : "var(--lb-height)",
-    width: vertical ? "var(--lb-height)" : undefined,
+    width: vertical ? "var(--lb-height)" : full ? "100%" : undefined,
+    justifyContent: full ? "center" : undefined,
     padding: vertical ? "var(--lb-padding-x) var(--lb-padding)" : "var(--lb-padding) var(--lb-padding-x)",
     maxWidth: "100%",
     maxHeight: "100%",
@@ -664,6 +678,8 @@ export function DockContainer() {
         ref={pillRef}
         className={`lb-pill pointer-events-auto relative flex items-center${vertical ? " flex-col" : ""}${clear ? " lb-clear" : ""}`}
         data-orient={vertical ? "vertical" : undefined}
+        data-full={full ? position : undefined}
+        data-outline={settings?.barOutline === false ? "off" : undefined}
         data-ambient={ambient.length > 0 ? "on" : "off"}
         data-glass={glass && glassActive ? (solid ? "solid" : "live") : undefined}
         style={pillStyle}

@@ -51,6 +51,7 @@ import { Popover, openSettings } from "./ui";
 import { useI18n } from "../i18n";
 import { patchSettings, useSettings } from "../lib/hooks";
 import { acquireWinKey, canElevate, errorMessage, ipc, isExtraDock, subscribe } from "../lib/ipc";
+import { uninstallItem } from "../lib/uninstall";
 import { useRadios } from "../widgets/SystemWidgets";
 import { EXTENSIONS, StillFrame, mayAnimate } from "../widgets/MediaFrameWidget";
 import { useHub } from "../engine/DataHub";
@@ -476,7 +477,7 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
   const [results, setResults] = useState<AppHit[]>([]);
   const [pinned, setPinned] = useState<{ name: string; path: string; iconKey: string }[]>([]);
   const [userName, setUserName] = useState("");
-  const [cellMenu, setCellMenu] = useState<{ x: number; y: number; path: string } | null>(null);
+  const [cellMenu, setCellMenu] = useState<{ x: number; y: number; path: string; name: string } | null>(null);
   const firstRef = useRef<HTMLDivElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
@@ -602,12 +603,12 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
     (admin && canElevate(path) ? ipc.launchAppAdmin(path) : ipc.launchApp(path)).catch((err) => void ipc.pushToast({ id: `launch-${path}`, kind: "system", title: t("sysmenu.failed", { action: path }), subtitle: errorMessage(err) }));
   };
   const hits = query.trim() ? results : null;
-  const cellProps = (path: string) => ({
+  const cellProps = (path: string, name: string) => ({
     onClick: (e: React.MouseEvent) => launch(path, e.ctrlKey && e.shiftKey),
     onContextMenu: (e: React.MouseEvent) => {
       e.preventDefault();
       e.stopPropagation();
-      setCellMenu({ x: e.clientX, y: e.clientY, path });
+      setCellMenu({ x: e.clientX, y: e.clientY, path, name });
     },
   });
 
@@ -642,8 +643,8 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
       </div>
       <div className="grid min-h-[150px] grid-cols-6 content-start gap-1" role="list">
         {hits
-          ? hits.slice(0, PINNED_MAX).map((hit, i) => <AppCell key={hit.path} testId="sysmenu-hit" name={hit.name} iconKey={hit.path} active={i === 0} {...cellProps(hit.path)} />)
-          : pinned.map((app) => <AppCell key={app.path} testId="sysmenu-pin" name={app.name} iconKey={app.iconKey} {...cellProps(app.path)} />)}
+          ? hits.slice(0, PINNED_MAX).map((hit, i) => <AppCell key={hit.path} testId="sysmenu-hit" name={hit.name} iconKey={hit.path} active={i === 0} {...cellProps(hit.path, hit.name)} />)
+          : pinned.map((app) => <AppCell key={app.path} testId="sysmenu-pin" name={app.name} iconKey={app.iconKey} {...cellProps(app.path, app.name)} />)}
         {(hits ? hits.length === 0 : pinned.length === 0) && (
           <div className="col-span-6 px-2 py-6 text-center text-[12px] lb-muted">{hits ? t("search.noResults") : t("sysmenu.noPins")}</div>
         )}
@@ -654,7 +655,10 @@ function SystemMenuBody({ onClose }: { onClose: () => void }) {
           y={cellMenu.y}
           preferUp={false}
           onClose={() => setCellMenu(null)}
-          items={[{ id: "admin", label: t("apps.runAsAdmin"), icon: ShieldCheck, disabled: !canElevate(cellMenu.path), onSelect: () => launch(cellMenu.path, true) }]}
+          items={[
+            { id: "admin", label: t("apps.runAsAdmin"), icon: ShieldCheck, disabled: !canElevate(cellMenu.path), onSelect: () => launch(cellMenu.path, true) },
+            uninstallItem(cellMenu.path, cellMenu.name, (message) => void ipc.pushToast({ id: `uninstall-${cellMenu.path}`, kind: "system", title: message }), onClose),
+          ]}
         />
       )}
 

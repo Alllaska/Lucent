@@ -10,7 +10,7 @@
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow as AppWindowIcon, Clock, FolderOpen, Pin, PinOff, ShieldCheck, UserRound, VolumeX, X } from "lucide-react";
+import { AppWindow as AppWindowIcon, Clock, FolderOpen, OctagonX, Pin, PinOff, ShieldCheck, UserRound, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Popover } from "../components/ui";
@@ -258,6 +258,20 @@ function AppButton(props: {
           label: app.windows.length === 1 ? t("apps.closeWindow") : t("apps.closeWindows"),
           icon: X,
           onSelect: closeAll,
+        },
+        // Like Windows 11's taskbar (#33). Confirmed in a one-item submenu: unsaved work is lost.
+        {
+          id: "end-task",
+          label: t("apps.endTask"),
+          icon: OctagonX,
+          danger: true,
+          submenu: [{
+            id: "end-task-confirm",
+            label: t("apps.endTaskConfirm", { name: app.name }),
+            icon: OctagonX,
+            danger: true,
+            onSelect: () => void ipc.endAppTask(app.windows.map((w) => w.hwnd)).catch((e) => onError(errorMessage(e))),
+          }],
         }]
       : []),
     pinned
@@ -440,12 +454,20 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
   const shownIds = shown.map((a) => a.id);
   const handlers: DragHandlers = {
     onPointerDown: (e, id) => {
-      if (preview || vertical) return;
+      if (preview || vertical || e.button !== 0) return;
+      // A drag still open (its release lost) is ended first: overwriting it leaked its whole-window capture.
+      if (press.current?.started) handlers.onPointerUp();
       press.current = { x: e.clientX, y: e.clientY, id, started: false, release: null };
     },
     onPointerMove: (e) => {
       const p = press.current;
       if (!p) return;
+      // No button down: the press whose release went elsewhere is stale. A plain hover must never start a drag.
+      if ((e.buttons & 1) === 0) {
+        if (p.started) handlers.onPointerUp();
+        else press.current = null;
+        return;
+      }
       const dx = e.clientX - p.x;
       if (!p.started) {
         if (Math.abs(dx) <= 6 || Math.abs(dx) <= Math.abs(e.clientY - p.y) * 1.2) return;
@@ -576,6 +598,15 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
     });
     return () => void off.then((f) => f());
   }, [preview]);
+  // A file held over a running app's icon brings its window forward, like the Windows taskbar (#26): the file
+  // can then be dropped into the app itself.
+  useEffect(() => {
+    const app = dropId ? appsRef.current.find((a) => a.id === dropId) : undefined;
+    const win = app?.windows.find((w) => w.isActive) ?? app?.windows[0];
+    if (!win) return;
+    const timer = window.setTimeout(() => void ipc.focusAppWindow(win.hwnd).catch(() => undefined), 700);
+    return () => window.clearTimeout(timer);
+  }, [dropId]);
 
   useEffect(() => {
     let alive = true;

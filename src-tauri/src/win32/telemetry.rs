@@ -229,7 +229,7 @@ impl NetMeter {
     }
 }
 
-fn memory() -> (f64, f64, f64) {
+pub(crate) fn memory() -> (f64, f64, f64) {
     let mut status = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     if unsafe { GlobalMemoryStatusEx(&mut status) }.is_err() {
         return (0.0, 0.0, 0.0);
@@ -653,7 +653,7 @@ fn per_core(instances: Vec<(String, f64)>) -> Vec<f64> {
 }
 
 /// Adapter with the most dedicated memory: (name, bytes). Software adapters skipped.
-fn gpu_adapter() -> Option<(String, f64)> {
+pub(crate) fn gpu_adapter() -> Option<(String, f64)> {
     unsafe {
         let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
         let mut best: Option<(String, f64)> = None;

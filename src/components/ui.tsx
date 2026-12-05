@@ -9,6 +9,7 @@ import { useI18n } from "../i18n";
 import { usePreview } from "../lib/hooks";
 import { useHub } from "../engine/DataHub";
 import { clamp } from "../lib/format";
+import { noteAction } from "../lib/reportErrors";
 import type { ProviderId, Span } from "../types/lucent";
 
 export function spanCss(span: Span): CSSProperties {
@@ -299,6 +300,7 @@ export function Popover(props: {
     // Side docks only pop (CSS).
     const motion = !prefersReducedMotion() && (position === "bottom" || position === "top");
     if (open) {
+      noteAction(`opened flyout ${anchor.current?.closest<HTMLElement>("[data-widget]")?.dataset.widget ?? testId ?? "popover"}`);
       setMounted(true);
       setFlow(motion ? "in" : null);
     } else if (motion) {

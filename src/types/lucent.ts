@@ -155,6 +155,10 @@ export interface Settings {
   windowOverlap: "float" | "reserve";
   /** Distance between the dock and its screen edge, logical px (0..48). */
   dockOffset: number;
+  /** Top / bottom dock spans the whole screen edge with square corners, flush with it, like the Windows taskbar. */
+  fullWidth: boolean;
+  /** « Contour », every theme: border, inner lip, tile rings and glass rim on the bar (on by default). */
+  barOutline: boolean;
   /** Clock format: "auto" follows the language, "12h" / "24h" in any language. */
   timeFormat: "auto" | "12h" | "24h";
   /** Start button picture: a stored media file name (wgmedia://), null = the default mark. */

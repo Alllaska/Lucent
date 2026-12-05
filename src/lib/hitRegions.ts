@@ -101,13 +101,20 @@ export function pushCapture(): () => void {
  */
 export function pushDragCapture(end: (e: Event) => void): () => void {
   const release = pushCapture();
+  // A move with no button down means the release was lost: cancel (not a drop) instead of keeping the whole window
+  // eating clicks (#35, half the screen dead until the dock lost focus).
+  const move = (e: PointerEvent) => {
+    if ((e.buttons & 1) === 0) end(new Event("pointercancel"));
+  };
   window.addEventListener("pointerup", end);
   window.addEventListener("pointercancel", end);
   window.addEventListener("blur", end);
+  window.addEventListener("pointermove", move);
   return () => {
     window.removeEventListener("pointerup", end);
     window.removeEventListener("pointercancel", end);
     window.removeEventListener("blur", end);
+    window.removeEventListener("pointermove", move);
     release();
   };
 }

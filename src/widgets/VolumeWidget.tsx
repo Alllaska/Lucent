@@ -379,12 +379,13 @@ export function VolumeWidget({ span, preview: previewProp }: WidgetProps) {
             </button>
             <VolumeSlider
               testId="volume-slider"
-              value={state.muted ? 0 : shown}
+              // A drag while muted moves the knob at once (the backend un-mutes on a level above 0, #31).
+              value={state.muted && pending === null ? 0 : shown}
               onChange={setVolume}
               onStep={stepMaster}
               label={t("volume.title")}
             />
-            <span className="w-10 shrink-0 text-end font-semibold tabular-nums">{state.muted ? "0%" : `${shown}%`}</span>
+            <span className="w-10 shrink-0 text-end font-semibold tabular-nums">{state.muted && pending === null ? "0%" : `${shown}%`}</span>
           </div>
           <div className="flex flex-col gap-1">
             <div className="lb-faint uppercase tracking-wide" style={{ fontSize: "calc(var(--lb-small) - 1px)" }}>

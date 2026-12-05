@@ -104,6 +104,7 @@ export const ipc = {
   getAppWindowPreviews: (appId: string) => invoke<WindowPreview[]>("get_app_window_previews", { appId }),
   focusAppWindow: (hwnd: number) => invoke<void>("focus_app_window", { hwnd }),
   closeAppWindow: (hwnd: number) => invoke<void>("close_app_window", { hwnd }),
+  endAppTask: (hwnds: number[]) => invoke<void>("end_app_task", { hwnds }),
   /** Main dock only: lone Windows key -> `search:open` (hook installed) or Start (removed). */
   setWinKeySearch: (enabled: boolean) => invoke<void>("set_win_key_search", { enabled }),
   /** The page handled lone Windows key press `press`: without it the backend gives the key back to Windows. */
@@ -213,6 +214,7 @@ export const ipc = {
   /** Confirmed in the UI first. */
   endHungApp: (pid: number) => invoke<void>("end_hung_app", { pid }),
   launchAppAdmin: (path: string) => invoke<void>("launch_app_admin", { path }),
+  uninstallApp: (path: string, name: string) => invoke<"started" | "removed" | "settings">("uninstall_app", { path, name }),
   appRecentFiles: (exe: string) => invoke<RecentItem[]>("app_recent_files", { exe }),
   browserProfiles: (path: string) => invoke<BrowserProfile[]>("browser_profiles", { path }),
   /** `profile` null: a new profile, to sign in with another account. */
@@ -225,6 +227,16 @@ export const ipc = {
   shelfCopy: (path: string | null) => invoke<void>("shelf_copy", { path }),
   /** Written to the recipes folder under %APPDATA%/lucent and shown in Explorer; returns the path. */
   exportRecipe: (name: string, recipe: object) => invoke<string>("export_recipe", { name, recipe }),
+  /** Takes a diagnostic snapshot, then opens Settings on the bug report page. */
+  openBugReport: () => invoke<void>("open_bug_report"),
+  /** Redacted system + Lucent state (the hotkey's snapshot when it is fresh). */
+  bugReportSnapshot: () => invoke<Record<string, unknown>>("bug_report_snapshot"),
+  /** Written to Downloads (redacted again) and shown in Explorer; returns the path. */
+  saveBugReport: (report: string) => invoke<string>("save_bug_report", { report }),
+  /** Feeds the last-50-errors ring the bug report includes. */
+  reportClientError: (level: "warn" | "error", message: string) => invoke<void>("report_client_error", { level, message }),
+  /** Feeds the bug report's activity trail (memory only). */
+  reportAction: (what: string) => invoke<void>("report_action", { what }),
 };
 
 /** Events crossing window boundaries. */

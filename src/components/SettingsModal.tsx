@@ -7,6 +7,8 @@
 import {
   AlertTriangle,
   ArrowDown,
+  Bug,
+  ClipboardCopy,
   ArrowUp,
   CalendarDays,
   Check,
@@ -57,7 +59,7 @@ import { CitySearch } from "../widgets/WeatherWidget";
 import { PRAYER_METHODS, PrayerAlertControls, PrayerPlacePicker } from "../widgets/PrayerTimesWidget";
 import type { AccountStatus, AppEntry, AutomationSettings, Capability, Language, ProviderId, Settings, TaskbarMode } from "../types/lucent";
 
-type Tab = "general" | "appearance" | "widgets" | "modules" | "calendar" | "accounts" | "integrations" | "automations" | "advanced";
+type Tab = "general" | "appearance" | "widgets" | "modules" | "calendar" | "accounts" | "integrations" | "automations" | "advanced" | "report";
 
 const NAV: Array<{ group: TranslationKey; items: Array<{ id: Tab; label: TranslationKey; icon: LucideIcon }> }> = [
   { group: "settings.group.general", items: [{ id: "general", label: "settings.tab.general", icon: Settings2 }] },
@@ -82,6 +84,7 @@ const NAV: Array<{ group: TranslationKey; items: Array<{ id: Tab; label: Transla
     items: [
       { id: "automations", label: "settings.tab.automations", icon: Zap },
       { id: "advanced", label: "settings.tab.advanced", icon: SlidersHorizontal },
+      { id: "report", label: "report.title", icon: Bug },
     ],
   },
 ];
@@ -92,6 +95,7 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "general", label: "settings.position" },
   { tab: "general", label: "settings.visibility", hint: "settings.autoHideDockHint" },
   { tab: "general", label: "settings.windowOverlap", hint: "settings.windowOverlapHint" },
+  { tab: "general", label: "settings.barStyle", hint: "settings.barStyleHint" },
   { tab: "general", label: "settings.dockOffset", hint: "settings.dockOffsetHint" },
   { tab: "general", label: "settings.allMonitors", hint: "settings.allMonitorsHint" },
   { tab: "general", label: "settings.hideFullscreen", hint: "settings.hideFullscreenHint" },
@@ -153,6 +157,7 @@ const SETTING_INDEX: Array<{ tab: Tab; label: TranslationKey; hint?: Translation
   { tab: "advanced", label: "settings.glassCapture", hint: "settings.glassCaptureHint" },
   { tab: "advanced", label: "settings.restoreNow", hint: "settings.restoreNowHint" },
   { tab: "advanced", label: "settings.restoreQuit" },
+  { tab: "general", label: "report.title", hint: "report.rowHint" },
 ];
 /** Current language + English, so either finds a setting. */
 const both = (t: (k: TranslationKey) => string, key: TranslationKey) => [t(key), TRANSLATIONS.en[key]];
@@ -456,6 +461,18 @@ function GeneralTab({ s }: { s: Settings }) {
             onChange={(position) => void ipc.setDockPosition(position)}
           />
         </Row>
+        {(s.position === "bottom" || s.position === "top") && (
+          <Row label={t("settings.barStyle")} hint={t("settings.barStyleHint")}>
+            <Segmented
+              value={s.fullWidth ? "full" : "floating"}
+              options={[
+                { value: "floating", label: t("settings.barFloating") },
+                { value: "full", label: t("settings.barFull") },
+              ]}
+              onChange={(v) => update((x) => ({ ...x, fullWidth: v === "full" }))}
+            />
+          </Row>
+        )}
         <Row label={t("settings.visibility")} hint={t("settings.autoHideDockHint")}>
           <Segmented
             value={s.autoHideDock ? "auto" : "always"}
@@ -477,7 +494,7 @@ function GeneralTab({ s }: { s: Settings }) {
             onChange={(v) => update((x) => ({ ...x, windowOverlap: v, autoHideDock: v === "reserve" ? false : x.autoHideDock }))}
           />
         </Row>
-        <DockOffset value={s.dockOffset ?? 10} />
+        {!(s.fullWidth && (s.position === "bottom" || s.position === "top")) && <DockOffset value={s.dockOffset ?? 10} />}
         <Row label={t("settings.allMonitors")} hint={t("settings.allMonitorsHint")}>
           <Toggle label={t("settings.allMonitors")} checked={s.dockAllMonitors ?? true} onChange={(v) => update((x) => ({ ...x, dockAllMonitors: v }))} />
         </Row>
@@ -573,6 +590,11 @@ function GeneralTab({ s }: { s: Settings }) {
             <Coffee size={12} /> Ko-fi
           </button>
         </Row>
+        <Row label={t("report.title")} hint={t("report.rowHint")}>
+          <button className="lgs-btn lb-focus flex items-center gap-1 rounded-lg border-none px-2.5 py-1 text-[12px]" onClick={() => void broadcast("settings:navigate", "report")}>
+            <Bug size={12} /> {t("report.open")}
+          </button>
+        </Row>
       </Section>
     </Bento>
   );
@@ -641,6 +663,20 @@ function AppearanceTab({ s }: { s: Settings }) {
               </button>
             );
           })}
+          <button
+            role="switch"
+            aria-checked={s.barOutline ?? true}
+            data-testid="bar-outline"
+            className="lb-focus mt-2.5 self-start rounded-full border-none px-3 py-1 text-[12px]"
+            style={{
+              background: (s.barOutline ?? true) ? "color-mix(in srgb, var(--set-accent) 26%, transparent)" : "color-mix(in oklch, var(--lb-text) 6%, transparent)",
+              boxShadow: (s.barOutline ?? true) ? "inset 0 0 0 1px var(--set-accent)" : "inset 0 0 0 1px color-mix(in oklch, var(--lb-text) 10%, transparent)",
+              color: "var(--lb-text)",
+            }}
+            onClick={() => update((x) => ({ ...x, barOutline: !(x.barOutline ?? true) }))}
+          >
+            {t("settings.barOutline")}
+          </button>
         </div>
         <div className="flex flex-col gap-1 border-0 border-t border-solid pt-3" style={{ borderColor: "var(--g-hair)", opacity: glassTheme ? 1 : 0.5 }}>
           <div className="flex items-baseline gap-2 text-[12.5px]">
@@ -1556,6 +1592,139 @@ function CustomCss({ value }: { value: string }) {
   );
 }
 
+const ISSUES_URL = "https://github.com/Ayoub-Yone/Lucent/issues/new";
+/** GitHub refuses an issue body over 65 536 characters. */
+const ISSUE_BODY_MAX = 60_000;
+
+/** The issue body: the user's text + the redacted snapshot. Headings stay English for the maintainer. */
+function reportMarkdown(what: string, steps: string, snapshot: Record<string, unknown>): string {
+  const pretty = JSON.stringify(snapshot, null, 2);
+  const head = ["### What happened", what.trim() || "_(not filled in)_", "", "### Steps to reproduce", steps.trim() || "_(not filled in)_", ""];
+  const tail = (json: string) => ["<details><summary>System & Lucent State Snapshot</summary>", "", "```json", json, "```", "", "</details>"];
+  const full = [...head, ...tail(pretty)].join("\n");
+  return full.length <= ISSUE_BODY_MAX ? full : [...head, ...tail(JSON.stringify(snapshot))].join("\n");
+}
+
+type Activity = { at?: string; what?: string; times?: number };
+
+/** « Steps to reproduce » pre-filled from the activity trail (auto-hide flapping and opening this report left out). */
+function stepsFrom(snapshot: Record<string, unknown>): string {
+  const trail = Array.isArray(snapshot.recentActivity) ? (snapshot.recentActivity as Activity[]) : [];
+  let list = trail.filter((a) => !a.what?.startsWith("auto-hide"));
+  const end = list.map((a) => a.what).lastIndexOf("menu report");
+  if (end >= 0) list = list.slice(0, end > 0 && list[end - 1].what?.startsWith("right-clicked") ? end - 1 : end);
+  return list
+    .slice(-12)
+    .map((a, i) => `${i + 1}. ${a.at ?? ""} ${a.what ?? ""}${(a.times ?? 1) > 1 ? ` (x${a.times})` : ""}`)
+    .join("\n");
+}
+
+/** One request at a time: a second one (React's dev double mount) took a fresh snapshot with Settings in front over the hotkey's. */
+let snapshotRequest: Promise<Record<string, unknown>> | null = null;
+const requestSnapshot = () =>
+  (snapshotRequest ??= ipc.bugReportSnapshot().finally(() => {
+    snapshotRequest = null;
+  }));
+
+function BugReportTab() {
+  const { t } = useI18n();
+  const [snapshot, setSnapshot] = useState<Record<string, unknown> | null>(null);
+  const [loadError, setLoadError] = useState("");
+  const [what, setWhat] = useState("");
+  const [steps, setSteps] = useState("");
+  const [status, setStatus] = useState<{ text: string; failed: boolean } | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    const load = () =>
+      void requestSnapshot()
+        .then((s) => {
+          setSnapshot(s);
+          setSteps((typed) => typed || stepsFrom(s));
+          setLoadError("");
+        })
+        .catch((e) => setLoadError(errorMessage(e)));
+    load();
+    // Ctrl+Alt+Shift+B with Settings already open: show the snapshot it just took.
+    return subscribe("settings:navigate", (tab) => tab === "report" && load());
+  }, []);
+  const field = "lb-focus mt-1 w-full resize-y rounded-lg border-none px-2.5 py-2 text-[12px] outline-none";
+  const fieldStyle = { background: "var(--lb-track)", color: "var(--lb-text)" };
+
+  const copyAndOpen = async () => {
+    if (!snapshot) return;
+    setBusy(true);
+    try {
+      await navigator.clipboard.writeText(reportMarkdown(what, steps, snapshot));
+      const title = what.trim().split("\n")[0].slice(0, 80) || "Bug report";
+      await ipc.openTarget(`${ISSUES_URL}?title=${encodeURIComponent(`[Bug] ${title}`)}`);
+      setStatus({ text: t("report.copied"), failed: false });
+    } catch (e) {
+      setStatus({ text: t("report.failed", { error: errorMessage(e) }), failed: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const save = async () => {
+    if (!snapshot) return;
+    setBusy(true);
+    try {
+      const path = await ipc.saveBugReport(reportMarkdown(what, steps, snapshot));
+      setStatus({ text: t("report.saved", { path }), failed: false });
+    } catch (e) {
+      setStatus({ text: t("report.failed", { error: errorMessage(e) }), failed: true });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Bento>
+      <Section title={t("report.title")} description={t("report.desc")}>
+        <label className="mt-1 text-[12px]">
+          {t("report.what")}
+          <textarea value={what} rows={4} maxLength={8000} placeholder={t("report.whatPlaceholder")} onChange={(e) => setWhat(e.target.value)} className={field} style={fieldStyle} />
+        </label>
+        <label className="mt-1 text-[12px]">
+          {t("report.steps")}
+          <textarea value={steps} rows={6} maxLength={8000} placeholder={t("report.stepsPlaceholder")} onChange={(e) => setSteps(e.target.value)} className={field} style={fieldStyle} />
+        </label>
+        <p className="m-0 text-[11px] lb-muted">{t("report.stepsAuto")}</p>
+        <p className="m-0 mt-1 flex items-start gap-1.5 text-[11px] lb-muted">
+          <Lock size={12} className="mt-px shrink-0" aria-hidden="true" />
+          {t("report.privacy")}
+        </p>
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <button className="lgs-primary lb-focus flex items-center gap-1.5 rounded-full border-none px-3.5 py-1.5 text-[12px] font-semibold" disabled={!snapshot || busy} onClick={() => void copyAndOpen()}>
+            <ClipboardCopy size={13} /> {t("report.copyOpen")}
+          </button>
+          <button className="lb-focus cursor-pointer border-none bg-transparent p-0 text-[12px] underline underline-offset-2" style={{ color: "var(--lb-text)" }} disabled={!snapshot || busy} onClick={() => void save()}>
+            {t("report.save")}
+          </button>
+        </div>
+        {status && (
+          <p role="status" className="m-0 mt-1 text-[11.5px]" style={{ color: status.failed ? "#f87171" : undefined, overflowWrap: "anywhere" }}>
+            {status.text}
+          </p>
+        )}
+      </Section>
+      <Section title={t("report.snapshot")} description={t("report.snapshotHint")}>
+        {loadError ? (
+          <p role="alert" className="m-0 text-[11.5px]">{t("report.failed", { error: loadError })}</p>
+        ) : !snapshot ? (
+          <p className="m-0 text-[11.5px] lb-muted">{t("common.loading")}</p>
+        ) : (
+          <details>
+            <summary className="lb-focus cursor-pointer text-[12px]">{t("report.preview")}</summary>
+            <pre dir="ltr" className="lb-thin-scroll m-0 mt-2 max-h-[320px] overflow-auto rounded-lg p-2.5 font-mono text-[10.5px] leading-snug" style={{ background: "var(--lb-track)" }}>
+              {JSON.stringify(snapshot, null, 2)}
+            </pre>
+          </details>
+        )}
+      </Section>
+    </Bento>
+  );
+}
+
 function AdvancedTab({ s }: { s: Settings }) {
   const { t } = useI18n();
   const [glass, setGlass] = useState("");
@@ -1621,6 +1790,7 @@ const APPEARANCE_DEFAULTS: Partial<Settings> = {
   musicAmbiance: false,
   glassBulge: true,
   captureVisible: false,
+  barOutline: true,
   dockRadius: 22,
   glassRefraction: 1,
 };
@@ -1916,6 +2086,8 @@ export function SettingsModal() {
               <IntegrationsTab s={settings} />
             ) : tab === "automations" ? (
               <AutomationsTab s={settings} />
+            ) : tab === "report" ? (
+              <BugReportTab />
             ) : (
               <AdvancedTab s={settings} />
             )}

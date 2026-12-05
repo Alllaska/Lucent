@@ -77,6 +77,30 @@ pub fn end_task(pid: u32) -> Result<(), String> {
     if !hung_apps().iter().any(|a| a.pid == pid) {
         return Err("this app is responding again".into());
     }
+    terminate(pid)
+}
+
+/// « Fin de tâche » on a dock icon (#33, confirmed in the UI): ends the processes that own `hwnds`, like Windows 11's
+/// taskbar. Every window must be one the dock lists; the shell and Lucent itself are refused.
+pub fn end_app(hwnds: &[i64]) -> Result<(), String> {
+    let mut pids = Vec::new();
+    for &hwnd in hwnds {
+        if !window_previews::listed(hwnd) {
+            return Err("window is not an open app window".into());
+        }
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(hwnd_of(hwnd), Some(&mut pid)) };
+        if pid == 0 || pid == std::process::id() || protected(apps_enum::process_image_path(pid).as_deref()) {
+            return Err("this app cannot be ended from Lucent".into());
+        }
+        if !pids.contains(&pid) {
+            pids.push(pid);
+        }
+    }
+    pids.into_iter().try_for_each(terminate)
+}
+
+fn terminate(pid: u32) -> Result<(), String> {
     unsafe {
         let process = OpenProcess(PROCESS_TERMINATE, false, pid).map_err(|e| format!("cannot end this app: {e}"))?;
         let out = TerminateProcess(process, 1).map_err(|e| format!("cannot end this app: {e}"));

@@ -255,6 +255,8 @@ export function applyTheme(themeId: ThemeId, sizeId: SizePreset, accent: string)
     "--lb-backdrop": theme.backdrop,
     "--lb-menu": theme.menu,
     "--lb-shadow": theme.shadow,
+    // « Contour » off: the theme shadow without its inset lips (those read as lines).
+    "--lb-shadow-drop": theme.shadow.split(/,(?![^(]*\))/).filter((p) => !p.includes("inset")).join(",") || "none",
     "--lb-accent": accent,
     "--lb-height": `${size.height}px`,
     "--lb-padding": `${size.padding}px`,

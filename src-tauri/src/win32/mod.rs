@@ -24,6 +24,7 @@ pub mod sentinel;
 pub mod tasks;
 pub mod taskbar;
 pub mod tray_icons;
+pub mod uninstall;
 pub mod usb;
 pub mod window_previews;
 pub mod telemetry;

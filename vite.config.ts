@@ -23,6 +23,7 @@ export default defineConfig(() => ({
   },
   build: {
     target: "es2022",
-    chunkSizeWarningLimit: 1024,
+    // shortcut: all 14 UI languages ship in the main chunk (read from disk, no network); lazy-load the locales if it passes this.
+    chunkSizeWarningLimit: 1100,
   },
 }));

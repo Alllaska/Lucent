@@ -46,6 +46,7 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, mut settings:
     let previous = state.settings.read().clone();
     settings.save(&state.db)?;
     *state.settings.write() = settings.clone();
+    crate::diagnostics::settings_saved(&previous, &settings);
 
     if previous.taskbar_mode != settings.taskbar_mode {
         taskbar::apply(TaskbarMode::parse(&settings.taskbar_mode));
@@ -55,6 +56,7 @@ pub fn update_settings(app: AppHandle, state: State<'_, AppState>, mut settings:
         || previous.monitor != settings.monitor
         || previous.dock_all_monitors != settings.dock_all_monitors
         || previous.dock_offset != settings.dock_offset
+        || previous.full_width != settings.full_width
         || previous.reserves_space() != settings.reserves_space()
     {
         window_manager::relayout_and_broadcast(&app);
@@ -673,7 +675,7 @@ pub async fn focus_app_window(hwnd: i64) -> Result<(), String> {
     blocking(move || crate::win32::window_previews::focus(hwnd)).await
 }
 
-/// Preview × button: WM_CLOSE to that app window.
+/// Preview × button / « Close window »: WM_SYSCOMMAND SC_CLOSE to that app window, like the Windows taskbar.
 #[tauri::command]
 pub async fn close_app_window(hwnd: i64) -> Result<(), String> {
     blocking(move || crate::win32::window_previews::close(hwnd)).await
@@ -1234,6 +1236,51 @@ pub async fn end_hung_app(pid: u32) -> Result<(), String> {
     blocking(move || crate::win32::tasks::end_task(pid)).await
 }
 
+/// Dock right-click « Signaler un bug »: snapshot now, then Settings › Signaler un bug.
+#[tauri::command]
+pub async fn open_bug_report(app: AppHandle) -> Result<(), String> {
+    blocking(move || {
+        crate::diagnostics::open_report(&app, "menu");
+        Ok(())
+    })
+    .await
+}
+
+/// « Signaler un bug »: the sanitized state snapshot Settings shows (the one the hotkey or the dock menu just took,
+/// else a fresh one).
+#[tauri::command]
+pub async fn bug_report_snapshot(app: AppHandle) -> Result<Value, String> {
+    blocking(move || Ok(crate::diagnostics::snapshot_for_page(&app, "settings"))).await
+}
+
+/// Saves the finished report (Markdown) to Downloads, masked again, and shows it in Explorer. Returns its path.
+#[tauri::command]
+pub async fn save_bug_report(report: String) -> Result<String, String> {
+    if report.len() > 2_000_000 {
+        return Err("report too large".into());
+    }
+    blocking(move || crate::diagnostics::save(&report)).await
+}
+
+/// A page's error or warning, kept for the next bug report (last 50, never sent anywhere).
+#[tauri::command]
+pub fn report_client_error(window: WebviewWindow, level: String, message: String) {
+    let level = if level == "warn" { "warn" } else { "error" };
+    crate::diagnostics::note(window.label(), level, &message);
+}
+
+/// A click / menu choice / flyout in a page, for the bug report's activity trail (memory only).
+#[tauri::command]
+pub fn report_action(window: WebviewWindow, what: String) {
+    crate::diagnostics::action(window.label(), &what);
+}
+
+/// « Fin de tâche » on a dock icon: ends the processes of those listed windows; the UI asks for confirmation first.
+#[tauri::command]
+pub async fn end_app_task(hwnds: Vec<i64>) -> Result<(), String> {
+    blocking(move || crate::win32::tasks::end_app(&hwnds)).await
+}
+
 #[tauri::command]
 pub async fn launch_app_admin(path: String) -> Result<(), String> {
     blocking(move || {
@@ -1242,6 +1289,26 @@ pub async fn launch_app_admin(path: String) -> Result<(), String> {
             return Err("internet shortcuts cannot run as administrator".into());
         }
         apps_enum::launch_elevated(&path)
+    })
+    .await
+}
+
+/// Uninstall a launcher entry (confirmed in the UI): "started" (its uninstaller runs), "removed" (packaged app gone)
+/// or "settings" (no uninstaller found, Windows' installed-apps page opened).
+#[tauri::command]
+pub async fn uninstall_app(path: String, name: String) -> Result<String, String> {
+    use crate::win32::uninstall::{Outcome, uninstall};
+    blocking(move || {
+        check_target(&path)?;
+        if path.to_ascii_lowercase().ends_with(".url") {
+            return Err("internet shortcuts have no uninstaller".into());
+        }
+        uninstall(&path, &name).map(|o| match o {
+            Outcome::Started => "started",
+            Outcome::Removed => "removed",
+            Outcome::Settings => "settings",
+        }
+        .to_string())
     })
     .await
 }

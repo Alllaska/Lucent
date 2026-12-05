@@ -1,5 +1,6 @@
 mod app_icon;
 mod commands;
+mod diagnostics;
 mod graphics;
 mod i18n;
 mod lru;
@@ -121,6 +122,7 @@ pub fn refresh_tray_language(app: &AppHandle, language: &str) {
 }
 
 pub fn run() {
+    diagnostics::mark_start();
     // A `tauri dev` build loads its pages from the Vite server. Relaunched without it (Windows
     // restoring apps at sign-in), every overlay would show a full-size "can't reach this page".
     #[cfg(not(feature = "custom-protocol"))]
@@ -295,7 +297,14 @@ pub fn run() {
             commands::set_live_thumbnails,
             commands::hung_apps,
             commands::end_hung_app,
+            commands::end_app_task,
+            commands::bug_report_snapshot,
+            commands::open_bug_report,
+            commands::save_bug_report,
+            commands::report_client_error,
+            commands::report_action,
             commands::launch_app_admin,
+            commands::uninstall_app,
             commands::app_recent_files,
             commands::browser_profiles,
             commands::launch_browser_profile,
@@ -357,17 +366,26 @@ pub fn run() {
 
             let sentinel_handle = handle.clone();
             sentinel::start(Box::new(move |event| match event {
-                SentinelEvent::EmergencyRestore => emergency_restore(&sentinel_handle),
+                SentinelEvent::EmergencyRestore => {
+                    diagnostics::action("hotkey", "Ctrl+Alt+Shift+R: taskbar restored");
+                    emergency_restore(&sentinel_handle)
+                }
                 SentinelEvent::SessionEnding => {
                     win32::exit_log("session ending (logoff / shutdown)");
                     taskbar::restore();
                 }
                 SentinelEvent::CloseRequested => restore_and_quit(&sentinel_handle, "WM_CLOSE on the sentinel (graceful taskkill)"),
                 SentinelEvent::TaskbarRecreated => {
+                    diagnostics::action("system", "Explorer restarted (taskbar recreated)");
                     taskbar::reapply();
                     win32::appbar::explorer_restarted();
                 }
+                SentinelEvent::BugReportHotkey => {
+                    let h = sentinel_handle.clone();
+                    std::thread::spawn(move || diagnostics::open_report(&h, "hotkey"));
+                }
                 SentinelEvent::SearchHotkey => {
+                    diagnostics::action("hotkey", "search hotkey");
                     let h = sentinel_handle.clone();
                     std::thread::spawn(move || window_manager::summon_search(&h));
                 }

@@ -24,6 +24,7 @@ import { evaluate } from "../lib/calc";
 import { fold } from "../lib/smartSearch";
 import { useSettings } from "../lib/hooks";
 import { canElevate, errorMessage, ipc, isExtraDock, subscribe, acquireWinKey } from "../lib/ipc";
+import { uninstallItem } from "../lib/uninstall";
 import type { AppEntry, AppHit, ClipItem, HungApp, PathHit, WidgetProps } from "../types/lucent";
 
 type ActionId = "lock" | "sleep" | "restart" | "shutdown" | "new-desktop";
@@ -496,6 +497,7 @@ export function SearchWidget({ span, preview, palette }: WidgetProps & { palette
                 ctx.pinned
                   ? { id: "unpin", label: t("apps.unpin"), icon: PinOff, onSelect: () => ipc.unpinApp(ctx.hit.path).catch((e) => setError(errorMessage(e))) }
                   : { id: "pin", label: t("apps.pin"), icon: Pin, onSelect: () => ipc.pinApp(ctx.hit.path, ctx.hit.name, ctx.hit.path).catch((e) => setError(errorMessage(e))) },
+                uninstallItem(ctx.hit.path, ctx.hit.name, setError, dismiss),
               ]}
             />
           )}

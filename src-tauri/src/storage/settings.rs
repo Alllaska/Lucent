@@ -138,7 +138,7 @@ pub struct PrayerConfig {
     pub city: String,
     pub latitude: f64,
     pub longitude: f64,
-    /// Aladhan method id: 3 MWL (default), 12 UOIF France, 2 ISNA, 4 Umm al-Qura.
+    /// Aladhan method id: 3 MWL (default), 12 UOIF France, 2 ISNA, 4 Umm al-Qura, 17 JAKIM Malaysia.
     pub method: u32,
     /// Reminder before the adhan: 0 (off), 5, 10 or 15 minutes.
     pub reminder_minutes: u32,
@@ -250,6 +250,11 @@ pub struct Settings {
     pub window_overlap: String,
     /// Distance between the dock and its screen edge, logical px (0 .. 48).
     pub dock_offset: f64,
+    /// « Style de la barre : Pleine largeur »: a top / bottom dock spans its whole screen edge, flush with it (no offset),
+    /// square corners, like the Windows taskbar. Side docks ignore it.
+    pub full_width: bool,
+    /// « Contour » (every theme): the bar border, its inner lip, the tile rings and the glass rim. Off = no line at all.
+    pub bar_outline: bool,
     /// Clock format: "auto" (the language decides) | "12h" | "24h" (any language).
     pub time_format: String,
     /// The dock's Start button picture: a `storage::media` file name (GIF / PNG / JPG / WebP in `widget_media`),
@@ -323,6 +328,8 @@ impl Default for Settings {
             search_hotkey: false,
             window_overlap: "float".into(),
             dock_offset: DEFAULT_DOCK_OFFSET,
+            full_width: false,
+            bar_outline: true,
             time_format: "auto".into(),
             start_button_image_path: None,
             start_button_width: 1.0,
@@ -456,6 +463,16 @@ impl Settings {
     /// The dock's band comes off the work area: « Réserver l'espace » with a dock that stays on screen.
     pub fn reserves_space(&self) -> bool {
         self.window_overlap == "reserve" && !self.auto_hide_dock
+    }
+
+    /// A full-width bar: the setting on a top / bottom dock (side docks stay columns).
+    pub fn full_bar(&self) -> bool {
+        self.full_width && !matches!(self.position.as_str(), "left" | "right")
+    }
+
+    /// The dock's distance from its screen edge, logical px: a full-width bar sits flush with it.
+    pub fn edge_offset(&self) -> f64 {
+        if self.full_bar() { 0.0 } else { self.dock_offset }
     }
 
     /// Dock bar height in logical pixels for the size preset.
