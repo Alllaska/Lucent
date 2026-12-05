@@ -428,6 +428,7 @@ export const ar: Dictionary = {
   "apps.closeWindow": "إغلاق النافذة",
   "apps.closeWindows": "إغلاق كل النوافذ",
   "apps.pin": "تثبيت في Lucent",
+  "apps.addApp": "إضافة تطبيق…",
   "apps.unpin": "إلغاء التثبيت من Lucent",
   "pomodoro.focus": "تركيز {round}/4",
   "pomodoro.break": "استراحة",

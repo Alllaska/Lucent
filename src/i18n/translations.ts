@@ -485,6 +485,7 @@ const en = {
   "apps.closeWindow": "Close window",
   "apps.closeWindows": "Close all windows",
   "apps.pin": "Pin to Lucent",
+  "apps.addApp": "Add an app…",
   "apps.unpin": "Unpin from Lucent",
 
   // ------------------------------------------------------------ utilities
@@ -1514,6 +1515,7 @@ const fr: Dictionary = {
   "apps.closeWindow": "Fermer la fenêtre",
   "apps.closeWindows": "Fermer toutes les fenêtres",
   "apps.pin": "Épingler à Lucent",
+  "apps.addApp": "Ajouter une application…",
   "apps.unpin": "Désépingler de Lucent",
 
   // ------------------------------------------------------------ utilities

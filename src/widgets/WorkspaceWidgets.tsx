@@ -135,6 +135,7 @@ export function ShelfWidget({ span, preview }: WidgetProps) {
   const [items, setItems] = useState<ShelfItem[]>(preview ? SAMPLE_SHELF : []);
   const [dropping, setDropping] = useState(false);
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
+  const dragFrom = useRef<{ x: number; y: number; path: string } | null>(null);
 
   useEffect(() => {
     if (!preview) void ipc.shelfList().then(setItems).catch(() => undefined);
@@ -233,7 +234,23 @@ export function ShelfWidget({ span, preview }: WidgetProps) {
             {items.map((item) => {
               const Icon = item.isDir ? Folder : File;
               return (
-                <div key={item.path} role="listitem" className="lb-row group flex items-center gap-2 rounded-lg px-2 py-1.5" title={item.path}>
+                <div
+                  key={item.path}
+                  role="listitem"
+                  className="lb-row group flex cursor-grab items-center gap-2 rounded-lg px-2 py-1.5"
+                  title={item.path}
+                  // Held and moved 5 px: a real Windows file drag (Explorer, the desktop, chat apps take it).
+                  onPointerDown={(e) => {
+                    if (e.button === 0 && !(e.target as Element).closest("button")) dragFrom.current = { x: e.clientX, y: e.clientY, path: item.path };
+                  }}
+                  onPointerUp={() => (dragFrom.current = null)}
+                  onPointerMove={(e) => {
+                    const from = dragFrom.current;
+                    if (!from || !(e.buttons & 1) || Math.hypot(e.clientX - from.x, e.clientY - from.y) <= 5) return;
+                    dragFrom.current = null;
+                    void ipc.shelfDrag(from.path).catch((err) => setNote({ text: errorMessage(err), error: true }));
+                  }}
+                >
                   <Icon size={15} strokeWidth={2.2} className="shrink-0" style={{ color: item.isDir ? "var(--lb-amber)" : "var(--lb-accent)" }} />
                   <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium">{item.name}</span>
                   <button className="lb-icon-btn lb-focus h-6 w-6 shrink-0" style={{ borderRadius: 6 }} aria-label={t("shelf.open", { name: item.name })} title={t("shelf.open", { name: item.name })} onClick={() => run(ipc.shelfOpen(item.path))}>

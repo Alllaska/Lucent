@@ -277,7 +277,47 @@ unsafe extern "system" fn keyboard_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LR
 /// Win press can reach the foreground window (UIPI drops input into an elevated one).
 fn can_take_over() -> bool {
     let dock = HWND(DOCK.load(Ordering::SeqCst) as *mut core::ffi::c_void);
-    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(dock) }.as_bool() && foreground_accepts_input()
+    unsafe { windows::Win32::UI::WindowsAndMessaging::IsWindowVisible(dock) }.as_bool()
+        && !native_start_open()
+        && foreground_accepts_input()
+}
+
+/// Windows' own Start (opened by a Win press over a fullscreen app, which also brings the dock back) is in front:
+/// that press belongs to Windows, which closes Start, so both menus never show at once.
+fn native_start_open() -> bool {
+    use windows::Win32::Foundation::CloseHandle;
+    use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
+    use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.0.is_null() {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        let Ok(process) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+        let mut buf = [0u16; 512];
+        let mut len = buf.len() as u32;
+        let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, windows::core::PWSTR(buf.as_mut_ptr()), &mut len).is_ok();
+        let _ = CloseHandle(process);
+        ok && is_start_host(&String::from_utf16_lossy(&buf[..len as usize]))
+    }
+}
+
+/// Windows 11 Start shows as SearchHost (its search box), Windows 10 as StartMenuExperienceHost.
+fn is_start_host(path: &str) -> bool {
+    let exe = path.rsplit('\\').next().unwrap_or(path).to_ascii_lowercase();
+    exe == "searchhost.exe" || exe == "startmenuexperiencehost.exe"
+}
+
+#[cfg(test)]
+mod start_host_tests {
+    #[test]
+    fn start_hosts() {
+        assert!(super::is_start_host(r"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe"));
+        assert!(super::is_start_host(r"C:\Windows\SystemApps\X\StartMenuExperienceHost.exe"));
+        assert!(!super::is_start_host(r"C:\Program Files\Roblox\RobloxPlayerBeta.exe"));
+    }
 }
 
 fn foreground_accepts_input() -> bool {

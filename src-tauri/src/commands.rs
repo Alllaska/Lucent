@@ -312,6 +312,40 @@ pub async fn pin_app(state: State<'_, AppState>, target: String, name: String, i
     save_pins(&state, pins)
 }
 
+/// « Ajouter une application… » and an .exe / .lnk dropped on the app bar: pins any program the user picks.
+/// Only an existing local .exe or .lnk is accepted (the path comes from the page).
+#[tauri::command]
+pub async fn pin_paths(state: State<'_, AppState>, paths: Vec<String>) -> Result<usize, String> {
+    let mut added = 0;
+    for path in paths.into_iter().take(16) {
+        let p = std::path::Path::new(&path);
+        let ext = p.extension().and_then(|e| e.to_str()).unwrap_or_default().to_ascii_lowercase();
+        if !(ext == "exe" || ext == "lnk") || !app_search::is_local_path(&path) || !p.is_file() {
+            continue;
+        }
+        let name = p.file_stem().and_then(|s| s.to_str()).unwrap_or("App").to_string();
+        pin_app(state.clone(), path.clone(), name, path).await?;
+        added += 1;
+    }
+    if added == 0 { Err("not a program (.exe or .lnk)".into()) } else { Ok(added) }
+}
+
+/// Windows' open dialog for .exe / .lnk files; `None` when cancelled.
+#[tauri::command]
+pub async fn pick_program() -> Result<Option<String>, String> {
+    blocking(crate::win32::file_drag::pick_program).await
+}
+
+/// Starts a Windows file drag of one Shelf item (only a path that is on the shelf).
+#[tauri::command]
+pub fn shelf_drag(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let on_shelf = shelf_view(&state).into_iter().any(|i| i.path.eq_ignore_ascii_case(&path));
+    if !on_shelf {
+        return Err("not on the shelf".into());
+    }
+    crate::win32::file_drag::start(vec![path])
+}
+
 #[tauri::command]
 pub fn unpin_app(state: State<'_, AppState>, target: String) -> Result<(), String> {
     let mut pins = apps_enum::pins();

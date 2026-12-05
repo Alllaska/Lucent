@@ -428,6 +428,7 @@ export const tr: Dictionary = {
   "apps.closeWindow": "Pencereyi kapat",
   "apps.closeWindows": "Tüm pencereleri kapat",
   "apps.pin": "Lucent'a sabitle",
+  "apps.addApp": "Uygulama ekle…",
   "apps.unpin": "Lucent'tan kaldır",
   "pomodoro.focus": "Odak {round}/4",
   "pomodoro.break": "Mola",

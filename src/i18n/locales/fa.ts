@@ -428,6 +428,7 @@ export const fa: Dictionary = {
   "apps.closeWindow": "بستن پنجره",
   "apps.closeWindows": "بستن همه پنجره‌ها",
   "apps.pin": "سنجاق به Lucent",
+  "apps.addApp": "افزودن برنامه…",
   "apps.unpin": "برداشتن سنجاق از Lucent",
   "pomodoro.focus": "تمرکز {round}/4",
   "pomodoro.break": "استراحت",

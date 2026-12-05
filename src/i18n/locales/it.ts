@@ -428,6 +428,7 @@ export const it: Dictionary = {
   "apps.closeWindow": "Chiudi finestra",
   "apps.closeWindows": "Chiudi tutte le finestre",
   "apps.pin": "Aggiungi a Lucent",
+  "apps.addApp": "Aggiungi un'app…",
   "apps.unpin": "Rimuovi da Lucent",
   "pomodoro.focus": "Concentrazione {round}/4",
   "pomodoro.break": "Pausa",

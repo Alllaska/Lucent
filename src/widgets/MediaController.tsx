@@ -6,8 +6,8 @@
 // A seek bar runs along the bottom edge (2x1 / 3x1, players that report a timeline), and the wheel
 // over the tile sets the playing app's own volume (its session in the per-app mixer).
 
-import { PhysicalPosition } from "@tauri-apps/api/dpi";
-import { availableMonitors, getCurrentWindow } from "@tauri-apps/api/window";
+import { LogicalSize, PhysicalPosition } from "@tauri-apps/api/dpi";
+import { availableMonitors, getCurrentWindow, monitorFromPoint } from "@tauri-apps/api/window";
 import { Music, Pause, PictureInPicture2, Play, SkipBack, SkipForward, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Popover, WidgetCard } from "../components/ui";
@@ -24,6 +24,9 @@ import { exeKey } from "../lib/dockApps";
 // Pre-rename localStorage keys, kept so the mini player keeps its place after the Lucent rename.
 const DETACHED_KEY = "winglass.miniPlayer";
 const POSITION_KEY = "winglass.miniPlayer.position";
+/** Logical size of the floating player, the same as `modal_spec("mini-player")` in window_manager.rs. */
+const MINI_W = 330;
+const MINI_H = 60;
 
 /** Where the floating player opens next (screen physical px), e.g. under the cursor that tore it off the bar. */
 export function setMiniPlayerSpot(x: number, y: number): void {
@@ -77,15 +80,33 @@ export function MiniPlayer() {
         })
         .catch(() => undefined);
     }
-    // Once it rests (no move for 350 ms), tell the dock where it landed: dropped on the bar, it goes back in.
+    // Once it rests (no move for 350 ms): give it back its own size (crossing to a screen with another scale
+    // rescaled it and cut the pill down to its bottom edge), keep it whole on the screen it landed on, then tell
+    // the dock where it landed: dropped on the bar, it goes back in.
+    const settle = async (x: number, y: number) => {
+      await win.setSize(new LogicalSize(MINI_W, MINI_H)).catch(() => undefined);
+      const size = await win.outerSize();
+      const screen = await monitorFromPoint(x + size.width / 2, y + size.height / 2).catch(() => null);
+      if (screen) {
+        const { position: p, size: s } = screen.workArea;
+        const nx = clamp(x, p.x, p.x + s.width - size.width);
+        const ny = clamp(y, p.y, p.y + s.height - size.height);
+        if (nx !== x || ny !== y) {
+          restoring = true; // our own correction, not a new drop
+          await win.setPosition(new PhysicalPosition(nx, ny)).catch(() => undefined);
+          window.setTimeout(() => (restoring = false), 400);
+          x = nx;
+          y = ny;
+        }
+      }
+      void broadcast("miniplayer:dropped", { x, y, width: size.width, height: size.height });
+    };
     let rest = 0;
     const off = win.onMoved(({ payload }) => {
       localStorage.setItem(POSITION_KEY, JSON.stringify({ x: payload.x, y: payload.y }));
       window.clearTimeout(rest);
       if (restoring) return;
-      rest = window.setTimeout(() => {
-        void win.outerSize().then((size) => broadcast("miniplayer:dropped", { x: payload.x, y: payload.y, width: size.width, height: size.height }));
-      }, 350);
+      rest = window.setTimeout(() => void settle(payload.x, payload.y), 350);
     });
     // Dropped on the bar: forget the spot (it is in the drop zone), so the next detach opens centred.
     const offAttach = subscribe("miniplayer:attach", () => {

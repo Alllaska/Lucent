@@ -428,6 +428,7 @@ export const zh: Dictionary = {
   "apps.closeWindow": "关闭窗口",
   "apps.closeWindows": "关闭所有窗口",
   "apps.pin": "固定到 Lucent",
+  "apps.addApp": "添加应用…",
   "apps.unpin": "从 Lucent 取消固定",
   "pomodoro.focus": "专注 {round}/4",
   "pomodoro.break": "休息",

@@ -428,6 +428,7 @@ export const ko: Dictionary = {
   "apps.closeWindow": "창 닫기",
   "apps.closeWindows": "모든 창 닫기",
   "apps.pin": "Lucent에 고정",
+  "apps.addApp": "앱 추가…",
   "apps.unpin": "Lucent에서 고정 해제",
   "pomodoro.focus": "집중 {round}/4",
   "pomodoro.break": "휴식",

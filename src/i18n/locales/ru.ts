@@ -428,6 +428,7 @@ export const ru: Dictionary = {
   "apps.closeWindow": "Закрыть окно",
   "apps.closeWindows": "Закрыть все окна",
   "apps.pin": "Закрепить в Lucent",
+  "apps.addApp": "Добавить приложение…",
   "apps.unpin": "Открепить от Lucent",
   "pomodoro.focus": "Фокус {round}/4",
   "pomodoro.break": "Перерыв",

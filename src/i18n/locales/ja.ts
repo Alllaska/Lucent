@@ -428,6 +428,7 @@ export const ja: Dictionary = {
   "apps.closeWindow": "ウィンドウを閉じる",
   "apps.closeWindows": "すべてのウィンドウを閉じる",
   "apps.pin": "Lucent にピン留め",
+  "apps.addApp": "アプリを追加…",
   "apps.unpin": "Lucent からピン留めを外す",
   "pomodoro.focus": "集中 {round}/4",
   "pomodoro.break": "休憩",

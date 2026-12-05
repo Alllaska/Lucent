@@ -10,7 +10,7 @@
 
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { AppWindow as AppWindowIcon, Clock, FolderOpen, OctagonX, Pin, PinOff, ShieldCheck, UserRound, VolumeX, X } from "lucide-react";
+import { AppWindow as AppWindowIcon, Clock, FolderOpen, OctagonX, Pin, PinOff, Plus, ShieldCheck, UserRound, VolumeX, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { ContextMenu, type MenuItem } from "../components/ContextMenu";
 import { Popover } from "../components/ui";
@@ -284,6 +284,17 @@ function AppButton(props: {
           disabled: !app.launchPath,
           onSelect: () => app.launchPath && ipc.pinApp(app.launchPath, app.name, app.iconKey).then(onChanged, (e) => onError(errorMessage(e))),
         },
+    // Any program, not only the ones Lucent found: Windows' open dialog (.exe / .lnk).
+    {
+      id: "add-app",
+      label: t("apps.addApp"),
+      icon: Plus,
+      onSelect: () =>
+        void ipc
+          .pickProgram()
+          .then((path) => (path ? ipc.pinPaths([path]).then(onChanged) : undefined))
+          .catch((e) => onError(errorMessage(e))),
+    },
   ];
 
   return (
@@ -585,19 +596,32 @@ export function PinnedRunningApps({ preview: previewProp }: WidgetProps) {
     if (preview) return;
     const hit = (p: { x: number; y: number }) =>
       document.elementFromPoint(p.x / devicePixelRatio, p.y / devicePixelRatio)?.closest<HTMLElement>("[data-app-id]")?.dataset.appId ?? null;
+    const onStrip = (p: { x: number; y: number }) => {
+      const r = stripRef.current?.getBoundingClientRect();
+      const x = p.x / devicePixelRatio;
+      const y = p.y / devicePixelRatio;
+      // A little slack: the bar's padding around the icons counts too.
+      return !!r && x >= r.left - 24 && x <= r.right + 24 && y >= r.top - 24 && y <= r.bottom + 24;
+    };
     const off = getCurrentWebview().onDragDropEvent(({ payload }) => {
       if (payload.type === "leave") return setDropId(null);
       const id = hit(payload.position);
       if (payload.type !== "drop") return setDropId(id);
       setDropId(null);
       const app = appsRef.current.find((a) => a.id === id);
+      // Programs (.exe / .lnk) dropped on the bar but not on an icon: pinned to the dock.
+      const programs = payload.paths.filter((p) => /\.(exe|lnk)$/i.test(p));
+      if (!app && programs.length > 0 && onStrip(payload.position)) {
+        ipc.pinPaths(programs).then(reload, (e) => setError(errorMessage(e)));
+        return;
+      }
       const target = app && (app.pinnedPath ?? app.exePath);
       if (!app || !target || payload.paths.length === 0) return;
       setDrops((d) => ({ ...d, [app.id]: (d[app.id] ?? 0) + 1 }));
       ipc.openFilesWith(target, payload.paths).catch((e) => setError(errorMessage(e)));
     });
     return () => void off.then((f) => f());
-  }, [preview]);
+  }, [preview, reload]);
   // A file held over a running app's icon brings its window forward, like the Windows taskbar (#26): the file
   // can then be dropped into the app itself.
   useEffect(() => {
