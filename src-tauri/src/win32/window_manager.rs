@@ -1127,6 +1127,11 @@ pub fn should_hide_for(fg: Option<&ForegroundInfo>, dock_monitor: RECT, d3d_full
     !fg.has_caption || d3d_fullscreen
 }
 
+/// « Seulement sur le bureau »: the desktop, a shell surface (Start, Alt+Tab, the tray) or Lucent is in front.
+pub fn desktop_in_front(fg: Option<&ForegroundInfo>) -> bool {
+    fg.is_none_or(|fg| fg.own_process || SHELL_CLASSES.contains(&fg.class.as_str()))
+}
+
 /// Inspect a window for `should_hide_for`. `None` when it is gone or has no monitor.
 pub fn foreground_info(hwnd: HWND) -> Option<ForegroundInfo> {
     if hwnd.is_invalid() {
@@ -1649,19 +1654,21 @@ pub fn start_fullscreen_watch(app: AppHandle) {
                     emit_hidden(&app, hidden, auto.is_hidden());
                 }
 
-                let (enabled, auto_on, edge, dwell_on) = {
+                let (enabled, auto_on, edge, dwell_on, desktop_only) = {
                     let s = app.state::<AppState>();
                     let s = s.settings.read();
-                    (s.hide_on_fullscreen, s.auto_hide_dock, DockEdge::parse(&s.position), s.fullscreen_dwell_reveal)
+                    (s.hide_on_fullscreen, s.auto_hide_dock, DockEdge::parse(&s.position), s.fullscreen_dwell_reveal, s.desktop_only)
                 };
                 // The fullscreen rule keeps its own cadence even while auto-hide polls at 35 ms.
                 if foreground_changed || last_fullscreen_check.elapsed() >= FULLSCREEN_POLL {
                     last_fullscreen_check = Instant::now();
-                    fullscreen = enabled && fullscreen_in_front(dock_hwnd);
+                    // Desktop-only mode hides every dock over any app window, the same way a fullscreen app does.
+                    let app_in_front = desktop_only && !desktop_in_front(foreground_info(unsafe { GetForegroundWindow() }).as_ref());
+                    fullscreen = app_in_front || (enabled && fullscreen_in_front(dock_hwnd));
                     // Each extra dock hides only for a fullscreen app on its own monitor.
                     for window in extra_docks(&app) {
                         let Ok(raw) = window.hwnd() else { continue };
-                        let hide = enabled && fullscreen_in_front(HWND(raw.0));
+                        let hide = app_in_front || (enabled && fullscreen_in_front(HWND(raw.0)));
                         let was = extra_hidden.insert(window.label().to_string(), hide).unwrap_or(false);
                         if hide && !was {
                             hide_overlay(&window);
@@ -2182,6 +2189,12 @@ mod tests {
         let discord = fg("Chrome_WidgetWin_1", RECT { left: 0, top: 0, right: 1200, bottom: 800 });
         assert!(!should_hide_for(Some(&discord), MON, true));
         assert!(!should_hide_for(None, MON, true));
+        // Desktop-only mode: the wallpaper, shell surfaces and Lucent keep the dock; any app window hides it.
+        assert!(desktop_in_front(None));
+        assert!(desktop_in_front(Some(&fg("Progman", MON))));
+        assert!(desktop_in_front(Some(&fg("WorkerW", MON))));
+        assert!(desktop_in_front(Some(&ForegroundInfo { own_process: true, ..fg("Chrome_WidgetWin_1", MON) })));
+        assert!(!desktop_in_front(Some(&browser)));
     }
 
     #[test]

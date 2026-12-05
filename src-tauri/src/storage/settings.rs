@@ -189,6 +189,9 @@ pub struct Settings {
     pub monitor_pinned: bool,
     pub taskbar_mode: String,
     pub hide_on_fullscreen: bool,
+    /// « Seulement sur le bureau »: the dock shows only while the desktop (or Lucent itself) is in front, hidden over
+    /// every app window (Discord user request: « I want it showing with the wallpaper, not all times »). Off by default.
+    pub desktop_only: bool,
     /// While a fullscreen app has the dock hidden, a cursor resting still at the docked edge (no
     /// button held) for 650 ms peeks the dock. Off by default: aim flicks must never reveal it.
     pub fullscreen_dwell_reveal: bool,
@@ -297,6 +300,7 @@ impl Default for Settings {
             monitor_pinned: false,
             taskbar_mode: "completely_hidden".into(),
             hide_on_fullscreen: true,
+            desktop_only: false,
             fullscreen_dwell_reveal: false,
             auto_hide_dock: true,
             dock_all_monitors: true,

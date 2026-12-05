@@ -530,6 +530,8 @@ export const fa: Dictionary = {
   "settings.dockDesc": "می‌توانید داک را عمودی بکشید تا به لبه بالا یا پایین بچسبد.",
   "settings.position": "موقعیت",
   "settings.hideFullscreen": "پنهان در بازی‌ها و ویدیوهای تمام‌صفحه",
+  "settings.desktopOnly": "فقط روی دسکتاپ",
+  "settings.desktopOnlyHint": "نوار فقط وقتی دسکتاپ با تصویر زمینه‌تان در جلو است نمایش داده می‌شود. هر برنامهٔ باز آن را پنهان می‌کند",
   "settings.hideFullscreenHint": "وقتی برنامه تمام‌صفحه جلوست کنار می‌رود",
   "settings.autoHideDock": "پنهان‌سازی خودکار داک",
   "settings.autoHideDockHint": "وقتی نشانگر دور می‌شود نوار را پنهان می‌کند و در لبه صفحه دوباره نشان می‌دهد",

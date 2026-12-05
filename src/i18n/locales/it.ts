@@ -530,6 +530,8 @@ export const it: Dictionary = {
   "settings.dockDesc": "Puoi anche trascinare il dock in verticale per agganciarlo al bordo superiore o inferiore.",
   "settings.position": "Posizione",
   "settings.hideFullscreen": "Nascondi durante giochi e video a schermo intero",
+  "settings.desktopOnly": "Solo sul desktop",
+  "settings.desktopOnlyHint": "La barra appare solo quando il desktop è in primo piano, con lo sfondo. Qualsiasi app aperta la nasconde",
   "settings.hideFullscreenHint": "Scivola via quando un'app a schermo intero è in primo piano",
   "settings.autoHideDock": "Nascondi automaticamente il dock",
   "settings.autoHideDockHint": "Nasconde la barra quando il cursore si allontana e la mostra di nuovo sul bordo dello schermo",

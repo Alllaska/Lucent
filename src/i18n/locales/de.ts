@@ -530,6 +530,8 @@ export const de: Dictionary = {
   "settings.dockDesc": "Du kannst das Dock auch senkrecht ziehen, um es am oberen oder unteren Rand einrasten zu lassen.",
   "settings.position": "Position",
   "settings.hideFullscreen": "Bei Vollbildspielen und -videos ausblenden",
+  "settings.desktopOnly": "Nur auf dem Desktop",
+  "settings.desktopOnlyHint": "Die Leiste erscheint nur, wenn der Desktop mit deinem Hintergrund im Vordergrund ist. Jede geöffnete App blendet sie aus",
   "settings.hideFullscreenHint": "Gleitet weg, wenn eine Vollbild-App im Vordergrund ist",
   "settings.autoHideDock": "Dock automatisch ausblenden",
   "settings.autoHideDockHint": "Blendet die Leiste aus, wenn der Mauszeiger sich entfernt, und zeigt sie am Bildschirmrand wieder an",

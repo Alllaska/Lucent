@@ -535,6 +535,8 @@ export const nl: Dictionary = {
   "settings.dockDesc": "Je kunt het dock ook verticaal slepen om het aan de boven- of onderrand vast te zetten.",
   "settings.position": "Positie",
   "settings.hideFullscreen": "Verbergen tijdens games en video op volledig scherm",
+  "settings.desktopOnly": "Alleen op het bureaublad",
+  "settings.desktopOnlyHint": "De balk verschijnt alleen als het bureaublad met je achtergrond vooraan staat. Elke geopende app verbergt hem",
   "settings.hideFullscreenHint": "Schuift weg als er een app op volledig scherm vooraan staat",
   "settings.autoHideDock": "Dock automatisch verbergen",
   "settings.autoHideDockHint": "Verbergt de balk als de cursor weggaat en toont hem weer aan de uiterste rand van het scherm",

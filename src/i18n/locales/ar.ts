@@ -530,6 +530,8 @@ export const ar: Dictionary = {
   "settings.dockDesc": "يمكنك أيضًا سحب الشريط عموديًا لتثبيته على الحافة العليا أو السفلى.",
   "settings.position": "الموضع",
   "settings.hideFullscreen": "إخفاء أثناء الألعاب والفيديو بملء الشاشة",
+  "settings.desktopOnly": "على سطح المكتب فقط",
+  "settings.desktopOnlyHint": "لا يظهر الشريط إلا عندما يكون سطح المكتب في المقدمة مع خلفيتك. أي تطبيق مفتوح يخفيه",
   "settings.hideFullscreenHint": "ينزلق بعيدًا عندما يكون تطبيق بملء الشاشة في المقدمة",
   "settings.autoHideDock": "إخفاء الشريط تلقائيًا",
   "settings.autoHideDockHint": "يخفي الشريط عند ابتعاد المؤشر ويعيد إظهاره عند حافة الشاشة تمامًا",

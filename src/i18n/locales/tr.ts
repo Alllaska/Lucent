@@ -530,6 +530,8 @@ export const tr: Dictionary = {
   "settings.dockDesc": "Dock'u üst veya alt kenara yapıştırmak için dikey olarak da sürükleyebilirsiniz.",
   "settings.position": "Konum",
   "settings.hideFullscreen": "Tam ekran oyun ve videolarda gizle",
+  "settings.desktopOnly": "Yalnızca masaüstünde",
+  "settings.desktopOnlyHint": "Çubuk yalnızca masaüstü duvar kağıdınızla öndeyken görünür. Açık bir uygulama onu gizler",
   "settings.hideFullscreenHint": "Önde tam ekran bir uygulama varken kayarak gizlenir",
   "settings.autoHideDock": "Dock'u otomatik gizle",
   "settings.autoHideDockHint": "İmleç uzaklaşınca çubuğu gizler, ekranın en kenarında yeniden gösterir",

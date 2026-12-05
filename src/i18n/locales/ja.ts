@@ -530,6 +530,8 @@ export const ja: Dictionary = {
   "settings.dockDesc": "ドックを縦にドラッグして、上端や下端に吸着させることもできます。",
   "settings.position": "位置",
   "settings.hideFullscreen": "全画面のゲームや動画では隠す",
+  "settings.desktopOnly": "デスクトップでのみ表示",
+  "settings.desktopOnlyHint": "デスクトップが前面にあるときだけ、壁紙と一緒にバーを表示します。アプリを開くと非表示になります",
   "settings.hideFullscreenHint": "全画面アプリが前面にあるときはスライドして隠れます",
   "settings.autoHideDock": "ドックを自動的に隠す",
   "settings.autoHideDockHint": "カーソルが離れるとバーを隠し、画面の端で再表示します",

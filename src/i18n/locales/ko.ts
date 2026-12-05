@@ -530,6 +530,8 @@ export const ko: Dictionary = {
   "settings.dockDesc": "Dock을 세로로 끌어 위쪽이나 아래쪽 가장자리에 붙일 수도 있습니다.",
   "settings.position": "위치",
   "settings.hideFullscreen": "전체 화면 게임과 동영상에서 숨기기",
+  "settings.desktopOnly": "바탕 화면에서만",
+  "settings.desktopOnlyHint": "바탕 화면이 앞에 있을 때만 배경 화면과 함께 바를 표시합니다. 앱을 열면 숨겨집니다",
   "settings.hideFullscreenHint": "전체 화면 앱이 앞에 있으면 밀려나 숨겨집니다",
   "settings.autoHideDock": "독 자동 숨기기",
   "settings.autoHideDockHint": "커서가 멀어지면 바를 숨기고, 화면 가장자리에 닿으면 다시 표시합니다",

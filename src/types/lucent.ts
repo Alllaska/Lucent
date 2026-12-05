@@ -103,6 +103,8 @@ export interface Settings {
   monitorPinned: boolean;
   taskbarMode: TaskbarMode;
   hideOnFullscreen: boolean;
+  /** Show the dock only while the desktop is in front (hidden over every app window). */
+  desktopOnly?: boolean;
   /** Over a fullscreen app, a still cursor resting 650 ms at the docked edge peeks the dock (off by default). */
   fullscreenDwellReveal: boolean;
   dockAllMonitors: boolean;

@@ -530,6 +530,8 @@ export const zh: Dictionary = {
   "settings.dockDesc": "你也可以纵向拖动程序坞，将其吸附到顶部或底部边缘。",
   "settings.position": "位置",
   "settings.hideFullscreen": "全屏游戏和视频时隐藏",
+  "settings.desktopOnly": "仅在桌面显示",
+  "settings.desktopOnlyHint": "仅当桌面（壁纸）位于最前面时显示栏，打开任何应用都会隐藏它",
   "settings.hideFullscreenHint": "有全屏应用在前台时滑开隐藏",
   "settings.autoHideDock": "自动隐藏程序坞",
   "settings.autoHideDockHint": "光标移开时隐藏任务条，移到屏幕边缘时重新显示",

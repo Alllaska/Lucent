@@ -530,6 +530,8 @@ export const ru: Dictionary = {
   "settings.dockDesc": "Док также можно перетащить по вертикали, чтобы прикрепить к верхнему или нижнему краю.",
   "settings.position": "Положение",
   "settings.hideFullscreen": "Скрывать в играх и видео на весь экран",
+  "settings.desktopOnly": "Только на рабочем столе",
+  "settings.desktopOnlyHint": "Панель видна, только когда впереди рабочий стол с обоями. Любое открытое приложение её скрывает",
   "settings.hideFullscreenHint": "Уезжает, когда впереди полноэкранное приложение",
   "settings.autoHideDock": "Автоматически скрывать док",
   "settings.autoHideDockHint": "Скрывает панель, когда курсор уходит, и снова показывает у самого края экрана",
