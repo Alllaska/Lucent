@@ -1,11 +1,10 @@
 //! Silent self-update from GitHub Releases (`latest.json`, signed with the Tauri updater key).
 //!
-//! One check 10 s after start, then every 6 h, and on demand from Settings (`check_for_update`). A newer release is
+//! Only on demand, from the button in Settings (`check_for_update`): never on its own. A newer release is
 //! downloaded, the native taskbar is restored (invariant 2), then the passive NSIS installer replaces the exe and
-//! relaunches lucent. A dev / cargo build (`debug_assertions`) never checks on its own and never installs.
+//! relaunches lucent. A dev / cargo build (`debug_assertions`) never installs.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use tauri::{AppHandle, Manager};
 use tauri_plugin_updater::{Update, UpdaterExt};
@@ -14,25 +13,8 @@ use crate::AppState;
 use crate::win32::taskbar::{self, TaskbarMode};
 use crate::win32::window_manager;
 
-const FIRST_CHECK: Duration = Duration::from_secs(10);
-const EVERY: Duration = Duration::from_secs(6 * 3600);
 /// One check (and install) at a time: the loop and the Settings button share it.
 static BUSY: AtomicBool = AtomicBool::new(false);
-
-pub fn start(app: AppHandle) {
-    if cfg!(debug_assertions) {
-        return;
-    }
-    tauri::async_runtime::spawn(async move {
-        tokio::time::sleep(FIRST_CHECK).await;
-        loop {
-            if let Err(err) = check(&app).await {
-                crate::win32::exit_log(&format!("update check failed: {err}"));
-            }
-            tokio::time::sleep(EVERY).await;
-        }
-    });
-}
 
 /// `None`: this is the latest version. `Some(version)`: that release is downloading and installs on its own.
 pub async fn check(app: &AppHandle) -> Result<Option<String>, String> {
